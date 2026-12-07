@@ -7,10 +7,21 @@ const normalizeText = (value) =>
 
 const normalizePhone = (value) => String(value ?? '').replace(/[^\d+]/g, '');
 
+const buildSiteBookingClientLockKey = ({email, phone}) =>
+  `site-booking-client:${phone ? `phone:${phone}` : `email:${normalizeText(email)}`}`;
+
+const acquireSiteBookingClientLock = (tx, contact) => tx.$queryRaw`
+  select 1::integer as locked
+  from pg_advisory_xact_lock(hashtextextended(${buildSiteBookingClientLockKey(contact)}, 0))
+`;
+
 const findOrCreateSiteBookingClient = async (tx, booking) => {
   const phone = normalizePhone(booking?.clientPhone);
   const email = String(booking?.clientEmail ?? '').trim();
   const normalizedEmail = normalizeText(email);
+  if (phone || normalizedEmail) {
+    await acquireSiteBookingClientLock(tx, {email, phone});
+  }
   const candidates = await tx.client.findMany({
     select: {email: true, id: true, phone: true},
     where: {
@@ -82,6 +93,8 @@ const reconcileSiteBookingWaitlistClients = async (prisma, entries = []) => {
 };
 
 module.exports = {
+  acquireSiteBookingClientLock,
+  buildSiteBookingClientLockKey,
   findOrCreateSiteBookingClient,
   normalizeSiteBookingClientPhone: normalizePhone,
   reconcileSiteBookingWaitlistClients,

@@ -1011,6 +1011,13 @@ router.put('/waitlist/:id', async (req, res) => {
       }
       const updated = await updateWithVersion(tx.waitlistEntry, {data, id, payload: req.body});
       const result = withStoredId(updated);
+      const payload = result.payload && typeof result.payload === 'object' ? result.payload : {};
+      if (result.status === 'booked' && payload.siteBookingRequestId) {
+        await syncSiteBookingFromWaitlistStatus(tx, payload.siteBookingRequestId, {
+          linkedCalendarEntryId: payload.linkedCalendarEntryId,
+          status: 'booked',
+        });
+      }
       await recordAuditLog(tx, req, {
         action: 'update waitlist entry',
         after: result,

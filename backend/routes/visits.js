@@ -14,6 +14,7 @@ const {
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 const { upsertNotificationEvent } = require('../services/notificationEventsService');
+const {bookWaitlistEntry} = require('../services/siteBookingLifecycleService');
 const {recordBusinessNotificationEvent} = require('../services/businessPushService');
 const {
   earnForCompletedVisit,
@@ -688,7 +689,18 @@ router.post('/calendar-entries', async (req, res) => {
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-calendar-entry', async (tx) => {
       await assertCalendarEntryAvailable(tx, payload);
+      const waitlistEntryId = Number(payload.waitlistEntryId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
+      if (Number.isInteger(waitlistEntryId) && waitlistEntryId > 0) {
+        const {after, before} = await bookWaitlistEntry(tx, waitlistEntryId, calendarEntry.id);
+        await recordAuditLog(tx, req, {
+          action: 'book waitlist entry',
+          after: withStoredId(after),
+          before: withStoredId(before),
+          entity: 'WaitlistEntry',
+          entityId: waitlistEntryId,
+        });
+      }
       await recordAuditLog(tx, req, {
         action: payload.kind === 'visit' ? 'create visit' : 'create calendar entry',
         after: withStoredId(calendarEntry),

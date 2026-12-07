@@ -451,6 +451,9 @@ export function useCalendarActions({
       try {
         const requestEntry = {
           ...entry,
+          ...(!isEditing && calendarEntryDefaults?.waitlistEntryId
+            ? {waitlistEntryId: calendarEntryDefaults.waitlistEntryId}
+            : {}),
           ...(expectedEntry?.updatedAt
             ? {expectedUpdatedAt: expectedEntry.updatedAt}
             : {}),

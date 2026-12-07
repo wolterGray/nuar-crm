@@ -17,7 +17,6 @@ import {
   parseWaitlistEntryDetails,
   personalizeWaitlistOfferTemplate,
 } from "../utils/waitlist.js";
-import {updateSiteBookingRequest} from "../utils/siteBookingApi.js";
 
 export function useWaitlistHandlers({
   appSettings,
@@ -365,21 +364,12 @@ export function useWaitlistHandlers({
 
       const nextEntry = {
         ...target,
+        payload: {
+          ...(target.payload && typeof target.payload === "object" ? target.payload : {}),
+          linkedCalendarEntryId: String(calendarEntry?.id || ""),
+        },
         status: "booked",
       };
-
-      try {
-        await updateWaitlistEntry(numericId, nextEntry);
-        const siteBookingRequestId = target.payload?.siteBookingRequestId;
-        if (siteBookingRequestId) {
-          await updateSiteBookingRequest(siteBookingRequestId, {
-            linked_calendar_entry_id: String(calendarEntry?.id || ""),
-            status: "applied",
-          });
-        }
-      } catch (error) {
-        console.warn("Failed to finalize booked waitlist entry on backend:", error);
-      }
 
       setWaitlistEntries((current) =>
         current.map((item) => (Number(item.id) === numericId ? nextEntry : item)),

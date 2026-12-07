@@ -9,7 +9,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
 - [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 417 tests passed.
-- [x] Backend tests: baseline 173 tests passed; current full suite 177 tests passed.
+- [x] Backend tests: baseline 173 tests passed; current full suite 181 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -30,7 +30,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Fix repeated stale lazy-chunk recovery for the Work page and every lazy route.
 - [ ] Browser-test every lazy route after a simulated deployment/version change.
 - [ ] Test the complete visit lifecycle: create, edit, move, status, complete, pay, cancel and delete.
-- [ ] Test client creation from booking and client history synchronization.
+- [x] Test client creation from booking and client history synchronization.
 - [ ] Test employee schedules, overlap prevention and cross-master isolation.
 - [ ] Test packages, certificates, payments and financial reporting synchronization.
 - [ ] Test notification lifecycle and deep links.
@@ -141,6 +141,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Soft delete and restore now update the waitlist record, linked site-booking lifecycle, notifications and audit history inside one transaction.
 - The undo action restores the server-returned deleted version rather than the stale pre-delete version.
 - Added frontend API contract tests for mutation keys, version headers and update payload preservation.
+
+### Site-booking client and calendar consistency
+
+- Confirmed that the active CRM workflow imports site requests through the waitlist and the canonical calendar form; the older local-only site-booking hook and panel are currently disconnected legacy code.
+- New site clients are serialized by normalized phone or email with a transaction-scoped PostgreSQL advisory lock, preventing two simultaneous bookings from creating duplicate client cards.
+- Calendar creation now receives the source waitlist ID and, in the same serializable transaction, creates the calendar entry, books the waitlist item, applies the linked site request and resolves its notification.
+- The waitlist update is conditional on its reviewed `updatedAt`; already finalized or concurrently changed requests return HTTP 409 and roll back calendar creation.
+- Added backend tests for contact locking, existing/new client linking, lifecycle synchronization, calendar linking and concurrent/finalized waitlist rejection.
 
 ## Measured performance candidates
 

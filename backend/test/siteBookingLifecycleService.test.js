@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
+const {
+  bookWaitlistEntry,
+  syncSiteBookingFromWaitlistStatus,
+} = require('../services/siteBookingLifecycleService');
 
 const createTx = () => {
   const calls = {events: [], recipients: [], sql: []};
@@ -28,7 +31,7 @@ test('deleting a site waitlist entry rejects its request and resolves notificati
 
   await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {deleted: true, now});
 
-  assert.deepEqual(calls.sql[0].values, ['rejected', 'booking-1']);
+  assert.deepEqual(calls.sql[0].values, ['rejected', false, null, 'booking-1']);
   assert.equal(calls.events[0].data.status, 'resolved');
   assert.equal(calls.events[0].data.resolvedAt, now);
   assert.deepEqual(calls.recipients[0].where.notificationEventId.in, [17]);
@@ -39,10 +42,26 @@ test('restoring a site waitlist entry reopens its request and notifications', as
 
   await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {deleted: false});
 
-  assert.deepEqual(calls.sql[0].values, ['pending', 'booking-1']);
+  assert.deepEqual(calls.sql[0].values, ['pending', false, null, 'booking-1']);
   assert.equal(calls.events[0].data.status, 'new');
   assert.equal(calls.events[0].data.resolvedAt, null);
   assert.equal(calls.recipients[0].data.status, 'new');
+});
+
+test('booking a site waitlist entry applies its request and links the calendar entry', async () => {
+  const {calls, tx} = createTx();
+  const now = new Date('2026-11-04T16:30:00.000Z');
+
+  await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {
+    linkedCalendarEntryId: 'calendar-9',
+    now,
+    status: 'booked',
+  });
+
+  assert.deepEqual(calls.sql[0].values, ['applied', true, 'calendar-9', 'booking-1']);
+  assert.equal(calls.events[0].data.status, 'resolved');
+  assert.equal(calls.events[0].data.actionHistory[0].action, 'waitlist_booked');
+  assert.equal(calls.recipients[0].data.resolvedAt, now);
 });
 
 test('ordinary waitlist entries do not touch site booking state', async () => {
@@ -52,4 +71,49 @@ test('ordinary waitlist entries do not touch site booking state', async () => {
 
   assert.equal(calls.sql.length, 0);
   assert.equal(calls.events.length, 0);
+});
+
+test('booking a waitlist entry conditionally updates it and its linked site request', async () => {
+  const {calls, tx} = createTx();
+  const updatedAt = new Date('2026-11-04T16:00:00.000Z');
+  const before = {
+    id: 8,
+    payload: {siteBookingRequestId: 'booking-1'},
+    status: 'active',
+    updatedAt,
+  };
+  let updateArgs = null;
+  tx.waitlistEntry = {
+    findUnique: async () => updateArgs
+      ? {...before, payload: {...before.payload, linkedCalendarEntryId: '44'}, status: 'booked'}
+      : before,
+    updateMany: async (args) => {
+      updateArgs = args;
+      return {count: 1};
+    },
+  };
+
+  const result = await bookWaitlistEntry(tx, 8, 44);
+
+  assert.deepEqual(updateArgs.where, {id: 8, updatedAt});
+  assert.equal(updateArgs.data.status, 'booked');
+  assert.equal(updateArgs.data.payload.linkedCalendarEntryId, '44');
+  assert.deepEqual(calls.sql[0].values, ['applied', true, '44', 'booking-1']);
+  assert.equal(result.before, before);
+  assert.equal(result.after.status, 'booked');
+});
+
+test('booking rejects a finalized or concurrently changed waitlist entry', async () => {
+  const {tx} = createTx();
+  tx.waitlistEntry = {
+    findUnique: async () => ({id: 8, payload: {}, status: 'booked', updatedAt: new Date()}),
+    updateMany: async () => ({count: 1}),
+  };
+  await assert.rejects(() => bookWaitlistEntry(tx, 8, 44), {status: 409});
+
+  tx.waitlistEntry = {
+    findUnique: async () => ({id: 8, payload: {}, status: 'active', updatedAt: new Date()}),
+    updateMany: async () => ({count: 0}),
+  };
+  await assert.rejects(() => bookWaitlistEntry(tx, 8, 44), {status: 409});
 });
