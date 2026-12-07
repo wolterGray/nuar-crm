@@ -1028,7 +1028,7 @@ router.post('/visits/dedupe-calendar', requireOwner, async (req, res) => {
       };
     });
 
-    res.json({ success: true, data: result });
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Dedupe calendar visits error:', err);
@@ -1055,7 +1055,11 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'delete-completed-calendar-entry',
+      async (tx) => {
       const calendarEntry = await tx.calendarEntry.findUnique({
         where: { id: calendarEntryId },
       });
@@ -1294,9 +1298,11 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
       });
 
       return data;
-    });
+      },
+    );
 
-    res.json({ success: true, data: result });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete completed calendar entry error:', err);
@@ -1799,7 +1805,11 @@ router.post('/visits/update-completed', async (req, res) => {
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'update-completed-visit',
+      async (tx) => {
       const [visit, calendarEntry] = await Promise.all([
         tx.visit.findUnique({ where: { id: visitId } }),
         tx.calendarEntry.findUnique({ where: { id: calendarEntryId } }),
@@ -2107,9 +2117,11 @@ router.post('/visits/update-completed', async (req, res) => {
       });
 
       return data;
-    });
+      },
+    );
 
-    res.json({ success: true, data: result });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update completed visit error:', err);

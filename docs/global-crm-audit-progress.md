@@ -20,7 +20,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 ### P0 - data integrity and security
 
 - [ ] Verify visit/calendar one-to-one consistency and duplicate prevention end to end.
-- [ ] Verify idempotency for visit creation, completion, payment, package and certificate mutations.
+- [ ] Verify idempotency for visit creation, completion, payment, package and certificate mutations (completed-visit update/delete gap closed; remaining mutations under review).
 - [ ] Verify optimistic concurrency coverage for all destructive or financial updates (legacy visit bypass closed; remaining routes under review).
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
@@ -75,6 +75,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Stable browser `deviceId` values are sent on login and refresh, and the backend reuses the matching user/device session instead of creating duplicates.
 - Existing backend tests verify repeated login reuse, legacy-session cleanup, refresh, revocation and device listing.
 - Production environment values and real-device persistence still require post-deploy operational verification.
+
+### Completed-visit retry safety
+
+- Found that completion and reopening were idempotent, while editing or deleting a completed visit was not.
+- The frontend now sends stable `Idempotency-Key` headers for completed-visit update and delete requests.
+- The backend now stores and replays those mutation results in the same transaction as package, certificate and earning ledger changes.
+- Immediate duplicate submissions can no longer repeat financial side effects.
+- Expanded the API contract test to cover all four completed-visit mutations.
 
 ## Constraints
 

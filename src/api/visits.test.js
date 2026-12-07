@@ -1,5 +1,11 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {completeVisit, createCalendarEntry, revertCompletedVisit} from "./visits.js";
+import {
+  completeVisit,
+  createCalendarEntry,
+  deleteCompletedCalendarEntry,
+  revertCompletedVisit,
+  updateCompletedVisit,
+} from "./visits.js";
 
 describe("createCalendarEntry", () => {
   afterEach(() => {
@@ -25,7 +31,9 @@ describe("createCalendarEntry", () => {
 
   it.each([
     ["complete", completeVisit],
+    ["delete", deleteCompletedCalendarEntry],
     ["revert", revertCompletedVisit],
+    ["update", updateCompletedVisit],
   ])("sends an idempotency key when processing a completed visit: %s", async (_label, mutation) => {
     const fetchMock = vi.fn().mockResolvedValue({
       json: async () => ({data: {idempotent: false}, success: true}),

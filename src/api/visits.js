@@ -147,7 +147,11 @@ export const deleteCompletedCalendarEntry = async (payload) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries/delete-completed`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/calendar-entries/delete-completed", payload),
+    },
     body: JSON.stringify(payload),
   });
 
@@ -158,7 +162,11 @@ export const updateCompletedVisit = async (payload) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/visits/update-completed`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/visits/update-completed", payload),
+    },
     body: JSON.stringify(payload),
   });
 
