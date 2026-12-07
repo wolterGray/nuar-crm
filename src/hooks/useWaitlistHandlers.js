@@ -144,13 +144,16 @@ export function useWaitlistHandlers({
   );
 
   const restoreWaitlistEntryHandler = useCallback(
-    async (id) => {
-      const numericId = Number(id);
+    async (entryOrId) => {
+      const candidate = typeof entryOrId === "object"
+        ? entryOrId
+        : waitlistEntries.find((item) => Number(item.id) === Number(entryOrId));
+      const numericId = Number(candidate?.id ?? entryOrId);
       if (!numericId || restoringIdsRef.current.has(numericId)) return;
       restoringIdsRef.current.add(numericId);
 
       try {
-        const response = await restoreWaitlistEntry(numericId);
+        const response = await restoreWaitlistEntry(numericId, candidate?.updatedAt);
         const restored = response?.data;
         setWaitlistEntries((current) =>
           current.map((item) => {
@@ -178,7 +181,7 @@ export function useWaitlistHandlers({
         restoringIdsRef.current.delete(numericId);
       }
     },
-    [pushNotification, setWaitlistEntries],
+    [pushNotification, setWaitlistEntries, waitlistEntries],
   );
 
   const removeWaitlistEntry = useCallback(
@@ -187,7 +190,7 @@ export function useWaitlistHandlers({
       const targetId = Number(entry.id);
 
       try {
-        const response = await deleteWaitlistEntry(targetId);
+        const response = await deleteWaitlistEntry(targetId, entry.updatedAt);
         const deletedEntry = response?.data ?? {
           ...entry,
           status: "deleted",
@@ -211,7 +214,7 @@ export function useWaitlistHandlers({
               action: "undo_waitlist_delete",
               entityId: targetId,
               label: "Отменить",
-              onClick: () => restoreWaitlistEntryHandler(targetId),
+              onClick: () => restoreWaitlistEntryHandler(deletedEntry),
             },
           ],
         });

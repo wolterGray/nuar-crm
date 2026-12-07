@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -41,7 +42,11 @@ export const createWaitlistEntry = async (entry) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/waitlist`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/waitlist", entry),
+    },
     body: JSON.stringify(entry),
   });
 
@@ -59,21 +64,31 @@ export const updateWaitlistEntry = async (id, entry) => {
   return handleResponse(response, "Update waitlist entry");
 };
 
-export const deleteWaitlistEntry = async (id) => {
+export const deleteWaitlistEntry = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/waitlist/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("DELETE:/api/waitlist", {id, updatedAt}),
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
   });
 
   return handleResponse(response, "Delete waitlist entry");
 };
 
-export const restoreWaitlistEntry = async (id) => {
+export const restoreWaitlistEntry = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/waitlist/${id}/restore`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/waitlist/restore", {id, updatedAt}),
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
   });
 
   return handleResponse(response, "Restore waitlist entry");

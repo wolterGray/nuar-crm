@@ -7,6 +7,9 @@ const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
 const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {recordAuditLog} = require('../services/loggingService');
+const {assertRecordVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
 const {ensureNoteTables} = require('../utils/noteTables');
 const {
   respond,
@@ -945,7 +948,7 @@ router.delete('/notes/attachments/:attachmentId', async (req, res) => {
 });
 
 // ==================== Waitlist CRUD ====================
-router.post('/waitlist', (req, res) => {
+router.post('/waitlist', async (req, res) => {
   const scopedPayload = scopeWaitlistPayload(req.auth, req.body ?? {});
   if (!scopedPayload) return denyAccess(res);
   const data = buildWaitlistEntryData(scopedPayload);
@@ -953,14 +956,24 @@ router.post('/waitlist', (req, res) => {
     return res.status(400).json({ success: false, error: 'Waitlist client name is required' });
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.waitlistEntry.create({ data }).then(withStoredId),
-    'WaitlistEntry',
-    'create waitlist entry',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-waitlist-entry', async (tx) => {
+      const saved = withStoredId(await tx.waitlistEntry.create({data}));
+      await recordAuditLog(tx, req, {
+        action: 'create waitlist entry',
+        after: saved,
+        before: null,
+        entity: 'WaitlistEntry',
+        entityId: saved.id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/waitlist/:id', async (req, res) => {
@@ -988,16 +1001,30 @@ router.put('/waitlist/:id', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Waitlist client name is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'waitlistEntry',
-    id,
-    prisma.waitlistEntry.update({ where: { id }, data }).then(withStoredId),
-    'WaitlistEntry',
-    'update waitlist entry',
-  );
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      const before = await tx.waitlistEntry.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Waitlist entry not found');
+        error.status = 404;
+        throw error;
+      }
+      const updated = await updateWithVersion(tx.waitlistEntry, {data, id, payload: req.body});
+      const result = withStoredId(updated);
+      await recordAuditLog(tx, req, {
+        action: 'update waitlist entry',
+        after: result,
+        before: withStoredId(before),
+        entity: 'WaitlistEntry',
+        entityId: id,
+      });
+      return result;
+    });
+    res.json({success: true, data: saved});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/waitlist/:id', async (req, res) => {
@@ -1011,30 +1038,46 @@ router.delete('/waitlist/:id', async (req, res) => {
   }
   if (!canAccessWaitlistEntry(req.auth, existing)) return denyAccess(res);
 
-  const existingPayload = existing.payload && typeof existing.payload === 'object' ? existing.payload : {};
-  const nextPayload = {
-    ...existingPayload,
-    deletedAt: new Date().toISOString(),
-    previousStatus: existing.status || 'active',
-  };
-
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'waitlistEntry',
-    id,
-    prisma.$transaction(async (tx) => {
-      const updated = await tx.waitlistEntry.update({
-        where: {id},
-        data: {payload: nextPayload, status: 'deleted'},
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-waitlist-entry', async (tx) => {
+      const before = await tx.waitlistEntry.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Запись не найдена');
+        error.status = 404;
+        throw error;
+      }
+      const expectedUpdatedAt = getRequestVersion(req);
+      assertRecordVersion(before, expectedUpdatedAt);
+      const existingPayload = before.payload && typeof before.payload === 'object' ? before.payload : {};
+      const updated = await updateWithVersion(tx.waitlistEntry, {
+        id,
+        payload: {expectedUpdatedAt},
+        data: {
+          payload: {
+            ...existingPayload,
+            deletedAt: new Date().toISOString(),
+            previousStatus: before.status || 'active',
+          },
+          status: 'deleted',
+        },
       });
       await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: true});
-      return withStoredId(updated);
-    }),
-    'WaitlistEntry',
-    'soft delete waitlist entry',
-  );
+      const saved = withStoredId(updated);
+      await recordAuditLog(tx, req, {
+        action: 'soft delete waitlist entry',
+        after: saved,
+        before: withStoredId(before),
+        entity: 'WaitlistEntry',
+        entityId: id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.post('/waitlist/:id/restore', async (req, res) => {
@@ -1048,28 +1091,42 @@ router.post('/waitlist/:id/restore', async (req, res) => {
   }
   if (!canAccessWaitlistEntry(req.auth, existing)) return denyAccess(res);
 
-  const existingPayload = existing.payload && typeof existing.payload === 'object' ? { ...existing.payload } : {};
-  const targetStatus = existingPayload.previousStatus || 'active';
-  delete existingPayload.deletedAt;
-  delete existingPayload.previousStatus;
-
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'waitlistEntry',
-    id,
-    prisma.$transaction(async (tx) => {
-      const updated = await tx.waitlistEntry.update({
-        where: {id},
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'restore-waitlist-entry', async (tx) => {
+      const before = await tx.waitlistEntry.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Запись не найдена');
+        error.status = 404;
+        throw error;
+      }
+      const expectedUpdatedAt = getRequestVersion(req);
+      assertRecordVersion(before, expectedUpdatedAt);
+      const existingPayload = before.payload && typeof before.payload === 'object' ? {...before.payload} : {};
+      const targetStatus = existingPayload.previousStatus || 'active';
+      delete existingPayload.deletedAt;
+      delete existingPayload.previousStatus;
+      const updated = await updateWithVersion(tx.waitlistEntry, {
+        id,
+        payload: {expectedUpdatedAt},
         data: {payload: existingPayload, status: targetStatus},
       });
       await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: false});
-      return withStoredId(updated);
-    }),
-    'WaitlistEntry',
-    'restore waitlist entry',
-  );
+      const saved = withStoredId(updated);
+      await recordAuditLog(tx, req, {
+        action: 'restore waitlist entry',
+        after: saved,
+        before: withStoredId(before),
+        entity: 'WaitlistEntry',
+        entityId: id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/waitlist', async (req, res) => {

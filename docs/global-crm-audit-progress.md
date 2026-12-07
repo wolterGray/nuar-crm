@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 79 files / 414 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 417 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 177 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -133,6 +133,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Client updates enforce the source `updatedAt`, so an older browser or device cannot silently overwrite a newer card.
 - Client deletion sends and enforces the version shown to the user; existing relational constraints remain authoritative.
 - Update/delete audit snapshots are now read and written in the same transaction as the mutation, guaranteeing a truthful before/after history.
+
+### Waitlist lifecycle safety
+
+- Waitlist creation now uses a transactional idempotency receipt, so an immediate retry cannot create a duplicate queue entry.
+- Update, soft delete and restore enforce the source `updatedAt`; a stale browser can no longer overwrite a newer waitlist state.
+- Soft delete and restore now update the waitlist record, linked site-booking lifecycle, notifications and audit history inside one transaction.
+- The undo action restores the server-returned deleted version rather than the stale pre-delete version.
+- Added frontend API contract tests for mutation keys, version headers and update payload preservation.
 
 ## Measured performance candidates
 
