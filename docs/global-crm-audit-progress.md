@@ -9,7 +9,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
 - [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 417 tests passed.
-- [x] Backend tests: baseline 173 tests passed; current full suite 181 tests passed.
+- [x] Backend tests: baseline 173 tests passed; current full suite 182 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -31,7 +31,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [ ] Browser-test every lazy route after a simulated deployment/version change.
 - [ ] Test the complete visit lifecycle: create, edit, move, status, complete, pay, cancel and delete.
 - [x] Test client creation from booking and client history synchronization.
-- [ ] Test employee schedules, overlap prevention and cross-master isolation.
+- [x] Test employee schedules, overlap prevention and cross-master isolation.
 - [ ] Test packages, certificates, payments and financial reporting synchronization.
 - [ ] Test notification lifecycle and deep links.
 
@@ -149,6 +149,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Calendar creation now receives the source waitlist ID and, in the same serializable transaction, creates the calendar entry, books the waitlist item, applies the linked site request and resolves its notification.
 - The waitlist update is conditional on its reviewed `updatedAt`; already finalized or concurrently changed requests return HTTP 409 and roll back calendar creation.
 - Added backend tests for contact locking, existing/new client linking, lifecycle synchronization, calendar linking and concurrent/finalized waitlist rejection.
+
+### Employee schedule and overlap isolation
+
+- Confirmed public availability filters disabled employees, working days, daily shifts, blocked dates, occupied durations and master-specific pending requests.
+- Confirmed calendar conflict detection includes every master assigned to a parallel visit and ignores only cancelled, no-show, adjacent or currently edited entries.
+- CRM calendar create/update now acquires transaction-scoped PostgreSQL advisory locks for the date and every assigned master before reading conflicts.
+- Lock keys are normalized and sorted, preventing opposite master order in parallel bookings from creating a deadlock cycle.
+- Added backend coverage proving one ordered lock per assigned master; existing availability and conflict suites cover cross-master isolation.
 
 ## Measured performance candidates
 

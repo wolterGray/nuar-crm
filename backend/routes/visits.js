@@ -58,7 +58,7 @@ const {
   resolveCertificateStatus,
   resolveClientPackageStatus,
 } = require('../domain/financialAssetLifecycle');
-const {findCalendarConflicts} = require('../domain/calendarScheduling');
+const {findCalendarConflicts, getCalendarLockKeys} = require('../domain/calendarScheduling');
 
 const resolveEmployeeIdForRecord = async (record) => {
   const payload = record?.payload && typeof record.payload === 'object' ? record.payload : {};
@@ -277,9 +277,21 @@ const buildCalendarEntryData = (payload) => {
   };
 };
 
+const acquireCalendarLocks = async (tx, payload) => {
+  const keys = getCalendarLockKeys(payload);
+  for (const key of keys) {
+    await tx.$queryRaw`
+      select 1::integer as locked
+      from pg_advisory_xact_lock(hashtextextended(${key}, 0))
+    `;
+  }
+  return keys;
+};
+
 const assertCalendarEntryAvailable = async (tx, payload, excludeId = null) => {
   if (payload?.allowConflict === true || !payload?.date) return;
 
+  await acquireCalendarLocks(tx, payload);
   const entries = await tx.calendarEntry.findMany({where: {date: payload.date}});
   const conflicts = findCalendarConflicts(payload, entries, excludeId);
   if (conflicts.length > 0) {
@@ -2646,4 +2658,4 @@ router.get('/visits', async (req, res) => {
 });
 
 module.exports = router;
-module.exports._private = {sanitizeCoworkerCalendarEntry};
+module.exports._private = {acquireCalendarLocks, sanitizeCoworkerCalendarEntry};

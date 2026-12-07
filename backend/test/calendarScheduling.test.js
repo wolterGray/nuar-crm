@@ -5,6 +5,7 @@ const {
   getCalendarLockKeys,
   getEntryMasters,
 } = require('../domain/calendarScheduling');
+const {acquireCalendarLocks} = require('../routes/visits')._private;
 
 test('detects overlap for either master of a parallel visit', () => {
   const candidate = {
@@ -34,4 +35,28 @@ test('normalizes and sorts lock keys for parallel masters', () => {
     'calendar:2026-11-03:max',
     'calendar:2026-11-03:olha',
   ]);
+});
+
+test('acquires one ordered transaction lock for every master in a parallel visit', async () => {
+  const queries = [];
+  const tx = {
+    $queryRaw: async (strings, ...values) => {
+      queries.push({query: strings.join('?'), values});
+      return [{locked: 1}];
+    },
+  };
+
+  const keys = await acquireCalendarLocks(tx, {
+    date: '2026-11-03',
+    master: 'Olha',
+    secondaryMaster: 'Max',
+  });
+
+  assert.deepEqual(keys, ['calendar:2026-11-03:max', 'calendar:2026-11-03:olha']);
+  assert.equal(queries.length, 2);
+  assert.deepEqual(queries.map((entry) => entry.values[0]), keys);
+  queries.forEach(({query}) => {
+    assert.match(query, /select 1::integer as locked/i);
+    assert.match(query, /from pg_advisory_xact_lock/i);
+  });
 });
