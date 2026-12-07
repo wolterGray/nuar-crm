@@ -88,6 +88,7 @@ export const updateClientPackage = (id, clientPackage) =>
 export const deleteClientPackage = (id, updatedAt) =>
   request(`/api/client-packages/${id}`, {
     headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete client package",
     method: "DELETE",
   });
@@ -118,6 +119,7 @@ export const updateCertificate = (id, certificate) =>
 export const deleteCertificate = (id, updatedAt) =>
   request(`/api/certificates/${id}`, {
     headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete certificate",
     method: "DELETE",
   });

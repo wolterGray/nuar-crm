@@ -4,6 +4,7 @@ import {
   createCalendarEntry,
   deleteCompletedCalendarEntry,
   deleteJournalFinancialVisit,
+  deleteVisit,
   revertCompletedVisit,
   updateCompletedVisit,
 } from "./visits.js";
@@ -63,5 +64,24 @@ describe("createCalendarEntry", () => {
     expect(firstHeaders["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
     expect(secondHeaders["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
+  });
+
+  it("protects ordinary journal deletion with idempotency and the reviewed version", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({data: {id: 42}, success: true}),
+      ok: true,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const updatedAt = "2026-12-07T15:00:00.000Z";
+
+    await deleteVisit(42, updatedAt);
+    await deleteVisit(42, updatedAt);
+
+    const firstHeaders = fetchMock.mock.calls[0][1].headers;
+    expect(firstHeaders["X-Expected-Updated-At"]).toBe(updatedAt);
+    expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(
+      firstHeaders["Idempotency-Key"],
+    );
   });
 });

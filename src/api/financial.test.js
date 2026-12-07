@@ -3,6 +3,8 @@ import {
   closeDayRecord,
   createCertificate,
   createPackage,
+  deleteCertificate,
+  deleteClientPackage,
   deletePackage,
   deleteDayCloseRecord,
   deletePayrollRecord,
@@ -47,5 +49,23 @@ describe("financial mutation safety", () => {
     await mutation();
 
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toMatch(/^2026-12-07T/);
+  });
+
+  it.each([
+    ["client package", () => deleteClientPackage(11, "2026-12-07T13:00:00.000Z")],
+    ["certificate", () => deleteCertificate(12, "2026-12-07T14:00:00.000Z")],
+  ])("protects %s deletion with a stable idempotency key", async (_label, mutation) => {
+    const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await mutation();
+    await mutation();
+
+    const firstHeaders = fetchMock.mock.calls[0][1].headers;
+    expect(firstHeaders["X-Expected-Updated-At"]).toMatch(/^2026-12-07T/);
+    expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(
+      firstHeaders["Idempotency-Key"],
+    );
   });
 });

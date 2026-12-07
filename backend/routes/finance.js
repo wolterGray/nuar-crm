@@ -847,7 +847,7 @@ router.delete('/client-packages/:id', requirePermission(PERMISSIONS.CATALOG_MANA
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-client-package', async (tx) => {
       const previous = await tx.clientPackage.findUnique({ where: { id } });
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(previous, expectedUpdatedAt);
@@ -862,6 +862,7 @@ router.delete('/client-packages/:id', requirePermission(PERMISSIONS.CATALOG_MANA
       });
       return withStoredId(deleted);
     });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -1062,21 +1063,29 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
 router.delete('/certificates/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'certificate',
-    id,
-    prisma.$transaction((tx) =>
-      deleteWithVersion(tx.certificate, {
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-certificate', async (tx) => {
+      const previous = await tx.certificate.findUnique({where: {id}});
+      const deleted = await deleteWithVersion(tx.certificate, {
         expectedUpdatedAt: getRequestVersion(req),
         id,
-      }).then(withStoredId),
-    ),
-    'Certificate',
-    'delete certificate',
-  );
+      });
+      await recordAuditLog(tx, req, {
+        action: 'delete certificate',
+        after: null,
+        before: previous ? withStoredId(previous) : null,
+        entity: 'Certificate',
+        entityId: deleted.id,
+      });
+      return withStoredId(deleted);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    console.error('Delete certificate error:', err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/certificates', requireClientOrFinanceView, async (req, res) => {
@@ -1785,7 +1794,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-journal-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
@@ -1801,6 +1810,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
       });
       return withStoredId(deleted);
     });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);

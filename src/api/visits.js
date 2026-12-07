@@ -197,11 +197,13 @@ export const updateJournalFinancialVisit = async (id, visit) => {
 
 export const deleteVisit = async (id, updatedAt) => {
   const headers = await authHeaders();
+  const payload = {id, updatedAt: updatedAt ?? null};
   const response = await authenticatedFetch(`${API_URL}/api/visits/journal/${id}`, {
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",
       ...headers,
+      "Idempotency-Key": getMutationKey("DELETE:/api/visits/journal", payload),
       ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
     },
   });
