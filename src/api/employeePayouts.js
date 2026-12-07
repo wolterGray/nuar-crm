@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -27,11 +28,14 @@ const handleResponse = async (response, label) => {
   return response.json();
 };
 
-const request = async (path, {body, label, method = "GET"} = {}) => {
+const request = async (path, {body, headers: requestHeaders = {}, idempotent = false, label, method = "GET"} = {}) => {
   const headers = await authHeaders();
+  const idempotencyHeaders = idempotent
+    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body ?? {})}
+    : {};
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     method,
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, ...requestHeaders, ...idempotencyHeaders},
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
 
@@ -59,6 +63,7 @@ export const fetchEmployeeEarningsDetail = (employeeId, period) =>
 export const createEmployeePayout = (payload) =>
   request("/api/employee-payouts", {
     body: payload,
+    idempotent: true,
     label: "Create employee payout",
     method: "POST",
   });
@@ -69,15 +74,29 @@ export const fetchEmployeePayouts = () =>
 export const fetchEmployeePayout = (id) =>
   request(`/api/employee-payouts/${id}`, {label: "Employee payout"});
 
-export const cancelEmployeePayout = (id, payload = {}) =>
+export const cancelEmployeePayout = (id, payload = {}, updatedAt) =>
   request(`/api/employee-payouts/${id}/cancel`, {
     body: payload,
+    headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Cancel employee payout",
     method: "POST",
   });
 
-export const deleteEmployeePayout = (id) =>
+export const deleteEmployeePayout = (id, updatedAt) =>
   request(`/api/employee-payouts/${id}`, {
+    headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete employee payout",
     method: "DELETE",
+  });
+
+export const deleteEmployeePayouts = (payouts) =>
+  request("/api/employee-payouts/delete-batch", {
+    body: {
+      payouts: payouts.map(({id, updatedAt}) => ({id, updatedAt})),
+    },
+    idempotent: true,
+    label: "Delete employee payouts",
+    method: "POST",
   });

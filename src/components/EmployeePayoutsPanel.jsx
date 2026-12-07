@@ -3,6 +3,7 @@ import {
   cancelEmployeePayout,
   createEmployeePayout,
   deleteEmployeePayout,
+  deleteEmployeePayouts,
   fetchEmployeeEarningsDetail,
   fetchEmployeeEarningsSummary,
   fetchEmployeePayout,
@@ -320,7 +321,7 @@ function PayoutHistory({disabled = false, onCancel, onClear, onOpen, onRemove, p
             </button>
             <div className="employee-payout-history-actions">
               {payout.status !== "CANCELLED" ? (
-                <button disabled={disabled} type="button" onClick={() => onCancel(payout.id)}>
+                <button disabled={disabled} type="button" onClick={() => onCancel(payout)}>
                   Отменить
                 </button>
               ) : null}
@@ -535,10 +536,11 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     }
   };
 
-  const cancelPayout = async (id) => {
+  const cancelPayout = async (payout) => {
+    if (!payout?.id) return;
     setSaving(true);
     try {
-      await cancelEmployeePayout(id);
+      await cancelEmployeePayout(payout.id, {}, payout.updatedAt);
       pushNotification?.({title: "Выплата отменена", message: "Начисления снова доступны к выплате"});
       await reloadSelectedEmployee();
     } catch (error) {
@@ -552,7 +554,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     if (visibleEmployeePayouts.length === 0) return;
     setSaving(true);
     try {
-      await Promise.all(visibleEmployeePayouts.map((payout) => deleteEmployeePayout(payout.id)));
+      await deleteEmployeePayouts(visibleEmployeePayouts);
       setPayoutDetail(null);
       setHistoryConfirm(null);
       pushNotification?.({title: "История очищена", message: "Записи выплат удалены из базы"});
@@ -568,7 +570,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     if (!payout?.id) return;
     setSaving(true);
     try {
-      await deleteEmployeePayout(payout.id);
+      await deleteEmployeePayout(payout.id, payout.updatedAt);
       setPayoutDetail((current) => (String(current?.id) === String(payout.id) ? null : current));
       setHistoryConfirm(null);
       pushNotification?.({title: "Выплата удалена", message: "Запись удалена из базы"});

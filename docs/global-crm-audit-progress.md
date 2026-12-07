@@ -8,8 +8,8 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 77 files / 405 tests passed.
-- [x] Backend tests: baseline 173 tests passed; after visit consistency hardening 175 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 78 files / 408 tests passed.
+- [x] Backend tests: baseline 173 tests passed; current full suite 177 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -105,6 +105,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Replaced multi-request category rename/delete flows with one backend transaction containing version checks for every affected service.
 - A conflict or missing service now rolls back the entire category operation instead of leaving a partially moved category.
 - Added API contract coverage for versioned catalog deletes and the category batch request.
+
+### Employee payout transaction safety
+
+- Found that payout creation had transactional earning assignment but no retry receipt, so a repeated request could surface a false conflict after a successful first response.
+- Added transactional idempotency receipts for payout creation, cancellation, individual deletion and history deletion.
+- Cancellation and deletion now enforce the `updatedAt` version visible to the user and reject stale actions instead of silently mutating a newer payout.
+- Replaced parallel per-record history deletion with one atomic batch transaction; a missing or changed payout now rolls back the complete operation.
+- Added frontend API contract tests and backend validation tests for payout versions, stable retry keys and atomic batch deletion.
 
 ## Measured performance candidates
 

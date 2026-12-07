@@ -12,6 +12,8 @@ const {
 const { cleanOptionalString, validationError, withStoredId } = require('../utils/crudHelpers');
 const { normalizeDayCloseDate } = require('../utils/financeHelpers');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {assertRecordVersion, getExpectedUpdatedAt, getRequestVersion} = require('../domain/optimisticConcurrency');
 
 const router = express.Router();
 
@@ -110,6 +112,24 @@ const parseEarningIds = (value) => {
     throw validationError('earningIds must not contain duplicates');
   }
 
+  return parsed;
+};
+
+const parsePayoutVersions = (value) => {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw validationError('payouts must be a non-empty array');
+  }
+
+  const parsed = value.map((item) => ({
+    id: Number(item?.id),
+    updatedAt: getExpectedUpdatedAt({expectedUpdatedAt: item?.updatedAt}),
+  }));
+  if (parsed.some((item) => !Number.isInteger(item.id) || item.id <= 0 || !item.updatedAt)) {
+    throw validationError('Each payout requires a valid id and updatedAt');
+  }
+  if (new Set(parsed.map((item) => item.id)).size !== parsed.length) {
+    throw validationError('payouts must not contain duplicate ids');
+  }
   return parsed;
 };
 
@@ -273,7 +293,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-employee-payout', async (tx) => {
       const employee = await tx.employee.findUnique({ where: { id: employeeId } });
       if (!employee) {
         const error = new Error('Employee not found');
@@ -340,6 +360,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
       return serializePayout(savedPayout);
     });
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -411,7 +432,7 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'cancel-employee-payout', async (tx) => {
       const payout = await tx.employeePayout.findUnique({
         where: { id },
         include: {
@@ -425,22 +446,23 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
         error.status = 404;
         throw error;
       }
+      const expectedUpdatedAt = getRequestVersion(req);
+      assertRecordVersion(payout, expectedUpdatedAt);
       if (payout.status === 'CANCELLED') {
         return serializePayout(payout);
       }
 
-      const cancelled = await tx.employeePayout.update({
-        where: { id },
+      const cancelled = await tx.employeePayout.updateMany({
+        where: expectedUpdatedAt ? {id, updatedAt: expectedUpdatedAt} : {id},
         data: {
           cancellationNote: cleanOptionalString(req.body?.note),
           cancelledAt: new Date(),
           status: 'CANCELLED',
         },
-        include: {
-          employee: true,
-          earnings: { include: EMPLOYEE_EARNING_INCLUDE },
-        },
       });
+      if (cancelled.count !== 1) {
+        throw stateConflictError('Payout changed during cancellation. Refresh and try again.');
+      }
       await tx.employeeEarning.updateMany({
         where: { payoutId: id },
         data: { payoutId: null },
@@ -461,9 +483,10 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
         entityId: id,
       });
 
-      return serializePayout(saved ?? cancelled);
+      return serializePayout(saved);
     });
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -485,7 +508,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-employee-payout', async (tx) => {
       const payout = await tx.employeePayout.findUnique({
         where: { id },
         include: {
@@ -499,6 +522,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
         error.status = 404;
         throw error;
       }
+      assertRecordVersion(payout, getRequestVersion(req));
 
       await tx.employeeEarning.updateMany({
         where: { payoutId: id },
@@ -517,6 +541,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
       return serializePayout(payout);
     });
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -531,11 +556,82 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
   }
 });
 
+router.post('/employee-payouts/delete-batch', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
+  let payoutVersions;
+  try {
+    payoutVersions = parsePayoutVersions(req.body?.payouts);
+  } catch (err) {
+    return res.status(422).json({success: false, error: err.message});
+  }
+
+  try {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'delete-employee-payouts-batch',
+      async (tx) => {
+        const ids = payoutVersions.map((item) => item.id);
+        const payouts = await tx.employeePayout.findMany({
+          where: {id: {in: ids}},
+          include: {
+            employee: true,
+            earnings: {include: EMPLOYEE_EARNING_INCLUDE},
+          },
+        });
+        if (payouts.length !== ids.length) {
+          throw stateConflictError('Some payouts no longer exist. Refresh and try again.');
+        }
+
+        const expectedById = new Map(payoutVersions.map((item) => [item.id, item.updatedAt]));
+        payouts.forEach((payout) => assertRecordVersion(payout, expectedById.get(payout.id)));
+
+        await tx.employeeEarning.updateMany({
+          where: {payoutId: {in: ids}},
+          data: {payoutId: null},
+        });
+        const deleted = await tx.employeePayout.deleteMany({
+          where: {
+            OR: payoutVersions.map(({id, updatedAt}) => ({id, updatedAt})),
+          },
+        });
+        if (deleted.count !== ids.length) {
+          throw stateConflictError('Some payouts changed during deletion. Refresh and try again.');
+        }
+
+        for (const payout of payouts) {
+          await recordAuditLog(tx, req, {
+            action: 'delete employee payout',
+            after: null,
+            before: serializePayout(payout),
+            entity: 'EmployeePayout',
+            entityId: payout.id,
+          });
+        }
+        return payouts.map(serializePayout);
+      },
+    );
+
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    console.error('Delete employee payouts batch error:', err);
+    await recordErrorEvent(prisma, {
+      context: {path: req.originalUrl},
+      error: err,
+      message: err.message,
+      source: 'crud',
+    });
+    res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
 module.exports = router;
 module.exports._private = {
   buildEmployeeEarningsSummaryRows,
   isActivePaidEarning,
   isInPeriod,
   parseEarningIds,
+  parsePayoutVersions,
   validateDateRange,
 };
