@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -53,7 +54,11 @@ export const createService = async (service) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/services", service),
+    },
     body: JSON.stringify(service),
   });
 

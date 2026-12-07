@@ -1,9 +1,25 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {deleteService, updateServiceCategories} from "./services.js";
+import {createService, deleteService, updateServiceCategories} from "./services.js";
 
 describe("service mutation safety", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("reuses an idempotency key for an immediate service creation retry", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({data: {id: 12}, success: true}),
+      ok: true,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const service = {name: "Massage", variants: [{duration: 60, price: 200}]};
+
+    await createService(service);
+    await createService({...service});
+
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 
   it("sends the reviewed service version when deleting", async () => {

@@ -2,6 +2,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {
   closeDayRecord,
   createCertificate,
+  createPackage,
   deletePackage,
   deleteDayCloseRecord,
   deletePayrollRecord,
@@ -20,6 +21,7 @@ describe("financial mutation safety", () => {
 
   it.each([
     ["certificate", () => createCertificate({clientName: "Client", code: "CERT-1", initialAmount: 300})],
+    ["package template", () => createPackage({name: "Package", price: 900, visitsCount: 5})],
     ["day close", () => closeDayRecord({actualCashInDrawer: 300, date: "2026-12-07"})],
     ["payroll", () => markPayrollPaidRecord({employeeId: 2, endDate: "2026-12-07", startDate: "2026-12-01"})],
   ])("reuses an idempotency key for an immediate %s retry", async (_label, mutation) => {

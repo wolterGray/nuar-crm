@@ -4,6 +4,7 @@ const {prisma} = require('../services/prismaClient');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const {resolveScopedEmployee, serviceIsAssignedToEmployee} = require('../utils/employeeScope');
 const {recordAuditLog} = require('../services/loggingService');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {
   deleteWithVersion,
   getRequestVersion,
@@ -11,7 +12,6 @@ const {
 } = require('../domain/optimisticConcurrency');
 const {
   respond,
-  auditCreate,
   auditUpdate,
   auditDelete,
   cleanOptionalString,
@@ -88,13 +88,30 @@ const buildPackageData = (payload) => ({
 });
 
 // ==================== Service ====================
-router.post('/services', requirePermission(PERMISSIONS.CATALOG_MANAGE), (req, res) => {
+router.post('/services', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const data = buildServiceData(req.body ?? {});
   if (!data.name) {
     return res.status(400).json({ success: false, error: 'Service name is required' });
   }
 
-  auditCreate(prisma, req, res, prisma.service.create({ data }).then(withStoredId), 'Service', 'create service');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-service', async (tx) => {
+      const saved = withStoredId(await tx.service.create({data}));
+      await recordAuditLog(tx, req, {
+        action: 'create service',
+        after: saved,
+        before: null,
+        entity: 'Service',
+        entityId: saved.id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const status = Number(err?.status) || 500;
+    res.status(status).json({success: false, error: err.message || 'Failed to create service'});
+  }
 });
 
 router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
@@ -256,13 +273,30 @@ router.get('/services', requirePermission(PERMISSIONS.CATALOG_VIEW), async (req,
 });
 
 // ==================== Package ====================
-router.post('/packages', requirePermission(PERMISSIONS.CATALOG_MANAGE), (req, res) => {
+router.post('/packages', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const data = buildPackageData(req.body ?? {});
   if (!data.name) {
     return res.status(400).json({ success: false, error: 'Package name is required' });
   }
 
-  auditCreate(prisma, req, res, prisma.package.create({ data }).then(withStoredId), 'Package', 'create package');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-package-template', async (tx) => {
+      const saved = withStoredId(await tx.package.create({data}));
+      await recordAuditLog(tx, req, {
+        action: 'create package',
+        after: saved,
+        before: null,
+        entity: 'Package',
+        entityId: saved.id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const status = Number(err?.status) || 500;
+    res.status(status).json({success: false, error: err.message || 'Failed to create package'});
+  }
 });
 
 router.get('/packages/:id', requirePermission(PERMISSIONS.CATALOG_VIEW), (req, res) => {

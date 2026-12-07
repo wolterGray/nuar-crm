@@ -53,7 +53,12 @@ export const fetchCertificates = () =>
   request("/api/certificates", {label: "Certificates"});
 
 export const createPackage = (packageItem) =>
-  request("/api/packages", {body: packageItem, label: "Create package", method: "POST"});
+  request("/api/packages", {
+    body: packageItem,
+    idempotent: true,
+    label: "Create package",
+    method: "POST",
+  });
 
 export const updatePackage = (id, packageItem) =>
   request(`/api/packages/${id}`, {body: packageItem, label: "Update package", method: "PUT"});
