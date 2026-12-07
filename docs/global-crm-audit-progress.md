@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 78 files / 408 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 78 files / 410 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 177 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -113,6 +113,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Cancellation and deletion now enforce the `updatedAt` version visible to the user and reject stale actions instead of silently mutating a newer payout.
 - Replaced parallel per-record history deletion with one atomic batch transaction; a missing or changed payout now rolls back the complete operation.
 - Added frontend API contract tests and backend validation tests for payout versions, stable retry keys and atomic batch deletion.
+
+### Certificate and financial-journal retry safety
+
+- Added transactional idempotency to the fallback certificate creation route as well as the canonical certificate sale flow.
+- Financial-journal deletion now sends a stable retry key and the visit version reviewed in the confirmation UI.
+- Package-session and certificate-balance restoration, earning removal and visit deletion are covered by one idempotency receipt and transaction.
+- A repeated response can no longer restore package or certificate value twice, while a stale confirmation is rejected before financial mutation.
 
 ## Measured performance candidates
 

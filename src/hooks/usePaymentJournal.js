@@ -225,7 +225,10 @@ export function usePaymentJournal({
       let response;
 
       try {
-        response = await deleteJournalFinancialVisit(pendingPaymentDelete.id);
+        response = await deleteJournalFinancialVisit(
+          pendingPaymentDelete.id,
+          pendingPaymentDelete.updatedAt,
+        );
       } catch (error) {
         pushNotification({
           title: "Запись не удалена",

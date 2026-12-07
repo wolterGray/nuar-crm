@@ -90,6 +90,7 @@ export const deleteClientPackage = (id, updatedAt) =>
 export const createCertificate = (certificate) =>
   request("/api/certificates", {
     body: certificate,
+    idempotent: true,
     label: "Create certificate",
     method: "POST",
   });

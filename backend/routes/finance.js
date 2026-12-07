@@ -971,7 +971,7 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
   }
 });
 
-router.post('/certificates', requirePackageFinanceManage, (req, res) => {
+router.post('/certificates', requirePackageFinanceManage, async (req, res) => {
   let data;
   try {
     data = buildCertificateData(req.body ?? {});
@@ -983,14 +983,30 @@ router.post('/certificates', requirePackageFinanceManage, (req, res) => {
     return res.status(400).json({ success: false, error: 'Certificate code and client are required' });
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.certificate.create({ data }).then(withStoredId),
-    'Certificate',
-    'create certificate',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'create-certificate',
+      async (tx) => {
+        const saved = withStoredId(await tx.certificate.create({data}));
+        await recordAuditLog(tx, req, {
+          action: 'create certificate',
+          after: saved,
+          before: null,
+          entity: 'Certificate',
+          entityId: saved.id,
+        });
+        return saved;
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    console.error('Create certificate error:', err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/certificates/:id', requireClientOrFinanceView, async (req, res) => {
@@ -1532,7 +1548,11 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'delete-journal-financial-visit',
+      async (tx) => {
       const visit = await tx.visit.findUnique({ where: { id: visitId } });
 
       if (!visit) {
@@ -1549,6 +1569,8 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
       if (visit.calendarEntryId) {
         throw validationError('Calendar visits must be deleted by completed visit endpoints');
       }
+
+      assertRecordVersion(visit, getRequestVersion(req));
 
       await assertVisitCanBeRemoved(tx, visitId);
 
@@ -1607,8 +1629,10 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
       });
 
       return data;
-    });
+      },
+    );
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);

@@ -209,11 +209,17 @@ export const deleteVisit = async (id, updatedAt) => {
   return handleResponse(response, "Delete visit");
 };
 
-export const deleteJournalFinancialVisit = async (id) => {
+export const deleteJournalFinancialVisit = async (id, updatedAt) => {
   const headers = await authHeaders();
+  const payload = {id, updatedAt: updatedAt ?? null};
   const response = await authenticatedFetch(`${API_URL}/api/visits/journal/${id}/delete-financial`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/visits/journal/delete-financial", payload),
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
   });
 
   return handleResponse(response, "Delete journal financial visit");
