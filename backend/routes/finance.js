@@ -818,7 +818,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-client-package', async (tx) => {
       const previous = await tx.clientPackage.findUnique({ where: { id } });
       const saved = await updateWithVersion(tx.clientPackage, {
         data,
@@ -835,6 +835,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
       });
       return withStoredId(saved);
     });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -1042,22 +1043,30 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
     return res.status(400).json({ success: false, error: 'Certificate code and client are required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'certificate',
-    id,
-    prisma.$transaction((tx) =>
-      updateWithVersion(tx.certificate, {
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-certificate', async (tx) => {
+      const previous = await tx.certificate.findUnique({where: {id}});
+      const saved = await updateWithVersion(tx.certificate, {
         data,
         id,
         payload: req.body,
-      }).then(withStoredId),
-    ),
-    'Certificate',
-    'use certificate',
-  );
+      });
+      await recordAuditLog(tx, req, {
+        action: 'use certificate',
+        after: withStoredId(saved),
+        before: previous ? withStoredId(previous) : null,
+        entity: 'Certificate',
+        entityId: saved.id,
+      });
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    console.error('Update certificate error:', err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/certificates/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
@@ -1408,7 +1417,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-journal-financial-visit', async (tx) => {
       const visit = await tx.visit.findUnique({ where: { id: visitId } });
 
       if (!visit) {
@@ -1535,6 +1544,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       return data;
     });
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -1734,7 +1744,7 @@ router.put('/visits/journal/:id', async (req, res) => {
     return sendValidationError(res, err);
   }
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-journal-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
       if (!before) {
         const error = new Error('Visit not found');
@@ -1782,6 +1792,7 @@ router.put('/visits/journal/:id', async (req, res) => {
       });
       return data;
     });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);

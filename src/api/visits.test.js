@@ -7,6 +7,8 @@ import {
   deleteVisit,
   revertCompletedVisit,
   updateCompletedVisit,
+  updateJournalFinancialVisit,
+  updateVisit,
 } from "./visits.js";
 
 describe("createCalendarEntry", () => {
@@ -83,5 +85,24 @@ describe("createCalendarEntry", () => {
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(
       firstHeaders["Idempotency-Key"],
     );
+  });
+
+  it.each([
+    ["ordinary journal", updateVisit],
+    ["financial journal", updateJournalFinancialVisit],
+  ])("protects %s updates with a stable idempotency key", async (_label, mutation) => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({data: {id: 42}, success: true}),
+      ok: true,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = {expectedUpdatedAt: "2026-12-07T16:00:00.000Z", paidAmount: 300};
+
+    await mutation(42, payload);
+    await mutation(42, {...payload});
+
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 });

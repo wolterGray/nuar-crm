@@ -9,6 +9,8 @@ import {
   deleteDayCloseRecord,
   deletePayrollRecord,
   markPayrollPaidRecord,
+  updateCertificate,
+  updateClientPackage,
 } from "./financial.js";
 
 const successfulResponse = () => ({
@@ -27,6 +29,21 @@ describe("financial mutation safety", () => {
     ["day close", () => closeDayRecord({actualCashInDrawer: 300, date: "2026-12-07"})],
     ["payroll", () => markPayrollPaidRecord({employeeId: 2, endDate: "2026-12-07", startDate: "2026-12-01"})],
   ])("reuses an idempotency key for an immediate %s retry", async (_label, mutation) => {
+    const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await mutation();
+    await mutation();
+
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+  });
+
+  it.each([
+    ["client package update", () => updateClientPackage(11, {expectedUpdatedAt: "2026-12-07T13:00:00.000Z", remainingVisits: 3})],
+    ["certificate update", () => updateCertificate(12, {expectedUpdatedAt: "2026-12-07T14:00:00.000Z", remainingBalance: 200})],
+  ])("reuses an idempotency key for an immediate %s", async (_label, mutation) => {
     const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
     vi.stubGlobal("fetch", fetchMock);
 

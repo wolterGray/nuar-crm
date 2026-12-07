@@ -81,6 +81,7 @@ export const createClientPackage = (clientPackage) =>
 export const updateClientPackage = (id, clientPackage) =>
   request(`/api/client-packages/${id}`, {
     body: clientPackage,
+    idempotent: true,
     label: "Update client package",
     method: "PUT",
   });
@@ -112,6 +113,7 @@ export const sellCertificate = (payload) =>
 export const updateCertificate = (id, certificate) =>
   request(`/api/certificates/${id}`, {
     body: certificate,
+    idempotent: true,
     label: "Update certificate",
     method: "PUT",
   });

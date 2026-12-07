@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 420 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 424 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 182 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -158,13 +158,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Lock keys are normalized and sorted, preventing opposite master order in parallel bookings from creating a deadlock cycle.
 - Added backend coverage proving one ordered lock per assigned master; existing availability and conflict suites cover cross-master isolation.
 
-### Financial deletion retry safety
+### Financial mutation retry safety
 
 - Found three remaining financial deletion paths without retry receipts: client package sales, certificates and ordinary journal records.
 - Their frontend requests now send a stable `Idempotency-Key` together with the `updatedAt` version reviewed by the user.
 - Deletion, dependent unpaid-earning cleanup and audit logging now run in the same transaction as the idempotency receipt.
 - An immediate retry replays the original successful response instead of reporting a false missing/stale record error or repeating side effects.
-- Added API contract coverage for all three delete paths; full regression remains at 182 backend tests and now 420 frontend tests.
+- Applied the same protection to package-sale edits, certificate edits, ordinary journal edits and financial journal edits that restore and reapply package or certificate usage.
+- Added API contract coverage for all seven paths; full regression remains at 182 backend tests and now 424 frontend tests.
 
 ## Measured performance candidates
 

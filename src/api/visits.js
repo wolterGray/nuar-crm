@@ -177,7 +177,11 @@ export const updateVisit = async (id, visit) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/visits/journal/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("PUT:/api/visits/journal", visit),
+    },
     body: JSON.stringify(visit),
   });
 
@@ -188,7 +192,11 @@ export const updateJournalFinancialVisit = async (id, visit) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/visits/journal/${id}/financial`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("PUT:/api/visits/journal/financial", visit),
+    },
     body: JSON.stringify(visit),
   });
 
