@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -27,12 +28,17 @@ const handleResponse = async (response, label) => {
   return response.json();
 };
 
-const request = async (path, {body, label, method = "GET"} = {}) => {
+const request = async (path, {body, idempotent = false, label, method = "GET", updatedAt} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     method,
     ...(method === "GET" ? {cache: "no-store"} : {}),
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      ...(idempotent ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body ?? {updatedAt})} : {}),
+    },
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
 
@@ -45,6 +51,7 @@ export const fetchOperationsState = () =>
 export const createMessageTemplate = (template) =>
   request("/api/message-templates", {
     body: template,
+    idempotent: true,
     label: "Create message template",
     method: "POST",
   });
@@ -52,14 +59,17 @@ export const createMessageTemplate = (template) =>
 export const updateMessageTemplate = (id, template) =>
   request(`/api/message-templates/${id}`, {
     body: template,
+    idempotent: true,
     label: "Update message template",
     method: "PUT",
   });
 
-export const deleteMessageTemplate = (id) =>
+export const deleteMessageTemplate = (id, updatedAt) =>
   request(`/api/message-templates/${id}`, {
+    idempotent: true,
     label: "Delete message template",
     method: "DELETE",
+    updatedAt,
   });
 
 export const createCommunicationLogEntry = (entry) =>

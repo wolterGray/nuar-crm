@@ -411,10 +411,8 @@ function MessageTemplatesPage({
         title: "Шаблон продублирован",
         message: `Создана копия: «${duplicatedName}»`,
       });
-    } catch {
-      const fallback = {...newPayload, id: Date.now()};
-      setMessageTemplates?.((current = []) => [fallback, ...current]);
-      setSelectedTemplateId(String(fallback.id));
+    } catch (error) {
+      onNotify?.({title: "Копия не создана", message: error?.message || "Сервер не сохранил шаблон"});
     }
   };
 
@@ -432,18 +430,17 @@ function MessageTemplatesPage({
     };
 
     try {
-      await updateMessageTemplate(selectedTemplate.id, updated);
+      const response = await updateMessageTemplate(selectedTemplate.id, updated);
+      const saved = response?.data || updated;
       setMessageTemplates?.((current = []) =>
-        current.map((item) => (String(item.id) === String(selectedTemplate.id) ? updated : item)),
+        current.map((item) => (String(item.id) === String(selectedTemplate.id) ? saved : item)),
       );
       onNotify?.({
         title: nextArchived ? "В архиве" : "Восстановлен",
         message: nextArchived ? `«${selectedTemplate.name}» перемещён в архив` : `«${selectedTemplate.name}» восстановлен`,
       });
-    } catch {
-      setMessageTemplates?.((current = []) =>
-        current.map((item) => (String(item.id) === String(selectedTemplate.id) ? updated : item)),
-      );
+    } catch (error) {
+      onNotify?.({title: "Статус не изменён", message: error?.message || "Сервер не сохранил шаблон"});
     }
   };
 
@@ -454,7 +451,7 @@ function MessageTemplatesPage({
     if (!confirmDelete) return;
 
     try {
-      await deleteMessageTemplate(selectedTemplate.id);
+      await deleteMessageTemplate(selectedTemplate.id, selectedTemplate.updatedAt);
       setMessageTemplates?.((current = []) =>
         current.filter((item) => String(item.id) !== String(selectedTemplate.id)),
       );

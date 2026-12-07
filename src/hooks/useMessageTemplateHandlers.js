@@ -39,6 +39,7 @@ export function useMessageTemplateHandlers({
 
       const template = {
         ...(editingMessageTemplate?.id ? {id: editingMessageTemplate.id} : {}),
+        ...(editingMessageTemplate?.updatedAt ? {updatedAt: editingMessageTemplate.updatedAt} : {}),
         name,
         channel: form.get("channel"),
         language: form.get("language"),
@@ -94,7 +95,7 @@ export function useMessageTemplateHandlers({
   const performDeleteMessageTemplate = useCallback(
     async (template) => {
       try {
-        await deleteMessageTemplate(template.id);
+        await deleteMessageTemplate(template.id, template.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Шаблон не удален",

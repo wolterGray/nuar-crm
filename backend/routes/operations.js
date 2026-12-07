@@ -1241,14 +1241,17 @@ router.post('/message-templates', requirePermission(PERMISSIONS.TASKS_MANAGE), (
     return res.status(400).json({ success: false, error: 'Template name and body are required' });
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.messageTemplate.create({ data }).then(withStoredId),
-    'MessageTemplate',
-    'create message template',
-  );
+  executeIdempotentMutation(prisma, req, 'create-message-template', async (tx) => {
+    const saved = await tx.messageTemplate.create({data});
+    await recordAuditLog(tx, req, {action: 'create message template', after: saved, entity: 'MessageTemplate', entityId: saved.id});
+    return withStoredId(saved);
+  }).then(({replayed, result}) => {
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  }).catch((error) => {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  });
 });
 
 router.get('/message-templates/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), (req, res) => {
@@ -1263,30 +1266,37 @@ router.put('/message-templates/:id', requirePermission(PERMISSIONS.TASKS_MANAGE)
     return res.status(400).json({ success: false, error: 'Template name and body are required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'messageTemplate',
-    id,
-    prisma.messageTemplate.update({ where: { id }, data }).then(withStoredId),
-    'MessageTemplate',
-    'update message template',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-message-template', async (tx) => {
+      const before = await tx.messageTemplate.findUnique({where: {id}});
+      const saved = await updateWithVersion(tx.messageTemplate, {data, id, payload: req.body});
+      await recordAuditLog(tx, req, {action: 'update message template', after: saved, before, entity: 'MessageTemplate', entityId: id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/message-templates/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
   const id = Number(req.params.id);
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'messageTemplate',
-    id,
-    prisma.messageTemplate.delete({ where: { id } }).then(withStoredId),
-    'MessageTemplate',
-    'delete message template',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-message-template', async (tx) => {
+      const before = await tx.messageTemplate.findUnique({where: {id}});
+      assertRecordVersion(before, getRequestVersion(req));
+      const deleted = await tx.messageTemplate.delete({where: {id}});
+      await recordAuditLog(tx, req, {action: 'delete message template', before, entity: 'MessageTemplate', entityId: id});
+      return withStoredId(deleted);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/message-templates', requirePermission(PERMISSIONS.TASKS_MANAGE), (req, res) => {

@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 82 files / 429 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 83 files / 432 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -199,6 +199,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Re-archiving an already archived employee returns the existing record without rewriting deletion metadata.
 - Create, edit and archive audit snapshots are recorded from the same transaction as the employee mutation.
 - Added frontend API contract coverage for stable retry keys and versioned archival.
+
+### Message template mutation safety
+
+- Template create, update and delete now use stable retry keys and transactional idempotency receipts.
+- Updates and deletion enforce the source record version, preventing stale editors from overwriting or deleting newer content.
+- Removed local fallback behavior that displayed a duplicated or archived template after the server request had failed.
+- The editor now changes local state only from a confirmed backend response and shows a failure notification otherwise.
+- Added frontend API coverage for retry keys and versioned deletion.
 
 ## Measured performance candidates
 
