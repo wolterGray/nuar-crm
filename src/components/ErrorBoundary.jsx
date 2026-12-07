@@ -1,24 +1,18 @@
 import {Component} from "react";
 import {AppIcon, Button} from "./ui/index.js";
 import {reportClientError} from "../api/auditLogs.js";
+import {
+  buildFreshAssetUrl,
+  CHUNK_RELOAD_STORAGE_KEY,
+  hasChunkReloadQuery,
+  isChunkLoadError,
+  removeChunkReloadQuery,
+} from "../utils/chunkLoadRecovery.js";
 
-const CHUNK_RELOAD_STORAGE_KEY = "nuar-crm:chunk-reload-attempted";
-
-const isChunkLoadError = (error) => {
-  const message = String(error?.message ?? error ?? "").toLowerCase();
-
-  return (
-    message.includes("failed to fetch dynamically imported module") ||
-    message.includes("importing a module script failed") ||
-    message.includes("loading chunk") ||
-    message.includes("chunkloaderror")
-  );
-};
+const RECOVERY_STABLE_DELAY_MS = 10_000;
 
 const reloadWithFreshAssets = () => {
-  const url = new URL(window.location.href);
-  url.searchParams.set("crm_reload", String(Date.now()));
-  window.location.replace(url.toString());
+  window.location.replace(buildFreshAssetUrl(window.location.href));
 };
 
 const getSessionFlag = (key) => {
@@ -86,6 +80,7 @@ export default class ErrorBoundary extends Component {
     this.state = {
       error: null,
     };
+    this.recoveryResetTimer = null;
   }
 
   static getDerivedStateFromError(error) {
@@ -93,9 +88,27 @@ export default class ErrorBoundary extends Component {
   }
 
   componentDidMount() {
-    const currentUrl = new URL(window.location.href);
-    if (!currentUrl.searchParams.has("crm_reload")) {
+    if (!hasChunkReloadQuery(window.location.href)) {
       removeSessionFlag(CHUNK_RELOAD_STORAGE_KEY);
+      return;
+    }
+
+    // Keep the guard during startup so a genuinely broken deployment cannot
+    // enter a reload loop. Once the new app stays mounted, allow recovery from
+    // a later deployment in the same long-lived tab.
+    this.recoveryResetTimer = window.setTimeout(() => {
+      removeSessionFlag(CHUNK_RELOAD_STORAGE_KEY);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        removeChunkReloadQuery(window.location.href),
+      );
+    }, RECOVERY_STABLE_DELAY_MS);
+  }
+
+  componentWillUnmount() {
+    if (this.recoveryResetTimer) {
+      window.clearTimeout(this.recoveryResetTimer);
     }
   }
 
@@ -113,6 +126,10 @@ export default class ErrorBoundary extends Component {
   }
 
   handleRetry = () => {
+    if (isChunkLoadError(this.state.error)) {
+      reloadWithFreshAssets();
+      return;
+    }
     this.setState({error: null});
   };
 
