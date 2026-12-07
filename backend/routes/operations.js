@@ -225,6 +225,11 @@ const canAccessWaitlistEntry = (auth, entry) => {
   return Boolean(employeeId && getWaitlistEmployeeId(entry) === employeeId);
 };
 
+const canAdjustSupplyStock = (auth) => (
+  hasPermission(auth, PERMISSIONS.TASKS_MANAGE) ||
+  ['owner', 'admin', 'manager', 'staff'].includes(String(auth?.role || '').toLowerCase())
+);
+
 const scopeWaitlistPayload = (auth, payload) => {
   if (hasPermission(auth, PERMISSIONS.CALENDAR_VIEW_ALL)) return payload;
   const employeeId = Number(auth?.employeeId) || null;
@@ -1167,27 +1172,43 @@ router.get('/supplies/:id', (req, res) => {
 });
 
 router.put('/supplies/:id', async (req, res) => {
+  if (!canAdjustSupplyStock(req.auth)) return denyAccess(res);
+
   const id = Number(req.params.id);
   const canManage = hasPermission(req.auth, PERMISSIONS.TASKS_MANAGE);
-  const existing = await prisma.supply.findUnique({where: {id}});
-  if (!existing) return res.status(404).json({success: false, error: 'Supply not found'});
-  const data = canManage
-    ? buildSupplyData({ ...(req.body ?? {}), id })
-    : {stock: Number(req.body?.stock ?? existing.stock) || 0};
-  if (canManage && !data.name) {
-    return res.status(400).json({ success: false, error: 'Supply name is required' });
-  }
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-supply', async (tx) => {
+      const existing = await tx.supply.findUnique({where: {id}});
+      if (!existing) {
+        const error = new Error('Supply not found');
+        error.status = 404;
+        throw error;
+      }
+      const data = canManage
+        ? buildSupplyData({ ...(req.body ?? {}), id })
+        : {stock: Math.max(0, Number(req.body?.stock ?? existing.stock) || 0)};
+      if (canManage && !data.name) {
+        const error = new Error('Supply name is required');
+        error.status = 400;
+        throw error;
+      }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'supply',
-    id,
-    prisma.supply.update({ where: { id }, data }).then(withStoredId),
-    'Supply',
-    'update supply',
-  );
+      const saved = await updateWithVersion(tx.supply, {data, id, payload: req.body});
+      await recordAuditLog(tx, req, {
+        action: canManage ? 'update supply' : 'adjust supply stock',
+        after: withStoredId(saved),
+        before: withStoredId(existing),
+        entity: 'Supply',
+        entityId: id,
+      });
+      return serializeSupply(saved, req.auth);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/supplies/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
@@ -1278,6 +1299,7 @@ router.get('/message-templates', requirePermission(PERMISSIONS.TASKS_MANAGE), (r
 });
 
 router.canAccessNote = canAccessNote;
+router.canAdjustSupplyStock = canAdjustSupplyStock;
 router.getNoteAccess = getNoteAccess;
 
 module.exports = router;

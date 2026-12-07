@@ -386,6 +386,23 @@ test('operations notes access: staff can view shared work notes and own private 
   assert.equal(canAccessNote({ role: 'unknown' }, workNote), false, 'Unknown role fails closed');
 });
 
+test('operations supply stock access permits known operational roles and fails closed', () => {
+  const operationsRouter = require('../routes/operations');
+  const {canAdjustSupplyStock} = operationsRouter;
+
+  assert.equal(canAdjustSupplyStock({role: 'staff'}), true);
+  assert.equal(canAdjustSupplyStock({role: 'manager'}), true);
+  assert.equal(canAdjustSupplyStock({role: 'admin'}), true);
+  assert.equal(canAdjustSupplyStock({role: 'owner'}), true);
+  assert.equal(canAdjustSupplyStock({
+    role: 'custom',
+    effectivePermissions: {[PERMISSIONS.TASKS_MANAGE]: true},
+  }), true);
+  assert.equal(canAdjustSupplyStock({role: 'readonly'}), false);
+  assert.equal(canAdjustSupplyStock({role: 'unknown'}), false);
+  assert.equal(canAdjustSupplyStock(null), false);
+});
+
 test('loyalty card search preserves assigned-client isolation for staff', () => {
   const {buildLoyaltyCardsWhere} = require('../routes/loyalty');
   const where = buildLoyaltyCardsWhere(

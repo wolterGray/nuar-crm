@@ -8,8 +8,8 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 425 tests passed.
-- [x] Backend tests: baseline 173 tests passed; current full suite 183 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 81 files / 426 tests passed.
+- [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -181,6 +181,15 @@ This document is the working checklist for the global CRM audit. An item is mark
 - A custom catalog editor could therefore mutate sold financial assets, while a client manager without catalog rights could be rejected.
 - Create, update and delete now share one explicit financial-asset guard based on client-management or salon-finance permission.
 - The RBAC test now calls the route's real predicate and proves that catalog editing alone does not grant financial-asset mutation access.
+
+### Operations and supply-stock mutation safety
+
+- Confirmed normal tasks require `tasks.manage`, while personal/work notes enforce owner and visibility rules independently.
+- Confirmed waitlist records are restricted to the assigned employee unless the user has salon-wide calendar access.
+- Made the intentional supply policy explicit: known operational roles may adjust stock, while full card editing, cost/order data and create/delete actions still require `tasks.manage`.
+- Unknown or read-only roles now fail closed instead of inheriting stock-write access merely by reaching the route.
+- Supply updates now use optimistic concurrency, a stable retry key and one transaction for the mutation, audit snapshot and idempotency receipt.
+- Added backend policy coverage and a frontend retry-key contract test.
 
 ## Measured performance candidates
 

@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -52,7 +53,11 @@ export const updateSupply = async (id, supply) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/supplies/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PUT:/api/supplies/${id}`, supply),
+    },
     body: JSON.stringify(supply),
   });
 
