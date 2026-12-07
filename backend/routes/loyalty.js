@@ -32,6 +32,7 @@ const {
   validationError,
 } = require('../services/loyaltyService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
 
 const {getScopedClientIds} = require('../utils/employeeScope');
 const router = express.Router();
@@ -251,7 +252,11 @@ router.post('/loyalty/cards/:clientId/create', async (req, res) => {
     const clientId = parseId(req.params.clientId, 'clientId');
     await requireClientAccess(prisma, req, clientId);
     const cardLanguage = req.body?.cardLanguage;
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'create-loyalty-card',
+      async (tx) => {
       const created = await createCardForClient(tx, clientId, { cardLanguage });
       await recordLoyaltyAudit(tx, req, {
         action: 'create loyalty card',
@@ -259,7 +264,9 @@ router.post('/loyalty/cards/:clientId/create', async (req, res) => {
         entityId: created.card.id,
       });
       return created;
-    });
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
 
     res.status(201).json({
       success: true,
@@ -353,7 +360,11 @@ router.post('/loyalty/cards/:cardId/chests/:chestId/open', async (req, res) => {
     const cardId = parseId(req.params.cardId, 'cardId');
     const chestId = parseId(req.params.chestId, 'chestId');
     await requireCardAccess(prisma, req, cardId);
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'open-loyalty-chest',
+      async (tx) => {
       const card = await tx.loyaltyCard.findUnique({
         where: { id: cardId },
         select: { clientId: true, id: true },
@@ -369,7 +380,9 @@ router.post('/loyalty/cards/:cardId/chests/:chestId/open', async (req, res) => {
         entityId: cardId,
       });
       return opened;
-    });
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({
       success: true,
       data: {
@@ -478,7 +491,11 @@ router.post('/loyalty/cards/:cardId/earn', async (req, res) => {
     await requireCardAccess(prisma, req, cardId);
     const description = requireReason(req.body?.description);
     const appointmentId = req.body?.appointmentId ? parseId(req.body.appointmentId, 'appointmentId') : null;
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'earn-loyalty-stamp',
+      async (tx) => {
       const before = await tx.loyaltyCard.findUnique({ where: { id: cardId } });
       const applied = await applyTransaction(tx, {
         amount: 1,
@@ -498,7 +515,9 @@ router.post('/loyalty/cards/:cardId/earn', async (req, res) => {
         entityId: cardId,
       });
       return applied;
-    });
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: serializeAppliedTransaction(result) });
   } catch (error) {
     await sendRouteError(req, res, error);
@@ -510,7 +529,11 @@ router.post('/loyalty/cards/:cardId/redeem', async (req, res) => {
     const cardId = parseId(req.params.cardId, 'cardId');
     await requireCardAccess(prisma, req, cardId);
     const description = String(req.body?.description ?? 'Использование награды').trim();
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'redeem-loyalty-reward',
+      async (tx) => {
       const card = await tx.loyaltyCard.findUnique({ where: { id: cardId } });
       if (!card) throw validationError('Loyalty card not found', 404);
       const applied = await redeemRewardAndReissue(tx, cardId, {
@@ -529,7 +552,9 @@ router.post('/loyalty/cards/:cardId/redeem', async (req, res) => {
         entityId: cardId,
       });
       return applied;
-    });
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({
       success: true,
       data: {
@@ -556,7 +581,11 @@ router.post('/loyalty/cards/:cardId/correct', async (req, res) => {
       throw validationError('amount must be a non-zero integer');
     }
     const description = requireReason(req.body?.description);
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'correct-loyalty-balance',
+      async (tx) => {
       const before = await tx.loyaltyCard.findUnique({ where: { id: cardId } });
       const applied = await applyTransaction(tx, {
         amount,
@@ -575,7 +604,9 @@ router.post('/loyalty/cards/:cardId/correct', async (req, res) => {
         entityId: cardId,
       });
       return applied;
-    });
+      },
+    );
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: serializeAppliedTransaction(result) });
   } catch (error) {
     await sendRouteError(req, res, error);

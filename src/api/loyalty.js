@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -27,12 +28,18 @@ const handleResponse = async (response, label) => {
   return response.json();
 };
 
-const jsonRequest = async (path, {body, label, method = "GET", publicRequest = false} = {}) => {
+const jsonRequest = async (
+  path,
+  {body, idempotent = false, label, method = "GET", publicRequest = false} = {},
+) => {
   const headers = publicRequest ? {} : await authHeaders();
+  const requestHeaders = idempotent
+    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body ?? {})}
+    : {};
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     cache: "no-store",
     method,
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, ...requestHeaders},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -66,6 +73,7 @@ export const fetchLoyaltyCards = ({page = 1, pageSize = 50, reward = "all", sear
 export const createClientLoyaltyCard = (clientId, body) =>
   jsonRequest(`/api/loyalty/cards/${clientId}/create`, {
     body,
+    idempotent: true,
     label: "Create loyalty card",
     method: "POST",
   });
@@ -82,6 +90,7 @@ export const fetchLoyaltyClubDetails = (cardId) =>
 
 export const openLoyaltyChest = (cardId, chestId) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/chests/${chestId}/open`, {
+    idempotent: true,
     label: "Open loyalty chest",
     method: "POST",
   });
@@ -121,6 +130,7 @@ export const redeemIssuedLoyaltyReward = (rewardId, body = {}) =>
 export const earnLoyaltyStamp = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/earn`, {
     body,
+    idempotent: true,
     label: "Earn loyalty stamp",
     method: "POST",
   });
@@ -128,6 +138,7 @@ export const earnLoyaltyStamp = (cardId, body) =>
 export const redeemLoyaltyReward = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/redeem`, {
     body,
+    idempotent: true,
     label: "Redeem loyalty reward",
     method: "POST",
   });
@@ -135,6 +146,7 @@ export const redeemLoyaltyReward = (cardId, body) =>
 export const correctLoyaltyBalance = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/correct`, {
     body,
+    idempotent: true,
     label: "Correct loyalty balance",
     method: "POST",
   });
