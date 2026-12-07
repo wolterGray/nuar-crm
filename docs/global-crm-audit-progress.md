@@ -8,9 +8,9 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: 73 files, 388 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current 74 files / 393 tests passed.
 - [x] Backend tests: baseline 173 tests passed; after visit consistency hardening 175 tests passed.
-- [x] Frontend production build: passed.
+- [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
 - [ ] Establish safe local integration data for destructive CRUD flows.
@@ -83,6 +83,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The backend now stores and replays those mutation results in the same transaction as package, certificate and earning ledger changes.
 - Immediate duplicate submissions can no longer repeat financial side effects.
 - Expanded the API contract test to cover all four completed-visit mutations.
+
+## Measured performance candidates
+
+- Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
+- Current application entry chunk is approximately 553 kB uncompressed (150 kB gzip), in addition to split vendor chunks.
+- These are candidates for source-level composition analysis; no blind stylesheet or dependency removal will be performed.
 
 ## Constraints
 
