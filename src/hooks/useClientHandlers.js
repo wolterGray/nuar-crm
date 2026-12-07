@@ -255,7 +255,7 @@ export function useClientHandlers({
   const performDeleteClient = useCallback(
     async (client) => {
       try {
-        await deleteClient(client.id);
+        await deleteClient(client.id, client.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Клиент не удален",

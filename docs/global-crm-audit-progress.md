@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 78 files / 412 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 79 files / 414 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 177 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -126,6 +126,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Service and package-template creation now use transactional idempotency receipts with audit logging in the same transaction.
 - The frontend reuses one mutation key for an immediate identical retry, preventing duplicate catalog entries after a double tap or lost response.
 - Existing payloads, form behavior and site synchronization remain unchanged.
+
+### Client-card mutation safety
+
+- Client creation now uses a transactional idempotency receipt, preventing duplicate cards after an immediate retry.
+- Client updates enforce the source `updatedAt`, so an older browser or device cannot silently overwrite a newer card.
+- Client deletion sends and enforces the version shown to the user; existing relational constraints remain authoritative.
+- Update/delete audit snapshots are now read and written in the same transaction as the mutation, guaranteeing a truthful before/after history.
 
 ## Measured performance candidates
 

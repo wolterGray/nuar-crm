@@ -14,6 +14,10 @@ const {
 } = require('../utils/crudHelpers');
 
 const {getScopedClientIds} = require('../utils/employeeScope');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {recordAuditLog} = require('../services/loggingService');
+const {deleteWithVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
+const {getHttpErrorResponse} = require('../utils/httpErrors');
 
 const buildClientData = (body) => ({
   name: String(body?.name ?? '').trim(),
@@ -88,13 +92,30 @@ router.get('/clients', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (req, 
   }
 });
 
-router.post('/clients', requirePermission(PERMISSIONS.CLIENTS_MANAGE), (req, res) => {
+router.post('/clients', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async (req, res) => {
   const data = buildClientData(req.body);
   if (!data.name) {
     return res.status(400).json({ success: false, error: 'Client name is required' });
   }
 
-  auditCreate(prisma, req, res, prisma.client.create({ data, select: clientSelect }), 'Client', 'create client');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-client', async (tx) => {
+      const saved = await tx.client.create({data, select: clientSelect});
+      await recordAuditLog(tx, req, {
+        action: 'create client',
+        after: saved,
+        before: null,
+        entity: 'Client',
+        entityId: saved.id,
+      });
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const status = Number(err?.status) || 500;
+    res.status(status).json({success: false, error: err.message || 'Failed to create client'});
+  }
 });
 
 router.get('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (req, res) => {
@@ -145,31 +166,53 @@ router.put('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async 
     return res.status(400).json({ success: false, error: 'Client name is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'client',
-    id,
-    prisma.client.update({ where: { id }, data, select: clientSelect }),
-    'Client',
-    'update client',
-  );
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      const before = await tx.client.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Client not found');
+        error.status = 404;
+        throw error;
+      }
+      const updated = await updateWithVersion(tx.client, {data, id, payload: req.body});
+      await recordAuditLog(tx, req, {
+        action: 'update client',
+        after: updated,
+        before,
+        entity: 'Client',
+        entityId: id,
+      });
+      return updated;
+    });
+    res.json({success: true, data: saved});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'client',
-    id,
-    prisma.client.delete({ where: { id } }),
-    'Client',
-    'delete/archive client',
-  );
+  try {
+    const deleted = await prisma.$transaction(async (tx) => {
+      const expectedUpdatedAt = getRequestVersion(req);
+      const before = await tx.client.findUnique({where: {id}});
+      const record = await deleteWithVersion(tx.client, {expectedUpdatedAt, id});
+      await recordAuditLog(tx, req, {
+        action: 'delete/archive client',
+        after: null,
+        before,
+        entity: 'Client',
+        entityId: id,
+      });
+      return record;
+    });
+    res.json({success: true, data: deleted});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 // ==================== Communication Log ====================

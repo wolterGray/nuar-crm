@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -42,7 +43,11 @@ export const createClient = async (client) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/clients`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/clients", client),
+    },
     body: JSON.stringify(client),
   });
 
@@ -60,11 +65,15 @@ export const updateClient = async (id, client) => {
   return handleResponse(response, "Update client");
 };
 
-export const deleteClient = async (id) => {
+export const deleteClient = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/clients/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
   });
 
   return handleResponse(response, "Delete client");
