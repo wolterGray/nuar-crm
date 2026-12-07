@@ -58,8 +58,12 @@ export const createPackage = (packageItem) =>
 export const updatePackage = (id, packageItem) =>
   request(`/api/packages/${id}`, {body: packageItem, label: "Update package", method: "PUT"});
 
-export const deletePackage = (id) =>
-  request(`/api/packages/${id}`, {label: "Delete package", method: "DELETE"});
+export const deletePackage = (id, updatedAt) =>
+  request(`/api/packages/${id}`, {
+    headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    label: "Delete package",
+    method: "DELETE",
+  });
 
 export const createClientPackage = (clientPackage) =>
   request("/api/client-packages", {

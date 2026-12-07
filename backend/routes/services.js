@@ -3,6 +3,12 @@ const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const {resolveScopedEmployee, serviceIsAssignedToEmployee} = require('../utils/employeeScope');
+const {recordAuditLog} = require('../services/loggingService');
+const {
+  deleteWithVersion,
+  getRequestVersion,
+  updateWithVersion,
+} = require('../domain/optimisticConcurrency');
 const {
   respond,
   auditCreate,
@@ -121,6 +127,63 @@ router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE),
   }
 });
 
+router.patch('/services/categories', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
+  const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
+  if (updates.length === 0 || updates.length > 200) {
+    return res.status(400).json({success: false, error: 'Service category updates are required'});
+  }
+
+  const ids = updates.map((item) => Number(item?.id));
+  if (
+    ids.some((id) => !Number.isInteger(id) || id <= 0) ||
+    new Set(ids).size !== ids.length
+  ) {
+    return res.status(400).json({success: false, error: 'Service category update ids are invalid'});
+  }
+
+  try {
+    const records = await prisma.$transaction(async (tx) => {
+      const saved = [];
+      for (const item of updates) {
+        const id = Number(item.id);
+        const before = await tx.service.findUnique({where: {id}});
+        if (!before) {
+          const error = new Error('Service not found');
+          error.status = 404;
+          throw error;
+        }
+
+        const data = buildServiceData({...item, id});
+        if (!data.name) {
+          const error = new Error('Service name is required');
+          error.status = 400;
+          throw error;
+        }
+
+        const service = await updateWithVersion(tx.service, {
+          data,
+          id,
+          payload: item,
+        });
+        await recordAuditLog(tx, req, {
+          action: 'update service category',
+          after: withStoredId(service),
+          before: withStoredId(before),
+          entity: 'Service',
+          entityId: id,
+        });
+        saved.push(withStoredId(service));
+      }
+      return saved;
+    });
+
+    res.json({success: true, data: records});
+  } catch (err) {
+    const status = Number(err?.status) || 500;
+    res.status(status).json({success: false, error: err.message || 'Failed to update service categories'});
+  }
+});
+
 router.get('/services/:id', requirePermission(PERMISSIONS.CATALOG_VIEW), async (req, res) => {
   const id = Number(req.params.id);
   try {
@@ -151,7 +214,7 @@ router.put('/services/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async
     res,
     'service',
     id,
-    prisma.service.update({ where: { id }, data }).then(withStoredId),
+    updateWithVersion(prisma.service, {data, id, payload: req.body}).then(withStoredId),
     'Service',
     'update service',
   );
@@ -166,7 +229,10 @@ router.delete('/services/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), as
     res,
     'service',
     id,
-    prisma.service.delete({ where: { id } }).then(withStoredId),
+    deleteWithVersion(prisma.service, {
+      expectedUpdatedAt: getRequestVersion(req),
+      id,
+    }).then(withStoredId),
     'Service',
     'delete service',
   );
@@ -217,21 +283,25 @@ router.put('/packages/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async
     res,
     'package',
     id,
-    prisma.package.update({ where: { id }, data }).then(withStoredId),
+    updateWithVersion(prisma.package, {data, id, payload: req.body}).then(withStoredId),
     'Package',
     'update package',
   );
 });
 
 router.delete('/packages/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
-  const id = Number(req.params.id);
+  const id = getRouteId(req, res);
+  if (id === null) return;
   await auditDelete(
     prisma,
     req,
     res,
     'package',
     id,
-    prisma.package.delete({ where: { id } }).then(withStoredId),
+    deleteWithVersion(prisma.package, {
+      expectedUpdatedAt: getRequestVersion(req),
+      id,
+    }).then(withStoredId),
     'Package',
     'delete package',
   );

@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 76 files / 402 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 77 files / 405 tests passed.
 - [x] Backend tests: baseline 173 tests passed; after visit consistency hardening 175 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -97,6 +97,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Immediate retries now replay the original result instead of recalculating the record and writing duplicate audit events.
 - Day-close and payroll delete/reopen actions now send and enforce the `updatedAt` version reviewed by the user.
 - Added frontend API contract tests for stable retry keys and versioned deletes.
+
+### Catalog concurrency and atomic category changes
+
+- Service and package-template edits now use optimistic concurrency; deletes enforce the version the user reviewed.
+- Service edit forms and package forms now preserve the source record version through submission.
+- Replaced multi-request category rename/delete flows with one backend transaction containing version checks for every affected service.
+- A conflict or missing service now rolls back the entire category operation instead of leaving a partially moved category.
+- Added API contract coverage for versioned catalog deletes and the category batch request.
 
 ## Measured performance candidates
 

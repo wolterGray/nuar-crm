@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {
   closeDayRecord,
+  deletePackage,
   deleteDayCloseRecord,
   deletePayrollRecord,
   markPayrollPaidRecord,
@@ -33,6 +34,7 @@ describe("financial mutation safety", () => {
 
   it.each([
     ["day close", () => deleteDayCloseRecord(8, "2026-12-07T10:00:00.000Z")],
+    ["package template", () => deletePackage(10, "2026-12-07T12:00:00.000Z")],
     ["payroll", () => deletePayrollRecord(9, "2026-12-07T11:00:00.000Z")],
   ])("sends the reviewed record version when deleting %s", async (_label, mutation) => {
     const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());

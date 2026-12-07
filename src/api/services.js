@@ -82,11 +82,26 @@ export const reorderServices = async (ids) => {
   return handleResponse(response, "Reorder services");
 };
 
-export const deleteService = async (id) => {
+export const updateServiceCategories = async (updates) => {
+  const headers = await authHeaders();
+  const response = await authenticatedFetch(`${API_URL}/api/services/categories`, {
+    method: "PATCH",
+    headers: {"Content-Type": "application/json", ...headers},
+    body: JSON.stringify({updates}),
+  });
+
+  return handleResponse(response, "Update service categories");
+};
+
+export const deleteService = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
   });
 
   return handleResponse(response, "Delete service");

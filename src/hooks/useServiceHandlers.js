@@ -3,6 +3,7 @@ import {
   createService,
   deleteService,
   reorderServices,
+  updateServiceCategories,
   updateService,
 } from "../api/services.js";
 import {
@@ -176,13 +177,15 @@ export function useServiceHandlers({
       );
 
       try {
-        const savedServices = await Promise.all(
-          affectedServices.map((service) =>
-            updateService(service.id, withServiceCategory(service, nextCategory)).then(
-              (response) => response?.data ?? withServiceCategory(service, nextCategory),
-            ),
-          ),
-        );
+        const updates = affectedServices.map((service) => ({
+          ...withServiceCategory(service, nextCategory),
+          expectedUpdatedAt: service.updatedAt,
+          id: service.id,
+        }));
+        const response = updates.length > 0
+          ? await updateServiceCategories(updates)
+          : {data: []};
+        const savedServices = response?.data ?? updates;
         const savedById = new Map(savedServices.map((service) => [service.id, service]));
 
         setServiceCatalog((current) =>
@@ -228,13 +231,15 @@ export function useServiceHandlers({
       const targetCategory = UNCATEGORIZED_SERVICE_CATEGORY;
 
       try {
-        const savedServices = await Promise.all(
-          affectedServices.map((service) =>
-            updateService(service.id, withServiceCategory(service, targetCategory)).then(
-              (response) => response?.data ?? withServiceCategory(service, targetCategory),
-            ),
-          ),
-        );
+        const updates = affectedServices.map((service) => ({
+          ...withServiceCategory(service, targetCategory),
+          expectedUpdatedAt: service.updatedAt,
+          id: service.id,
+        }));
+        const response = updates.length > 0
+          ? await updateServiceCategories(updates)
+          : {data: []};
+        const savedServices = response?.data ?? updates;
         const savedById = new Map(savedServices.map((service) => [service.id, service]));
 
         setServiceCatalog((current) =>
@@ -404,6 +409,9 @@ export function useServiceHandlers({
 
       const payload = {
         ...(isEdit ? {id: targetId} : {}),
+        ...(previousService?.updatedAt
+          ? {expectedUpdatedAt: previousService.updatedAt}
+          : {}),
         ...serviceData,
         name,
         category: String(serviceData?.category ?? "").trim() || "Массаж",
@@ -551,6 +559,9 @@ export function useServiceHandlers({
 
       const service = isCombo ? {
         ...(editingService?.id ? {id: editingService.id} : {}),
+        ...(editingService?.updatedAt
+          ? {expectedUpdatedAt: editingService.updatedAt}
+          : {}),
         name,
         category: String(form.get("category") ?? "").trim() || "Комплексы",
         description: String(form.get("description") ?? "").trim(),
@@ -574,6 +585,9 @@ export function useServiceHandlers({
           : [],
       } : {
         ...(editingService?.id ? {id: editingService.id} : {}),
+        ...(editingService?.updatedAt
+          ? {expectedUpdatedAt: editingService.updatedAt}
+          : {}),
         name,
         category: String(form.get("category") ?? "").trim() || "Массаж",
         color: form.get("color") || editingService?.color || getRandomServiceColor(),
@@ -652,7 +666,7 @@ export function useServiceHandlers({
   const performDeleteService = useCallback(
     async (service) => {
       try {
-        await deleteService(service.id);
+        await deleteService(service.id, service.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Услуга не удалена",
@@ -696,6 +710,9 @@ export function useServiceHandlers({
 
       const packageItem = {
         ...(editingPackage?.id ? {id: editingPackage.id} : {}),
+        ...(editingPackage?.updatedAt
+          ? {expectedUpdatedAt: editingPackage.updatedAt}
+          : {}),
         name,
         service: form.get("service"),
         visitsCount: Number(form.get("visitsCount")) || 0,
@@ -750,7 +767,7 @@ export function useServiceHandlers({
   const performDeletePackage = useCallback(
     async (packageItem) => {
       try {
-        await deletePackage(packageItem.id);
+        await deletePackage(packageItem.id, packageItem.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Пакет не удален",
