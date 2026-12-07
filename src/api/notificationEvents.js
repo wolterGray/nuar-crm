@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -94,7 +95,11 @@ export const updateNotificationEvent = async (id, patch) => {
   const headers = await authHeaders();
   const res = await authenticatedFetch(`${API_URL}/api/notification-events/${id}`, {
     method: "PATCH",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PATCH:/api/notification-events/${id}`, patch),
+    },
     body: JSON.stringify(patch),
   });
   return parseResponse(res);

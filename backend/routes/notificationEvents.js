@@ -1,6 +1,7 @@
 const express = require('express');
 const {prisma} = require('../services/prismaClient');
 const {recordAuditLog, recordErrorEvent} = require('../services/loggingService');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {planNotificationDeliveries} = require('../services/notificationDeliveryPlanner');
 const {
   generateSmartNotificationEvents,
@@ -136,18 +137,22 @@ router.post('/notification-events/plan-delivery', requirePermission(PERMISSIONS.
 router.patch('/notification-events/:id', async (req, res) => {
   try {
     const user = await resolveAuthenticatedUser(req);
-    const before = await prisma.notificationRecipient.findUnique({
-      where: {notificationEventId_userId: {notificationEventId: Number(req.params.id), userId: user.id}},
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-notification-recipient', async (tx) => {
+      const before = await tx.notificationRecipient.findUnique({
+        where: {notificationEventId_userId: {notificationEventId: Number(req.params.id), userId: user.id}},
+      });
+      const event = await updateNotificationRecipient(tx, user.id, req.params.id, req.body);
+      await recordAuditLog(tx, req, {
+        action: 'update notification event',
+        after: event,
+        before,
+        entity: 'NotificationRecipient',
+        entityId: `${event.id}:${user.id}`,
+      });
+      return event;
     });
-    const event = await updateNotificationRecipient(prisma, user.id, req.params.id, req.body);
-    await recordAuditLog(prisma, req, {
-      action: 'update notification event',
-      after: event,
-      before,
-      entity: 'NotificationRecipient',
-      entityId: `${event.id}:${user.id}`,
-    });
-    res.json({success: true, data: event});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     await recordErrorEvent(prisma, {

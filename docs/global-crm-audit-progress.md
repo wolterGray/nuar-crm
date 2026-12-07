@@ -8,8 +8,8 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 424 tests passed.
-- [x] Backend tests: baseline 173 tests passed; current full suite 182 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 80 files / 425 tests passed.
+- [x] Backend tests: baseline 173 tests passed; current full suite 183 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -33,7 +33,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Test client creation from booking and client history synchronization.
 - [x] Test employee schedules, overlap prevention and cross-master isolation.
 - [ ] Test packages, certificates, payments and financial reporting synchronization.
-- [ ] Test notification lifecycle and deep links.
+- [x] Test notification lifecycle and deep links.
 
 ### P2 - UX, mobile and performance
 
@@ -166,6 +166,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - An immediate retry replays the original successful response instead of reporting a false missing/stale record error or repeating side effects.
 - Applied the same protection to package-sale edits, certificate edits, ordinary journal edits and financial journal edits that restore and reapply package or certificate usage.
 - Added API contract coverage for all seven paths; full regression remains at 182 backend tests and now 424 frontend tests.
+
+### Notification recipient lifecycle safety
+
+- Confirmed notification lists and counts are scoped through per-user recipient records; reading, snoozing, resolving and dismissing one employee's event does not mutate another employee's state.
+- Recipient lifecycle updates now reject unknown statuses instead of persisting arbitrary values that disappear from counts unpredictably.
+- Recipient mutation, action history, audit entry and idempotency receipt now share one transaction; a retry cannot append the same action twice or return a false failure after a successful update.
+- Confirmed automated coverage for stable pagination, personal counts, event freshness, delivery deduplication, concurrent worker claiming, Web Push retry/expiry handling and exact deep-link payloads for visits, site bookings and tasks.
+- Full regression now passes 425 frontend and 183 backend tests; physical-device Push delivery remains a post-deploy operational check.
 
 ## Measured performance candidates
 

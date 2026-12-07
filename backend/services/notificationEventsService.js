@@ -15,6 +15,7 @@ const PRIORITY_SCORE = {
 };
 
 const ACTIVE_STATUSES = ACTIVE_EVENT_STATUSES;
+const RECIPIENT_STATUSES = new Set(['new', 'seen', 'snoozed', 'resolved', 'dismissed']);
 
 const cleanString = (value) => {
   const text = String(value ?? '').trim();
@@ -708,6 +709,11 @@ const updateNotificationRecipient = async (prisma, userId, id, patch = {}) => {
   const status = cleanString(patch.status);
   const data = {};
   if (status) {
+    if (!RECIPIENT_STATUSES.has(status)) {
+      const error = new Error('notification recipient status is invalid');
+      error.status = 422;
+      throw error;
+    }
     data.status = status;
     if (['resolved', 'dismissed'].includes(status)) data.resolvedAt = new Date();
     if (status === 'seen') data.lastSeenAt = new Date();
