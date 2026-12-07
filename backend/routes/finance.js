@@ -651,14 +651,15 @@ const serializeCertificate = (record, canViewContacts = true) => {
   };
 };
 
+const canManagePackageFinance = (auth) =>
+  hasPermission(auth, PERMISSIONS.CLIENTS_MANAGE) ||
+  hasPermission(auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+
 const requirePackageFinanceManage = (req, res, next) => {
-  if (
-    hasPermission(req.auth, PERMISSIONS.CATALOG_MANAGE) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS)
-  ) {
+  if (canManagePackageFinance(req.auth)) {
     return next();
   }
-  return res.status(403).json({ success: false, error: 'Доступ запрещён: требуется право управления каталогом или финансами' });
+  return res.status(403).json({ success: false, error: 'Доступ запрещён: требуется право управления клиентами или финансами' });
 };
 
 const requireClientOrFinanceView = (req, res, next) => {
@@ -844,7 +845,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
   }
 });
 
-router.delete('/client-packages/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
+router.delete('/client-packages/:id', requirePackageFinanceManage, async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
@@ -1069,7 +1070,7 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
   }
 });
 
-router.delete('/certificates/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
+router.delete('/certificates/:id', requirePackageFinanceManage, async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
@@ -1831,3 +1832,4 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
 });
 
 module.exports = router;
+module.exports._private = {canManagePackageFinance};

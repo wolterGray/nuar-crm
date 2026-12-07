@@ -175,6 +175,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Confirmed automated coverage for stable pagination, personal counts, event freshness, delivery deduplication, concurrent worker claiming, Web Push retry/expiry handling and exact deep-link payloads for visits, site bookings and tasks.
 - Full regression now passes 425 frontend and 183 backend tests; physical-device Push delivery remains a post-deploy operational check.
 
+### Package and certificate RBAC alignment
+
+- Found that the documented and tested policy allowed sold package/certificate mutations through `clients.manage` or salon-finance access, while the actual route incorrectly checked `catalog.manage`.
+- A custom catalog editor could therefore mutate sold financial assets, while a client manager without catalog rights could be rejected.
+- Create, update and delete now share one explicit financial-asset guard based on client-management or salon-finance permission.
+- The RBAC test now calls the route's real predicate and proves that catalog editing alone does not grant financial-asset mutation access.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

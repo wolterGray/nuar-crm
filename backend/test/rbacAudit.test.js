@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { PERMISSIONS } = require('../constants/permissions');
 const { hasPermission } = require('../middleware/auth');
+const {canManagePackageFinance} = require('../routes/finance')._private;
 
 test('RBAC Audit: Staff without CLIENTS_VIEW_CONTACTS gets masked client phone and email', () => {
   const { maskPhoneNumber, maskEmail } = require('../constants/permissions');
@@ -114,11 +115,21 @@ test('RBAC Audit: Client Packages and Certificates require authorization', () =>
     },
   };
 
-  const canManageAsStaff = hasPermission(staff, PERMISSIONS.CLIENTS_MANAGE) || hasPermission(staff, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAsStaff = canManagePackageFinance(staff);
   assert.equal(canManageAsStaff, false, 'Standard staff cannot sell packages/certificates');
 
-  const canManageAsManager = hasPermission(manager, PERMISSIONS.CLIENTS_MANAGE) || hasPermission(manager, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAsManager = canManagePackageFinance(manager);
   assert.equal(canManageAsManager, true, 'Manager can sell packages/certificates');
+
+  const catalogEditor = {
+    role: 'staff',
+    effectivePermissions: {
+      [PERMISSIONS.CATALOG_MANAGE]: true,
+      [PERMISSIONS.CLIENTS_MANAGE]: false,
+      [PERMISSIONS.FINANCE_VIEW_SALON_STATS]: false,
+    },
+  };
+  assert.equal(canManagePackageFinance(catalogEditor), false, 'Catalog editing alone cannot mutate sold financial assets');
 });
 
 test('RBAC Audit: Services catalog editing requires CATALOG_MANAGE', () => {
