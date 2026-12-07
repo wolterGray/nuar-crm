@@ -5,7 +5,12 @@ const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const { recordErrorEvent, recordAuditLog } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
-const {deleteWithVersion, getRequestVersion} = require('../domain/optimisticConcurrency');
+const {
+  assertRecordVersion,
+  deleteWithVersion,
+  getRequestVersion,
+  updateWithVersion,
+} = require('../domain/optimisticConcurrency');
 const {
   auditCreate,
   auditUpdate,
@@ -142,7 +147,7 @@ const sanitizeCalendarEmployee = (employee) => {
 };
 
 // ==================== Employee ====================
-router.post('/employees', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), (req, res) => {
+router.post('/employees', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), async (req, res) => {
   const data = buildEmployeeData(req.body ?? {});
   if (!data.name) {
     return res.status(400).json({ success: false, error: 'Employee name is required' });
@@ -153,7 +158,24 @@ router.post('/employees', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), (req,
     return sendValidationError(res, err);
   }
 
-  auditCreate(prisma, req, res, prisma.employee.create({ data }).then(withStoredId), 'Employee', 'create employee');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-employee', async (tx) => {
+      const saved = await tx.employee.create({data});
+      await recordAuditLog(tx, req, {
+        action: 'create employee',
+        after: withStoredId(saved),
+        before: null,
+        entity: 'Employee',
+        entityId: saved.id,
+      });
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/employees/:id', async (req, res) => {
@@ -185,16 +207,30 @@ router.put('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), as
     return sendValidationError(res, err);
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'employee',
-    id,
-    prisma.employee.update({ where: { id }, data }).then(withStoredId),
-    'Employee',
-    'update employee',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-employee', async (tx) => {
+      const before = await tx.employee.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Employee not found');
+        error.status = 404;
+        throw error;
+      }
+      const saved = await updateWithVersion(tx.employee, {data, id, payload: req.body});
+      await recordAuditLog(tx, req, {
+        action: 'update employee',
+        after: withStoredId(saved),
+        before: withStoredId(before),
+        entity: 'Employee',
+        entityId: id,
+      });
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), async (req, res) => {
@@ -202,41 +238,44 @@ router.delete('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE),
   if (id === null) return;
 
   try {
-    const existing = await prisma.employee.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({ success: false, error: 'Employee not found' });
-    }
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'archive-employee', async (tx) => {
+      const existing = await tx.employee.findUnique({where: {id}});
+      if (!existing) {
+        const error = new Error('Employee not found');
+        error.status = 404;
+        throw error;
+      }
+      assertRecordVersion(existing, getRequestVersion(req));
+      if (existing.status === 'Удален') return withStoredId(existing);
 
-    // Employees are always archived so historical visits and payouts keep their owner.
-    const deletePromise = prisma.employee
-      .update({
-        where: { id },
+      const existingPayload = existing.payload && typeof existing.payload === 'object'
+        ? existing.payload
+        : {};
+      const saved = await tx.employee.update({
+        where: {id},
         data: {
           status: 'Удален',
           siteVisible: false,
           email: null,
           payload: {
-            ...(existing.payload && typeof existing.payload === 'object'
-              ? existing.payload
-              : {}),
+            ...existingPayload,
             deletedAt: new Date().toISOString(),
             status: 'Удален',
-            originalEmail: existing.email || null,
+            originalEmail: existingPayload.originalEmail || existing.email || null,
           },
         },
-      })
-      .then(withStoredId);
-
-    await auditDelete(
-      prisma,
-      req,
-      res,
-      'employee',
-      id,
-      deletePromise,
-      'Employee',
-      'delete employee',
-    );
+      });
+      await recordAuditLog(tx, req, {
+        action: 'archive employee',
+        after: withStoredId(saved),
+        before: withStoredId(existing),
+        entity: 'Employee',
+        entityId: id,
+      });
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete employee error:', err);

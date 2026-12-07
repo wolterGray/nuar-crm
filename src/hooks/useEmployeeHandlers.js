@@ -58,6 +58,7 @@ export function useEmployeeHandlers({
 
       const employee = {
         ...(editingEmployee?.id ? {id: editingEmployee.id} : {}),
+        ...(editingEmployee?.updatedAt ? {updatedAt: editingEmployee.updatedAt} : {}),
         name,
         role: String(form.get("role") ?? "").trim(),
         phone: String(form.get("phone") ?? "").trim(),
@@ -143,7 +144,7 @@ export function useEmployeeHandlers({
   const performDeleteEmployee = useCallback(
     async (employee) => {
       try {
-        await deleteEmployee(employee.id);
+        await deleteEmployee(employee.id, employee.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Сотрудник не удален",

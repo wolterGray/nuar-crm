@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 81 files / 426 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 82 files / 429 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -190,6 +190,15 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Unknown or read-only roles now fail closed instead of inheriting stock-write access merely by reaching the route.
 - Supply updates now use optimistic concurrency, a stable retry key and one transaction for the mutation, audit snapshot and idempotency receipt.
 - Added backend policy coverage and a frontend retry-key contract test.
+
+### Employee lifecycle safety
+
+- Employee create and update now use transactional idempotency receipts, preventing duplicate staff cards or false failures after an immediate retry.
+- Employee edits preserve and enforce the source `updatedAt`, so an older browser cannot overwrite a newer schedule, pricing or booking configuration.
+- Employee removal remains a non-destructive archive, but now enforces the reviewed version and preserves the original email across repeated requests.
+- Re-archiving an already archived employee returns the existing record without rewriting deletion metadata.
+- Create, edit and archive audit snapshots are recorded from the same transaction as the employee mutation.
+- Added frontend API contract coverage for stable retry keys and versioned archival.
 
 ## Measured performance candidates
 

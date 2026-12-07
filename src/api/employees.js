@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -42,7 +43,11 @@ export const createEmployee = async (employee) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/employees`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey("POST:/api/employees", employee),
+    },
     body: JSON.stringify(employee),
   });
 
@@ -53,18 +58,28 @@ export const updateEmployee = async (id, employee) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/employees/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PUT:/api/employees/${id}`, employee),
+    },
     body: JSON.stringify(employee),
   });
 
   return handleResponse(response, "Update employee");
 };
 
-export const deleteEmployee = async (id) => {
+export const deleteEmployee = async (id, updatedAt) => {
   const headers = await authHeaders();
+  const mutation = {id, updatedAt};
   const response = await authenticatedFetch(`${API_URL}/api/employees/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`DELETE:/api/employees/${id}`, mutation),
+    },
   });
 
   return handleResponse(response, "Delete employee");
