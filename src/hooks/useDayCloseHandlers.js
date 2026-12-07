@@ -96,7 +96,7 @@ export function useDayCloseHandlers({
   const removeDayClose = useCallback(
     async (record) => {
       try {
-        await deleteDayCloseRecord(record.id);
+        await deleteDayCloseRecord(record.id, record.updatedAt);
       } catch (error) {
         pushNotification({
           message: error?.message || "Backend не удалил закрытие дня",
@@ -120,7 +120,7 @@ export function useDayCloseHandlers({
   const reopenDayClose = useCallback(
     async (record) => {
       try {
-        await deleteDayCloseRecord(record.id);
+        await deleteDayCloseRecord(record.id, record.updatedAt);
       } catch (error) {
         pushNotification({
           message: error?.message || "Backend не переоткрыл день",

@@ -4,6 +4,8 @@ const {prisma} = require('../services/prismaClient');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const { recordErrorEvent, recordAuditLog } = require('../services/loggingService');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {deleteWithVersion, getRequestVersion} = require('../domain/optimisticConcurrency');
 const {
   auditCreate,
   auditUpdate,
@@ -351,7 +353,10 @@ router.delete('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANA
     res,
     'payrollRecord',
     id,
-    prisma.payrollRecord.delete({ where: { id } }).then(withStoredId),
+    deleteWithVersion(prisma.payrollRecord, {
+      expectedUpdatedAt: getRequestVersion(req),
+      id,
+    }).then(withStoredId),
     'PayrollRecord',
     'delete payroll record',
   );
@@ -458,7 +463,11 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'mark-payroll-paid',
+      async (tx) => {
       const [visits, clientPackages, employees] = await Promise.all([
         tx.visit.findMany(),
         tx.clientPackage.findMany(),
@@ -498,9 +507,11 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
       });
 
       return storedRecord;
-    });
+      },
+    );
 
-    res.json({ success: true, data: result });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Payroll mark paid error:', err);

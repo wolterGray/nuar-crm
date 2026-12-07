@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current 75 files / 398 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 76 files / 402 tests passed.
 - [x] Backend tests: baseline 173 tests passed; after visit consistency hardening 175 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -90,6 +90,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Added transactional idempotency receipts for card creation, gift opening, stamp earning, reward redemption and manual balance correction.
 - The frontend sends stable retry keys for those operations, preventing double stamps, double redemption or duplicate corrections after a repeated request.
 - Added API contract tests for all five protected loyalty mutations.
+
+### Day-close and payroll mutation safety
+
+- Added transactional idempotency receipts to canonical day-close and payroll mark-paid upserts.
+- Immediate retries now replay the original result instead of recalculating the record and writing duplicate audit events.
+- Day-close and payroll delete/reopen actions now send and enforce the `updatedAt` version reviewed by the user.
+- Added frontend API contract tests for stable retry keys and versioned deletes.
 
 ## Measured performance candidates
 

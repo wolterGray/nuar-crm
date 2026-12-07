@@ -115,12 +115,14 @@ export const deleteCertificate = (id, updatedAt) =>
 export const closeDayRecord = (payload) =>
   request("/api/day-close-records/close", {
     body: payload,
+    idempotent: true,
     label: "Close day",
     method: "POST",
   });
 
-export const deleteDayCloseRecord = (id) =>
+export const deleteDayCloseRecord = (id, updatedAt) =>
   request(`/api/day-close-records/${id}`, {
+    headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
     label: "Delete day close record",
     method: "DELETE",
   });
@@ -143,6 +145,7 @@ export const fetchPayrollSummary = ({employeeId, endDate, startDate}) => {
 export const markPayrollPaidRecord = (payload) =>
   request("/api/payroll/mark-paid", {
     body: payload,
+    idempotent: true,
     label: "Mark payroll paid",
     method: "POST",
   });
@@ -152,8 +155,9 @@ export const fetchPayrollRecords = () =>
     label: "Payroll records",
   });
 
-export const deletePayrollRecord = (id) =>
+export const deletePayrollRecord = (id, updatedAt) =>
   request(`/api/payroll-records/${id}`, {
+    headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
     label: "Delete payroll record",
     method: "DELETE",
   });

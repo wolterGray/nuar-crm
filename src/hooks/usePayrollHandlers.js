@@ -76,7 +76,7 @@ export function usePayrollHandlers({
   const removePayrollRecord = useCallback(
     async (record) => {
       try {
-        await deletePayrollRecord(record.id);
+        await deletePayrollRecord(record.id, record.updatedAt);
       } catch (error) {
         pushNotification({
           message: error?.message || "Backend не удалил payroll запись",
@@ -100,7 +100,7 @@ export function usePayrollHandlers({
   const reopenPayrollRecord = useCallback(
     async (record) => {
       try {
-        await deletePayrollRecord(record.id);
+        await deletePayrollRecord(record.id, record.updatedAt);
       } catch (error) {
         pushNotification({
           message: error?.message || "Backend не переоткрыл payroll период",

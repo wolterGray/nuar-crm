@@ -1100,7 +1100,11 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(
+      prisma,
+      req,
+      'close-day-record',
+      async (tx) => {
       const [visits, clientPackages, employees, existing] = await Promise.all([
         tx.visit.findMany(),
         tx.clientPackage.findMany(),
@@ -1143,9 +1147,11 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
       });
 
       return storedRecord;
-    });
+      },
+    );
 
-    res.json({ success: true, data: result });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Close day error:', err);
@@ -1234,7 +1240,10 @@ router.delete('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DA
     res,
     'dayCloseRecord',
     id,
-    prisma.dayCloseRecord.delete({ where: { id } }).then(withStoredId),
+    deleteWithVersion(prisma.dayCloseRecord, {
+      expectedUpdatedAt: getRequestVersion(req),
+      id,
+    }).then(withStoredId),
     'DayCloseRecord',
     'delete day close',
   );
