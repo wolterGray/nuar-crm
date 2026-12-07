@@ -13,6 +13,17 @@ const toScheduledAt = (date, time) => {
   return Number.isNaN(value.getTime()) ? null : value;
 };
 
+const assertStandaloneVisitMutation = (visit) => {
+  if (!visit?.calendarEntryId) return;
+
+  const error = new Error(
+    'Calendar visits must be changed through the calendar or completed visit endpoints',
+  );
+  error.code = 'CALENDAR_VISIT_DIRECT_MUTATION';
+  error.status = 409;
+  throw error;
+};
+
 /**
  * CalendarEntry is the booking source of truth. A linked Visit is the immutable
  * financial fact, but its appointment snapshot must follow calendar reschedules.
@@ -49,6 +60,7 @@ const buildLinkedVisitCalendarUpdate = (visit, calendarEntry) => {
 };
 
 module.exports = {
+  assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
   toScheduledAt,
 };

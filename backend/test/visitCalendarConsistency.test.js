@@ -2,9 +2,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
   toScheduledAt,
 } = require('../utils/visitCalendarConsistency');
+
+test('allows standalone visits to use legacy mutation routes', () => {
+  assert.doesNotThrow(() => assertStandaloneVisitMutation({id: 44, calendarEntryId: null}));
+});
+
+test('blocks direct mutation of a calendar-linked visit', () => {
+  assert.throws(
+    () => assertStandaloneVisitMutation({id: 44, calendarEntryId: 12}),
+    (error) =>
+      error.status === 409 &&
+      error.code === 'CALENDAR_VISIT_DIRECT_MUTATION' &&
+      error.message.includes('calendar'),
+  );
+});
 
 test('calendar reschedule updates the linked visit snapshot without losing financial fields', () => {
   const visit = {

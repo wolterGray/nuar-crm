@@ -9,7 +9,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
 - [x] Frontend tests: 73 files, 388 tests passed.
-- [x] Backend tests: 173 tests passed.
+- [x] Backend tests: baseline 173 tests passed; after visit consistency hardening 175 tests passed.
 - [x] Frontend production build: passed.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
 - [ ] Record representative desktop/mobile browser screenshots and console/network traces.
@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [ ] Verify visit/calendar one-to-one consistency and duplicate prevention end to end.
 - [ ] Verify idempotency for visit creation, completion, payment, package and certificate mutations.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates (legacy visit bypass closed; remaining routes under review).
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -60,6 +60,21 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The recovery query parameter is removed without another navigation after stability is established.
 - Retrying a chunk failure now requests fresh assets instead of re-rendering a permanently rejected `React.lazy` promise.
 - Added focused tests for browser/Vite error recognition and recovery URL lifecycle.
+
+### Visit/calendar mutation boundary
+
+- Found legacy `/api/visits/:id` mutation routes that bypassed the modern calendar/financial consistency boundary.
+- Direct mutation of a `Visit` linked to a `CalendarEntry` now fails with HTTP 409 and must use the calendar or completed-visit workflow.
+- Legacy standalone visit updates now use optimistic concurrency when the caller provides `updatedAt`/`expectedUpdatedAt`.
+- Legacy standalone visit deletes now support `X-Expected-Updated-At` and return 404 for a missing visit instead of falling through to Prisma.
+- Added domain tests for standalone and calendar-linked visit mutation behavior.
+
+### Authentication sessions (code audit)
+
+- Access tokens default to 15 minutes and are automatically refreshed; persisted device sessions default to 90 days.
+- Stable browser `deviceId` values are sent on login and refresh, and the backend reuses the matching user/device session instead of creating duplicates.
+- Existing backend tests verify repeated login reuse, legacy-session cleanup, refresh, revocation and device listing.
+- Production environment values and real-device persistence still require post-deploy operational verification.
 
 ## Constraints
 

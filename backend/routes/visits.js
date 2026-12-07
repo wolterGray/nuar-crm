@@ -43,7 +43,10 @@ const {
 } = require('../utils/crudHelpers');
 
 const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
-const {buildLinkedVisitCalendarUpdate} = require('../utils/visitCalendarConsistency');
+const {
+  assertStandaloneVisitMutation,
+  buildLinkedVisitCalendarUpdate,
+} = require('../utils/visitCalendarConsistency');
 const {
   APPOINTMENT_STATUS,
   assertCreatableAppointmentStatus,
@@ -2489,13 +2492,21 @@ router.put('/visits/:id', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Доступ к визитам запрещён' });
   }
 
-  const id = Number(req.params.id);
+  const id = getRouteId(req, res);
+  if (id === null) return;
   const { clientId, serviceId, employeeId, scheduledAt, notes } = req.body;
   const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
   const before = await prisma.visit.findUnique({where: {id}});
 
   if (!before) {
     return res.status(404).json({ success: false, error: 'Visit not found' });
+  }
+
+  try {
+    assertStandaloneVisitMutation(before);
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    return res.status(response.status).json({success: false, error: response.message});
   }
 
   if (!canManageAll && canManageAssigned) {
@@ -2515,8 +2526,9 @@ router.put('/visits/:id', async (req, res) => {
     res,
     'visit',
     id,
-    prisma.visit.update({
-      where: { id },
+    updateWithVersion(prisma.visit, {
+      id,
+      payload: req.body,
       data: {
         clientId,
         serviceId,
@@ -2540,10 +2552,18 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
     let deletedVisit = null;
     const result = await prisma.$transaction(async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
+      if (!before) {
+        const error = new Error('Visit not found');
+        error.status = 404;
+        throw error;
+      }
+      assertStandaloneVisitMutation(before);
+      const expectedUpdatedAt = getRequestVersion(req);
+      assertRecordVersion(before, expectedUpdatedAt);
       await assertVisitCanBeRemoved(tx, id);
       await removeUnpaidEmployeeEarningForVisit(tx, req, id);
-      const deleted = await tx.visit.delete({ where: { id } });
-      deletedVisit = before || deleted;
+      const deleted = await deleteWithVersion(tx.visit, {expectedUpdatedAt, id});
+      deletedVisit = before;
       await recordAuditLog(tx, req, {
         action: 'delete/cancel visit',
         after: null,
