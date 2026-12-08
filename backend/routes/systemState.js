@@ -4,9 +4,7 @@ const {prisma} = require('../services/prismaClient');
 const { isOwnerAuth, requirePermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog } = require('../services/loggingService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
-const {
-  respondWithAudit,
-} = require('../utils/crudHelpers');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
 
 
 const SENSITIVE_SETTINGS_KEYS = [
@@ -47,6 +45,17 @@ const sanitizePayload = (key, payload, isOwner) => {
   }
 
   return payload;
+};
+
+const isSensitiveStateEntry = (key, payload) => {
+  const lowerKey = String(key).toLowerCase();
+  if (lowerKey.includes('secret') || lowerKey.includes('token') || lowerKey.includes('backup') || lowerKey.includes('credential')) {
+    return true;
+  }
+  return String(key) === 'settings'
+    && payload
+    && typeof payload === 'object'
+    && SENSITIVE_SETTINGS_KEYS.some((secretKey) => Object.prototype.hasOwnProperty.call(payload, secretKey));
 };
 
 // ==================== System state settings ====================
@@ -94,29 +103,23 @@ router.put('/system-state/:key', requirePermission(PERMISSIONS.USERS_MANAGE), as
   if (!key) {
     return res.status(400).json({ success: false, error: 'System state key is required' });
   }
+  if (!isOwnerAuth(req.auth) && isSensitiveStateEntry(key, payload)) {
+    return res.status(403).json({success: false, error: 'Только владелец может изменять секретные настройки'});
+  }
 
-  const before = key
-    ? await prisma.systemState.findUnique({ where: { key } }).then((record) => record?.payload ?? null)
-    : null;
-
-  respondWithAudit(
-    prisma,
-    req,
-    res,
-    prisma.systemState
-      .upsert({
-        where: { key },
-        create: { key, payload },
-        update: { payload },
-      })
-      .then((record) => record.payload),
-    {
-      action: 'update settings',
-      before,
-      entity: 'SystemState',
-      entityId: key,
-    },
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-system-state-entry', async (tx) => {
+      const before = await tx.systemState.findUnique({where: {key}});
+      const saved = await tx.systemState.upsert({where: {key}, create: {key, payload}, update: {payload}});
+      await recordAuditLog(tx, req, {action: 'update settings', after: saved.payload, before: before?.payload ?? null, entity: 'SystemState', entityId: key});
+      return saved.payload;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.put('/system-state', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res) => {
@@ -124,34 +127,22 @@ router.put('/system-state', requirePermission(PERMISSIONS.USERS_MANAGE), async (
   if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
     return res.status(400).json({ success: false, error: 'System state entries object is required' });
   }
+  if (!isOwnerAuth(req.auth) && Object.entries(entries).some(([key, payload]) => isSensitiveStateEntry(key, payload))) {
+    return res.status(403).json({success: false, error: 'Только владелец может изменять секретные настройки'});
+  }
 
   try {
-    const beforeRecords = await prisma.systemState.findMany({
-      where: { key: { in: Object.keys(entries) } },
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-system-state-bulk', async (tx) => {
+      const beforeRecords = await tx.systemState.findMany({where: {key: {in: Object.keys(entries)}}});
+      const before = Object.fromEntries(beforeRecords.map((record) => [record.key, record.payload]));
+      for (const [key, payload] of Object.entries(entries)) {
+        await tx.systemState.upsert({where: {key}, create: {key, payload}, update: {payload}});
+      }
+      await recordAuditLog(tx, req, {action: 'update settings', after: entries, before, entity: 'SystemState', entityId: 'bulk'});
+      return entries;
     });
-    const before = Object.fromEntries(
-      beforeRecords.map((record) => [record.key, record.payload]),
-    );
-
-    await prisma.$transaction(
-      Object.entries(entries).map(([key, payload]) =>
-        prisma.systemState.upsert({
-          where: { key },
-          create: { key, payload },
-          update: { payload },
-        }),
-      ),
-    );
-
-    await recordAuditLog(prisma, req, {
-      action: 'update settings',
-      after: entries,
-      before,
-      entity: 'SystemState',
-      entityId: 'bulk',
-    });
-
-    res.json({ success: true, data: entries });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('System state error:', err);
@@ -160,6 +151,7 @@ router.put('/system-state', requirePermission(PERMISSIONS.USERS_MANAGE), async (
 });
 
 router.SENSITIVE_SETTINGS_KEYS = SENSITIVE_SETTINGS_KEYS;
+router.isSensitiveStateEntry = isSensitiveStateEntry;
 router.sanitizePayload = sanitizePayload;
 
 module.exports = router;

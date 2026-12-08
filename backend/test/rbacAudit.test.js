@@ -269,6 +269,7 @@ test('RBAC Audit: Fail-closed client access when user lacks calendar.view_all an
 test('RBAC Audit: System state sanitization strips sensitive secrets for non-owners', () => {
   const router = require('../routes/systemState');
   const SENSITIVE_SETTINGS_KEYS = router.SENSITIVE_SETTINGS_KEYS;
+  const isSensitiveStateEntry = router.isSensitiveStateEntry;
   const sanitizePayload = router.sanitizePayload;
 
   assert.ok(Array.isArray(SENSITIVE_SETTINGS_KEYS));
@@ -302,6 +303,11 @@ test('RBAC Audit: System state sanitization strips sensitive secrets for non-own
   const ownerCleaned = sanitizePayload('settings', sensitiveSettings, true);
   assert.equal(ownerCleaned.telegramBotToken, '123456:secret-bot-token');
   assert.equal(ownerCleaned.smsApiKey, 'super-secret-sms-key');
+
+  assert.equal(isSensitiveStateEntry('backup_config', {enabled: true}), true);
+  assert.equal(isSensitiveStateEntry('settings', {theme: 'dark'}), false);
+  assert.equal(isSensitiveStateEntry('settings', {theme: 'dark', smsApiKey: ''}), true);
+  assert.equal(isSensitiveStateEntry('serviceCategories', []), false);
 });
 
 

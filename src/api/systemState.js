@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 export const SYSTEM_STATE_KEYS = {
   alertSnoozes: "alertSnoozes",
@@ -57,7 +58,7 @@ export const saveSystemStateEntries = async (entries) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/system-state`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PUT:/api/system-state", entries)},
     body: JSON.stringify({entries}),
   });
 
@@ -68,7 +69,7 @@ export const saveSystemStateEntry = async (key, payload) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/system-state/${key}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PUT:/api/system-state/${key}`, payload)},
     body: JSON.stringify({payload}),
   });
 

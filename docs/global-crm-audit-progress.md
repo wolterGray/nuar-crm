@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 449 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 86 files / 451 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -276,6 +276,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Create/delete mutations and their audit snapshots now commit in the same transaction, matching the existing protected stock-update path.
 - Removed the final legacy audit wrappers from the operations router.
 - Added frontend API contract coverage for create and versioned-delete retries; full regression passes 449 frontend and 184 backend tests.
+
+### System-state write authorization and retry safety
+
+- Found that non-owner users with `users.manage` had secrets removed on read but could still write token, secret, credential or backup keys.
+- Sensitive standalone keys and sensitive fields nested under `settings` now fail closed unless the authenticated user is the owner.
+- Single and bulk system-state writes now use stable retry keys and one transaction for upserts, audit and idempotency receipt.
+- Bulk writes execute sequentially on the transaction connection and cannot publish a partially saved settings bundle.
+- Added backend policy coverage and frontend retry-key contracts; full regression passes 451 frontend and 184 backend tests.
 
 ## Measured performance candidates
 
