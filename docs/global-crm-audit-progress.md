@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 446 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 447 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -261,6 +261,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Attachment deletion now performs lookup, note-access validation, deletion, audit and receipt in one transaction.
 - Repeating a confirmed deletion replays success instead of returning a misleading missing-file error.
 - Added frontend API contract coverage for upload and deletion retries; full regression passes 446 frontend and 184 backend tests.
+
+### Note revision restore safety
+
+- Revision restore now requires the note's semantic `expectedVersion` and optionally enforces the reviewed row `updatedAt`.
+- A stale history view receives a conflict instead of replacing newer text from another device.
+- Current-state revision capture, historical restore, audit snapshot and idempotency receipt now commit in one transaction.
+- Added frontend API contract coverage for both version signals and retry-key reuse; full regression passes 447 frontend and 184 backend tests.
 
 ## Measured performance candidates
 

@@ -39,8 +39,16 @@ export const fetchNoteRevisions = async (id) => {
   return payload?.data ?? [];
 };
 
-export const restoreNoteRevision = async (id, revisionId) => {
-  const response = await request(`/notes/${id}/revisions/${revisionId}/restore`, {method: "POST"});
+export const restoreNoteRevision = async (id, revisionId, {expectedVersion, updatedAt} = {}) => {
+  const mutation = {expectedVersion, id, revisionId: String(revisionId), updatedAt};
+  const response = await request(`/notes/${id}/revisions/${revisionId}/restore`, {
+    method: "POST",
+    headers: {
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`POST:/api/notes/${id}/revisions/${revisionId}/restore`, mutation),
+    },
+    body: JSON.stringify({expectedVersion}),
+  });
   const payload = await response.json();
   return payload?.data ?? payload;
 };

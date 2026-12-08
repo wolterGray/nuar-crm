@@ -844,8 +844,12 @@ router.post('/notes/:id/revisions/:revisionId/restore', async (req, res) => {
   const id = Number(req.params.id);
   try {
     const revisionId = BigInt(req.params.revisionId);
+    const expectedVersion = Number(req.body?.expectedVersion);
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
+      return res.status(400).json({success: false, error: 'expectedVersion is required'});
+    }
     await ensureNoteTables(prisma);
-    const saved = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'restore-note-revision', async (tx) => {
       const existing = await tx.task.findUnique({where: {id}});
       if (!existing || !isNote(existing)) {
         const error = new Error('Note not found');
@@ -855,6 +859,13 @@ router.post('/notes/:id/revisions/:revisionId/restore', async (req, res) => {
       if (!canAccessNote(req.auth, existing)) {
         const error = new Error('Доступ запрещён');
         error.status = 403;
+        throw error;
+      }
+      assertRecordVersion(existing, getRequestVersion(req));
+      const currentVersion = Number(notePayload(existing).noteVersion) || 0;
+      if (expectedVersion !== currentVersion) {
+        const error = new Error('Note was changed on another device');
+        error.status = 409;
         throw error;
       }
       const revisions = await tx.$queryRaw`
@@ -870,8 +881,7 @@ router.post('/notes/:id/revisions/:revisionId/restore', async (req, res) => {
         throw error;
       }
       await saveRevisionIfDue(tx, existing);
-      const currentVersion = Number(notePayload(existing).noteVersion) || 0;
-      return tx.task.update({
+      const saved = await tx.task.update({
         where: {id},
         data: {
           description: revision.content,
@@ -881,8 +891,11 @@ router.post('/notes/:id/revisions/:revisionId/restore', async (req, res) => {
           title: revision.title,
         },
       });
+      await recordAuditLog(tx, req, {action: 'restore note revision', after: saved, before: existing, entity: 'Task', entityId: id});
+      return withStoredId(saved);
     });
-    res.json({success: true, data: withStoredId(saved)});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});

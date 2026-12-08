@@ -4,6 +4,7 @@ import {
   deleteNotePermanently,
   patchNote,
   restoreDeletedNote,
+  restoreNoteRevision,
   uploadNoteAttachment,
 } from "./notes.js";
 
@@ -70,5 +71,20 @@ describe("note mutation safety", () => {
     const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+  });
+
+  it("sends both reviewed versions when restoring a note revision", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true, status: 200});
+    vi.stubGlobal("fetch", fetchMock);
+    const version = {expectedVersion: 7, updatedAt: "2026-12-08T15:00:00.000Z"};
+
+    await restoreNoteRevision(12, "91", version);
+    await restoreNoteRevision(12, "91", version);
+
+    const firstRequest = fetchMock.mock.calls[0][1];
+    expect(firstRequest.headers["X-Expected-Updated-At"]).toBe(version.updatedAt);
+    expect(JSON.parse(firstRequest.body)).toEqual({expectedVersion: 7});
+    expect(firstRequest.headers["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstRequest.headers["Idempotency-Key"]);
   });
 });
