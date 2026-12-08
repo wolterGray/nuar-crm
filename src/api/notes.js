@@ -60,8 +60,10 @@ const fileToBase64 = (file) => new Promise((resolve, reject) => {
 
 export const uploadNoteAttachment = async (noteId, file) => {
   const dataBase64 = await fileToBase64(file);
+  const fingerprint = {lastModified: file.lastModified, name: file.name, noteId, size: file.size, type: file.type};
   const response = await request(`/notes/${noteId}/attachments`, {
     method: "POST",
+    headers: {"Idempotency-Key": getMutationKey(`POST:/api/notes/${noteId}/attachments`, fingerprint)},
     body: JSON.stringify({
       dataBase64,
       fileName: file.name || `screenshot-${Date.now()}.png`,
@@ -78,7 +80,10 @@ export const fetchNoteAttachmentBlob = async (attachmentId) => {
 };
 
 export const deleteNoteAttachment = async (attachmentId) => {
-  const response = await request(`/notes/attachments/${attachmentId}`, {method: "DELETE"});
+  const response = await request(`/notes/attachments/${attachmentId}`, {
+    method: "DELETE",
+    headers: {"Idempotency-Key": getMutationKey(`DELETE:/api/notes/attachments/${attachmentId}`, {attachmentId})},
+  });
   const payload = await response.json();
   return payload?.data ?? payload;
 };

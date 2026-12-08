@@ -924,14 +924,20 @@ router.post('/notes/:id/attachments', async (req, res) => {
     const note = await prisma.task.findUnique({where: {id: noteId}});
     if (!note || !isNote(note)) return res.status(404).json({success: false, error: 'Note not found'});
     if (!canAccessNote(req.auth, note)) return denyAccess(res);
-    const id = crypto.randomUUID();
     const fileName = cleanFileName(req.body?.fileName);
-    const rows = await prisma.$queryRaw`
-      insert into note_attachments (id, note_id, file_name, mime_type, size_bytes, data)
-      values (${id}, ${noteId}, ${fileName}, ${mimeType}, ${data.length}, ${data})
-      returning id, note_id, file_name, mime_type, size_bytes, created_at
-    `;
-    res.status(201).json({success: true, data: rows[0]});
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'upload-note-attachment', async (tx) => {
+      const id = crypto.randomUUID();
+      const rows = await tx.$queryRaw`
+        insert into note_attachments (id, note_id, file_name, mime_type, size_bytes, data)
+        values (${id}, ${noteId}, ${fileName}, ${mimeType}, ${data.length}, ${data})
+        returning id, note_id, file_name, mime_type, size_bytes, created_at
+      `;
+      const attachment = rows[0];
+      await recordAuditLog(tx, req, {action: 'upload note attachment', after: attachment, entity: 'NoteAttachment', entityId: id});
+      return attachment;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.status(replayed ? 200 : 201).json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -964,19 +970,34 @@ router.get('/notes/attachments/:attachmentId/content', async (req, res) => {
 router.delete('/notes/attachments/:attachmentId', async (req, res) => {
   try {
     await ensureNoteTables(prisma);
-    const attachments = await prisma.$queryRaw`
-      select note_id from note_attachments
-      where id = ${String(req.params.attachmentId)}
-      limit 1
-    `;
-    const attachment = attachments?.[0];
-    if (!attachment) return res.status(404).json({success: false, error: 'Attachment not found'});
-    const note = await prisma.task.findUnique({where: {id: Number(attachment.note_id)}});
-    if (!canAccessNote(req.auth, note)) return denyAccess(res);
-    const count = await prisma.$executeRaw`
-      delete from note_attachments where id = ${String(req.params.attachmentId)}
-    `;
-    res.json({success: true, data: {deleted: Number(count)}});
+    const attachmentId = String(req.params.attachmentId);
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-note-attachment', async (tx) => {
+      const attachments = await tx.$queryRaw`
+        select id, note_id, file_name, mime_type, size_bytes, created_at
+        from note_attachments
+        where id = ${attachmentId}
+        limit 1
+      `;
+      const attachment = attachments?.[0];
+      if (!attachment) {
+        const error = new Error('Attachment not found');
+        error.status = 404;
+        throw error;
+      }
+      const note = await tx.task.findUnique({where: {id: Number(attachment.note_id)}});
+      if (!canAccessNote(req.auth, note)) {
+        const error = new Error('Доступ запрещён');
+        error.status = 403;
+        throw error;
+      }
+      const count = await tx.$executeRaw`
+        delete from note_attachments where id = ${attachmentId}
+      `;
+      await recordAuditLog(tx, req, {action: 'delete note attachment', before: attachment, entity: 'NoteAttachment', entityId: attachmentId});
+      return {deleted: Number(count)};
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});

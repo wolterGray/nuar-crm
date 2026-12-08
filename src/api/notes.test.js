@@ -1,5 +1,11 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {deleteNotePermanently, patchNote, restoreDeletedNote} from "./notes.js";
+import {
+  deleteNoteAttachment,
+  deleteNotePermanently,
+  patchNote,
+  restoreDeletedNote,
+  uploadNoteAttachment,
+} from "./notes.js";
 
 describe("note mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -32,5 +38,37 @@ describe("note mutation safety", () => {
     expect(firstHeaders["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
+  });
+
+  it("reuses an upload key derived from file metadata", async () => {
+    class FileReaderMock {
+      readAsDataURL() {
+        this.result = "data:image/png;base64,cG5n";
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal("FileReader", FileReaderMock);
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true, status: 201});
+    vi.stubGlobal("fetch", fetchMock);
+    const file = {lastModified: 1, name: "plan.png", size: 3, type: "image/png"};
+
+    await uploadNoteAttachment(12, file);
+    await uploadNoteAttachment(12, file);
+
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+  });
+
+  it("reuses an idempotency key when attachment deletion is retried", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true, status: 200});
+    vi.stubGlobal("fetch", fetchMock);
+
+    await deleteNoteAttachment("attachment-1");
+    await deleteNoteAttachment("attachment-1");
+
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 });
