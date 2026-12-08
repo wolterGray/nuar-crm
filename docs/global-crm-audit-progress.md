@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 83 files / 437 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 84 files / 440 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -216,6 +216,22 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Create, read, update and delete now consistently enforce the authenticated employee's client scope for every linked client.
 - Communication-log mutations now use stable retry keys, optimistic concurrency and transactional audit snapshots.
 - Added frontend API contract coverage for create/update retry safety and versioned deletion.
+
+### Client record mutation safety
+
+- Client edits and deletion now use stable retry keys and a shared transactional idempotency receipt.
+- The reviewed `updatedAt` version is enforced before a client can be changed or removed, preventing stale screens from overwriting newer data.
+- Audit snapshots and the client mutation commit atomically, so a failed audit cannot leave an unaudited client change.
+- Added frontend API contract coverage for update and deletion retries.
+
+### Task lifecycle mutation safety
+
+- Task and note creation and editing now use stable retry keys with transactional idempotency receipts.
+- Task editing, task deletion and note trashing enforce the reviewed `updatedAt`; stale screens receive a conflict instead of overwriting newer work.
+- Main-task uniqueness cleanup, task mutation and audit logging now commit in the same transaction.
+- Task deletion and note trashing replay the original success after an ambiguous network retry instead of returning a false missing-record error.
+- Added frontend API contract coverage for create/update retry safety and versioned deletion; full regression passes 440 frontend and 184 backend tests.
+- Checklist-item transfer remains a separate atomic workflow and is the next operations audit item.
 
 ## Measured performance candidates
 

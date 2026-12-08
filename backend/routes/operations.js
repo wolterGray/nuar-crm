@@ -14,7 +14,6 @@ const {ensureNoteTables} = require('../utils/noteTables');
 const {
   respond,
   auditCreate,
-  auditUpdate,
   auditDelete,
   cleanOptionalString,
   withStoredId,
@@ -184,20 +183,6 @@ const clearOtherMainTasks = async (tx, savedTask) => {
 
   await Promise.all(updates);
 };
-
-const createTaskWithMainGuard = (data) =>
-  prisma.$transaction(async (tx) => {
-    const savedTask = await tx.task.create({ data });
-    await clearOtherMainTasks(tx, savedTask);
-    return savedTask;
-  });
-
-const updateTaskWithMainGuard = (id, data) =>
-  prisma.$transaction(async (tx) => {
-    const savedTask = await tx.task.update({ where: { id }, data });
-    await clearOtherMainTasks(tx, savedTask);
-    return savedTask;
-  });
 
 const buildWaitlistEntryData = (payload) => ({
   clientId: payload?.clientId ? Number(payload.clientId) : null,
@@ -411,7 +396,7 @@ router.get('/operations-state', async (req, res) => {
 });
 
 // ==================== Task CRUD ====================
-router.post('/tasks', (req, res) => {
+router.post('/tasks', async (req, res) => {
   let data = buildTaskData(req.body ?? {});
   if (isNote(data)) {
     data = stampNoteAccess(data, req.auth);
@@ -422,7 +407,19 @@ router.post('/tasks', (req, res) => {
     return res.status(400).json({ success: false, error: 'Task title is required' });
   }
 
-  auditCreate(prisma, req, res, createTaskWithMainGuard(data).then(withStoredId), 'Task', 'create task');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
+      const saved = await tx.task.create({data});
+      await clearOtherMainTasks(tx, saved);
+      await recordAuditLog(tx, req, {action: 'create task', after: saved, entity: 'Task', entityId: saved.id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
@@ -622,16 +619,19 @@ router.put('/tasks/:id', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Task title is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'task',
-    id,
-    updateTaskWithMainGuard(id, data).then(withStoredId),
-    'Task',
-    'update task',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-task', async (tx) => {
+      const saved = await updateWithVersion(tx.task, {data, id, payload: req.body});
+      await clearOtherMainTasks(tx, saved);
+      await recordAuditLog(tx, req, {action: 'update task', after: saved, before: existing, entity: 'Task', entityId: id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/tasks/:id', async (req, res) => {
@@ -640,29 +640,34 @@ router.delete('/tasks/:id', async (req, res) => {
   if (isNote(existing)) {
     if (!canAccessNote(req.auth, existing)) return denyAccess(res);
     const payload = {...notePayload(existing), deletedAt: new Date().toISOString()};
-    await auditUpdate(
-      prisma,
-      req,
-      res,
-      'task',
-      id,
-      prisma.task.update({where: {id}, data: {payload, status: 'deleted'}}).then(withStoredId),
-      'Task',
-      'move note to trash',
-    );
-    return;
+    try {
+      const {replayed, result} = await executeIdempotentMutation(prisma, req, 'trash-note', async (tx) => {
+        assertRecordVersion(existing, getRequestVersion(req));
+        const saved = await tx.task.update({data: {payload, status: 'deleted'}, where: {id}});
+        await recordAuditLog(tx, req, {action: 'move note to trash', after: saved, before: existing, entity: 'Task', entityId: id});
+        return withStoredId(saved);
+      });
+      if (replayed) res.set('Idempotency-Replayed', 'true');
+      return res.json({success: true, data: result});
+    } catch (error) {
+      const response = getHttpErrorResponse(error);
+      return res.status(response.status).json({success: false, error: response.message});
+    }
   }
   if (!isOwnerAuth(req.auth)) return denyAccess(res);
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'task',
-    id,
-    prisma.task.delete({ where: { id } }).then(withStoredId),
-    'Task',
-    'delete task',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-task', async (tx) => {
+      assertRecordVersion(existing, getRequestVersion(req));
+      const deleted = await tx.task.delete({where: {id}});
+      await recordAuditLog(tx, req, {action: 'delete task', before: existing, entity: 'Task', entityId: id});
+      return withStoredId(deleted);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/tasks', (req, res) => {

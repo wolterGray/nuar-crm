@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const authHeaders = async () => {
   const token = await getAuthToken?.();
@@ -41,7 +42,7 @@ export const createTask = async (task) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/tasks`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("POST:/api/tasks", task)},
     body: JSON.stringify(task),
   });
 
@@ -52,18 +53,23 @@ export const updateTask = async (id, task) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/tasks/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PUT:/api/tasks/${id}`, task)},
     body: JSON.stringify(task),
   });
 
   return handleResponse(response, "Update task");
 };
 
-export const deleteTask = async (id) => {
+export const deleteTask = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/tasks/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`DELETE:/api/tasks/${id}`, {id, updatedAt}),
+    },
   });
 
   return handleResponse(response, "Delete task");

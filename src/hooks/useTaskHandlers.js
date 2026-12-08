@@ -882,7 +882,7 @@ export function useTaskHandlers({
       }
 
       try {
-        await deleteTask(task.id);
+        await deleteTask(task.id, task.updatedAt);
       } catch (error) {
         pushNotification({
           title: task.type === "note" ? "Заметка не удалена" : "Задача не удалена",
@@ -906,7 +906,7 @@ export function useTaskHandlers({
       const uniqueTemplates = [...new Map((templates ?? []).filter((task) => task?.id).map((task) => [String(task.id), task])).values()];
       if (!uniqueTemplates.length) return {deleted: 0, failed: 0};
 
-      const results = await Promise.allSettled(uniqueTemplates.map((task) => deleteTask(task.id)));
+      const results = await Promise.allSettled(uniqueTemplates.map((task) => deleteTask(task.id, task.updatedAt)));
       const deletedIds = new Set(
         uniqueTemplates
           .filter((_, index) => results[index].status === "fulfilled")
