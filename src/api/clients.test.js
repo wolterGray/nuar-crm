@@ -34,5 +34,19 @@ describe("client mutation safety", () => {
 
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).updatedAt).toBe(updatedAt);
     expect(fetchMock.mock.calls[1][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
+    expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it.each([
+    ["update", () => updateClient(7, {name: "Updated", updatedAt: "2026-12-08T12:00:00.000Z"})],
+    ["delete", () => deleteClient(7, "2026-12-08T12:00:00.000Z")],
+  ])("reuses an idempotency key for an immediate %s retry", async (_label, mutation) => {
+    const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    await mutation();
+    await mutation();
+    const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 });

@@ -164,7 +164,7 @@ router.put('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async 
   }
 
   try {
-    const saved = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-client', async (tx) => {
       const before = await tx.client.findUnique({where: {id}});
       if (!before) {
         const error = new Error('Client not found');
@@ -181,7 +181,8 @@ router.put('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async 
       });
       return updated;
     });
-    res.json({success: true, data: saved});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -192,7 +193,7 @@ router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), asy
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
-    const deleted = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-client', async (tx) => {
       const expectedUpdatedAt = getRequestVersion(req);
       const before = await tx.client.findUnique({where: {id}});
       const record = await deleteWithVersion(tx.client, {expectedUpdatedAt, id});
@@ -205,7 +206,8 @@ router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), asy
       });
       return record;
     });
-    res.json({success: true, data: deleted});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});

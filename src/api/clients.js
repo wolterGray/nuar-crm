@@ -58,7 +58,11 @@ export const updateClient = async (id, client) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/clients/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PUT:/api/clients/${id}`, client),
+    },
     body: JSON.stringify(client),
   });
 
@@ -67,12 +71,14 @@ export const updateClient = async (id, client) => {
 
 export const deleteClient = async (id, updatedAt) => {
   const headers = await authHeaders();
+  const mutation = {id, updatedAt};
   const response = await authenticatedFetch(`${API_URL}/api/clients/${id}`, {
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",
       ...headers,
       ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`DELETE:/api/clients/${id}`, mutation),
     },
   });
 
