@@ -1070,7 +1070,7 @@ function NotionNotesWorkspace({
 
   const handleRestoreNote = useCallback(async (note) => {
     try {
-      const restored = await restoreDeletedNote(note.id);
+      const restored = await restoreDeletedNote(note.id, note.updatedAt);
       setTrashNotes((current) => current.filter((item) => String(item.id) !== String(note.id)));
       setRestoredNotes((current) => [
         restored,
@@ -1084,7 +1084,7 @@ function NotionNotesWorkspace({
   const handlePermanentDelete = useCallback(async (note) => {
     if (!window.confirm(`Удалить «${note.title || "Без названия"}» без возможности восстановления?`)) return;
     try {
-      await deleteNotePermanently(note.id);
+      await deleteNotePermanently(note.id, note.updatedAt);
       setTrashNotes((current) => current.filter((item) => String(item.id) !== String(note.id)));
     } catch {
       setTrashStatus("error");

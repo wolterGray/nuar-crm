@@ -780,8 +780,14 @@ router.post('/notes/:id/restore', async (req, res) => {
     if (!canAccessNote(req.auth, existing)) return denyAccess(res);
     const payload = {...notePayload(existing)};
     delete payload.deletedAt;
-    const saved = await prisma.task.update({where: {id}, data: {payload, status: 'active'}});
-    res.json({success: true, data: withStoredId(saved)});
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'restore-note', async (tx) => {
+      assertRecordVersion(existing, getRequestVersion(req));
+      const saved = await tx.task.update({where: {id}, data: {payload, status: 'active'}});
+      await recordAuditLog(tx, req, {action: 'restore note', after: saved, before: existing, entity: 'Task', entityId: id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -796,8 +802,14 @@ router.delete('/notes/:id/permanent', async (req, res) => {
       return res.status(404).json({success: false, error: 'Deleted note not found'});
     }
     if (!canAccessNote(req.auth, existing)) return denyAccess(res);
-    await prisma.task.delete({where: {id}});
-    res.json({success: true, data: {id}});
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-note-permanently', async (tx) => {
+      assertRecordVersion(existing, getRequestVersion(req));
+      await tx.task.delete({where: {id}});
+      await recordAuditLog(tx, req, {action: 'delete note permanently', before: existing, entity: 'Task', entityId: id});
+      return {id};
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});

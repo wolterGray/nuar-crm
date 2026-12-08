@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 442 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 444 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -246,6 +246,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Revision snapshot, note update, audit entry and idempotency receipt now commit in one transaction.
 - A lost response followed by the same autosave request replays the original success instead of reporting a false cross-device conflict.
 - Added frontend API contract coverage for autosave retries; full regression passes 442 frontend and 184 backend tests.
+
+### Note trash lifecycle safety
+
+- Restoring and permanently deleting a note now send the `updatedAt` version shown in the trash UI.
+- Both operations use stable retry keys and transactional idempotency receipts, preventing false failures after a lost response.
+- Version validation, mutation and audit snapshot commit together; a stale trash view cannot restore or delete a newer note state.
+- Added frontend API contract coverage for restore and permanent-delete retries; full regression passes 444 frontend and 184 backend tests.
 
 ## Measured performance candidates
 

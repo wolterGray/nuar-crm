@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {patchNote} from "./notes.js";
+import {deleteNotePermanently, patchNote, restoreDeletedNote} from "./notes.js";
 
 describe("note mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -15,5 +15,22 @@ describe("note mutation safety", () => {
     const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+  });
+
+  it.each([
+    ["restore", (updatedAt) => restoreDeletedNote(12, updatedAt)],
+    ["permanent delete", (updatedAt) => deleteNotePermanently(12, updatedAt)],
+  ])("sends the reviewed version and stable retry key for %s", async (_label, mutation) => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true, status: 200});
+    vi.stubGlobal("fetch", fetchMock);
+    const updatedAt = "2026-12-08T14:00:00.000Z";
+
+    await mutation(updatedAt);
+    await mutation(updatedAt);
+
+    const firstHeaders = fetchMock.mock.calls[0][1].headers;
+    expect(firstHeaders["X-Expected-Updated-At"]).toBe(updatedAt);
+    expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
   });
 });

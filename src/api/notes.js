@@ -89,14 +89,26 @@ export const fetchNotesTrash = async () => {
   return payload?.data ?? [];
 };
 
-export const restoreDeletedNote = async (id) => {
-  const response = await request(`/notes/${id}/restore`, {method: "POST"});
+export const restoreDeletedNote = async (id, updatedAt) => {
+  const response = await request(`/notes/${id}/restore`, {
+    method: "POST",
+    headers: {
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`POST:/api/notes/${id}/restore`, {id, updatedAt}),
+    },
+  });
   const payload = await response.json();
   return payload?.data ?? payload;
 };
 
-export const deleteNotePermanently = async (id) => {
-  const response = await request(`/notes/${id}/permanent`, {method: "DELETE"});
+export const deleteNotePermanently = async (id, updatedAt) => {
+  const response = await request(`/notes/${id}/permanent`, {
+    method: "DELETE",
+    headers: {
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`DELETE:/api/notes/${id}/permanent`, {id, updatedAt}),
+    },
+  });
   const payload = await response.json();
   return payload?.data ?? payload;
 };
