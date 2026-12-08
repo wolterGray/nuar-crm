@@ -424,7 +424,7 @@ router.post('/tasks', async (req, res) => {
 
 router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
   try {
-    const { sourceTaskId, sourceDate, checklistItemId, targetDate } = req.body ?? {};
+    const { sourceTaskId, sourceDate, checklistItemId, sourceUpdatedAt, targetDate } = req.body ?? {};
     if (!sourceTaskId || !checklistItemId || !targetDate) {
       return res.status(400).json({ success: false, error: 'sourceTaskId, checklistItemId, and targetDate are required' });
     }
@@ -434,7 +434,7 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
     }
     const cleanSourceDate = sourceDate ? String(sourceDate).trim() : null;
 
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'transfer-checklist-item', async (tx) => {
       const existing = await tx.task.findUnique({ where: { id: Number(sourceTaskId) } });
       if (!existing) {
         const error = new Error('Source task not found');
@@ -446,6 +446,7 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
         error.status = 403;
         throw error;
       }
+      assertRecordVersion(existing, sourceUpdatedAt || getRequestVersion(req));
 
       const rawPayload = objectPayload(existing.payload);
       const nestedPayload = objectPayload(rawPayload.payload);
@@ -572,12 +573,22 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
 
       const createdNewTask = await tx.task.create({ data: newTaskData });
 
+      await recordAuditLog(tx, req, {
+        action: 'transfer checklist item',
+        after: updatedSourceTask,
+        before: existing,
+        entity: 'Task',
+        entityId: existing.id,
+        metadata: {checklistItemId, targetTaskId: createdNewTask.id, targetDate: cleanTargetDate},
+      });
+
       return {
         sourceTask: withStoredId(updatedSourceTask),
         newTask: withStoredId(createdNewTask),
       };
     });
 
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({
       success: true,
       data: result,

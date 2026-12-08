@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 84 files / 440 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 84 files / 441 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -230,8 +230,15 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Task editing, task deletion and note trashing enforce the reviewed `updatedAt`; stale screens receive a conflict instead of overwriting newer work.
 - Main-task uniqueness cleanup, task mutation and audit logging now commit in the same transaction.
 - Task deletion and note trashing replay the original success after an ambiguous network retry instead of returning a false missing-record error.
-- Added frontend API contract coverage for create/update retry safety and versioned deletion; full regression passes 440 frontend and 184 backend tests.
-- Checklist-item transfer remains a separate atomic workflow and is the next operations audit item.
+- Added frontend API contract coverage for create/update retry safety and versioned deletion.
+
+### Checklist transfer atomicity
+
+- Checklist-item transfer now uses a stable retry key and transactional idempotency receipt around both source-task update and target-task creation.
+- The source task's reviewed `updatedAt` is enforced before transfer, preventing a stale checklist from removing the wrong item.
+- Source mutation, target creation and the transfer audit record commit together; an immediate retry replays the original two records.
+- Removed the obsolete UI fallback that split one transfer into independent update and create requests and could leave partial state.
+- Added frontend API contract coverage for the source version and retry key; full regression passes 441 frontend and 184 backend tests.
 
 ## Measured performance candidates
 

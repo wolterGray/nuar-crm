@@ -75,12 +75,18 @@ export const deleteTask = async (id, updatedAt) => {
   return handleResponse(response, "Delete task");
 };
 
-export const transferChecklistItem = async ({ sourceTaskId, sourceDate, checklistItemId, targetDate }) => {
+export const transferChecklistItem = async ({ sourceTaskId, sourceDate, checklistItemId, sourceUpdatedAt, targetDate }) => {
   const headers = await authHeaders();
+  const payload = { sourceTaskId, sourceDate, checklistItemId, sourceUpdatedAt, targetDate };
   const response = await authenticatedFetch(`${API_URL}/api/tasks/transfer-checklist-item`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
-    body: JSON.stringify({ sourceTaskId, sourceDate, checklistItemId, targetDate }),
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(sourceUpdatedAt ? {"X-Expected-Updated-At": sourceUpdatedAt} : {}),
+      "Idempotency-Key": getMutationKey("POST:/api/tasks/transfer-checklist-item", payload),
+    },
+    body: JSON.stringify(payload),
   });
 
   return handleResponse(response, "Transfer checklist item");

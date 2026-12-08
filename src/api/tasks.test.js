@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {createTask, deleteTask, updateTask} from "./tasks.js";
+import {createTask, deleteTask, transferChecklistItem, updateTask} from "./tasks.js";
 
 describe("task mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -24,5 +24,23 @@ describe("task mutation safety", () => {
     await deleteTask(9, updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it("reuses the reviewed source version when transferring a checklist item", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true});
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = {
+      checklistItemId: "item-1",
+      sourceDate: "2026-12-08",
+      sourceTaskId: 9,
+      sourceUpdatedAt: "2026-12-08T13:00:00.000Z",
+      targetDate: "2026-12-09",
+    };
+    await transferChecklistItem(payload);
+    await transferChecklistItem(payload);
+    const firstHeaders = fetchMock.mock.calls[0][1].headers;
+    expect(firstHeaders["X-Expected-Updated-At"]).toBe(payload.sourceUpdatedAt);
+    expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
   });
 });
