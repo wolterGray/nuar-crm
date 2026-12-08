@@ -4,9 +4,6 @@ const {prisma} = require('../services/prismaClient');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const {
-  auditCreate,
-  auditUpdate,
-  auditDelete,
   clientSelect,
   cleanOptionalString,
   getRouteId,
@@ -239,14 +236,18 @@ router.post('/communication-log', requirePermission(PERMISSIONS.CLIENTS_MANAGE),
     return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.communicationLog.create({ data }).then(withStoredId),
-    'CommunicationLog',
-    'create communication log',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-communication-log', async (tx) => {
+      const saved = await tx.communicationLog.create({data});
+      await recordAuditLog(tx, req, {action: 'create communication log', after: saved, entity: 'CommunicationLog', entityId: saved.id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/communication-log/:id', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (req, res) => {
@@ -268,30 +269,38 @@ router.put('/communication-log/:id', requirePermission(PERMISSIONS.CLIENTS_MANAG
   if (!existing) return res.status(404).json({success: false, error: 'Communication log not found'});
   if (existing.clientId && !(await canAccessClient(req, existing.clientId))) return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
   const data = buildCommunicationLogData({ ...(req.body ?? {}), id });
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'communicationLog',
-    id,
-    prisma.communicationLog.update({ where: { id }, data }).then(withStoredId),
-    'CommunicationLog',
-    'update communication log',
-  );
+  if (data.clientId && !(await canAccessClient(req, data.clientId))) return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-communication-log', async (tx) => {
+      const saved = await updateWithVersion(tx.communicationLog, {data, id, payload: req.body});
+      await recordAuditLog(tx, req, {action: 'update communication log', after: saved, before: existing, entity: 'CommunicationLog', entityId: id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/communication-log/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), async (req, res) => {
   const id = Number(req.params.id);
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'communicationLog',
-    id,
-    prisma.communicationLog.delete({ where: { id } }).then(withStoredId),
-    'CommunicationLog',
-    'delete communication log',
-  );
+  const existing = await prisma.communicationLog.findUnique({where: {id}});
+  if (!existing) return res.status(404).json({success: false, error: 'Communication log not found'});
+  if (existing.clientId && !(await canAccessClient(req, existing.clientId))) return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-communication-log', async (tx) => {
+      const deleted = await deleteWithVersion(tx.communicationLog, {expectedUpdatedAt: getRequestVersion(req), id});
+      await recordAuditLog(tx, req, {action: 'delete communication log', before: deleted, entity: 'CommunicationLog', entityId: id});
+      return withStoredId(deleted);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/communication-log', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (req, res) => {

@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 83 files / 432 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 83 files / 435 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -207,6 +207,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Removed local fallback behavior that displayed a duplicated or archived template after the server request had failed.
 - The editor now changes local state only from a confirmed backend response and shows a failure notification otherwise.
 - Added frontend API coverage for retry keys and versioned deletion.
+
+### Client communication history isolation
+
+- Found that communication-log deletion did not verify whether an assigned-only employee could access the linked client.
+- Found that update checked the original client but allowed the record to be reassigned to an inaccessible target client.
+- Create, read, update and delete now consistently enforce the authenticated employee's client scope for every linked client.
+- Communication-log mutations now use stable retry keys, optimistic concurrency and transactional audit snapshots.
+- Added frontend API contract coverage for create/update retry safety and versioned deletion.
 
 ## Measured performance candidates
 

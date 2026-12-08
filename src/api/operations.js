@@ -75,6 +75,7 @@ export const deleteMessageTemplate = (id, updatedAt) =>
 export const createCommunicationLogEntry = (entry) =>
   request("/api/communication-log", {
     body: entry,
+    idempotent: true,
     label: "Create communication log entry",
     method: "POST",
   });
@@ -82,12 +83,15 @@ export const createCommunicationLogEntry = (entry) =>
 export const updateCommunicationLogEntry = (id, entry) =>
   request(`/api/communication-log/${id}`, {
     body: entry,
+    idempotent: true,
     label: "Update communication log entry",
     method: "PUT",
   });
 
-export const deleteCommunicationLogEntry = (id) =>
+export const deleteCommunicationLogEntry = (id, updatedAt) =>
   request(`/api/communication-log/${id}`, {
+    idempotent: true,
     label: "Delete communication log entry",
     method: "DELETE",
+    updatedAt,
   });
