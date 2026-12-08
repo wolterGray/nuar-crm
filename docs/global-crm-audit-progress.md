@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 447 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 449 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -268,6 +268,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - A stale history view receives a conflict instead of replacing newer text from another device.
 - Current-state revision capture, historical restore, audit snapshot and idempotency receipt now commit in one transaction.
 - Added frontend API contract coverage for both version signals and retry-key reuse; full regression passes 447 frontend and 184 backend tests.
+
+### Supply lifecycle retry safety
+
+- Supply creation now uses a stable retry key and transactional receipt, preventing duplicate inventory cards after a lost response.
+- Supply deletion now sends and enforces the reviewed `updatedAt`, so stale inventory screens cannot delete a newer record.
+- Create/delete mutations and their audit snapshots now commit in the same transaction, matching the existing protected stock-update path.
+- Removed the final legacy audit wrappers from the operations router.
+- Added frontend API contract coverage for create and versioned-delete retries; full regression passes 449 frontend and 184 backend tests.
 
 ## Measured performance candidates
 

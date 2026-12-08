@@ -116,7 +116,7 @@ export function useSupplyHandlers({
   const performDeleteSupply = useCallback(
     async (supply) => {
       try {
-        await deleteSupply(supply.id);
+        await deleteSupply(supply.id, supply.updatedAt);
       } catch (error) {
         pushNotification({
           title: "Расходник не удалён",

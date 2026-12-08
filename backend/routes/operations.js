@@ -13,8 +13,6 @@ const {assertRecordVersion, getRequestVersion, updateWithVersion} = require('../
 const {ensureNoteTables} = require('../utils/noteTables');
 const {
   respond,
-  auditCreate,
-  auditDelete,
   cleanOptionalString,
   withStoredId,
 } = require('../utils/crudHelpers');
@@ -1222,13 +1220,24 @@ router.get('/waitlist', async (req, res) => {
 });
 
 // ==================== Supplies CRUD ====================
-router.post('/supplies', requirePermission(PERMISSIONS.TASKS_MANAGE), (req, res) => {
+router.post('/supplies', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
   const data = buildSupplyData(req.body ?? {});
   if (!data.name) {
     return res.status(400).json({ success: false, error: 'Supply name is required' });
   }
 
-  auditCreate(prisma, req, res, prisma.supply.create({ data }).then(withStoredId), 'Supply', 'create supply');
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-supply', async (tx) => {
+      const saved = await tx.supply.create({data});
+      await recordAuditLog(tx, req, {action: 'create supply', after: saved, entity: 'Supply', entityId: saved.id});
+      return withStoredId(saved);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/supplies/:id', (req, res) => {
@@ -1278,16 +1287,25 @@ router.put('/supplies/:id', async (req, res) => {
 
 router.delete('/supplies/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
   const id = Number(req.params.id);
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'supply',
-    id,
-    prisma.supply.delete({ where: { id } }).then(withStoredId),
-    'Supply',
-    'delete supply',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-supply', async (tx) => {
+      const existing = await tx.supply.findUnique({where: {id}});
+      if (!existing) {
+        const error = new Error('Supply not found');
+        error.status = 404;
+        throw error;
+      }
+      assertRecordVersion(existing, getRequestVersion(req));
+      const deleted = await tx.supply.delete({where: {id}});
+      await recordAuditLog(tx, req, {action: 'delete supply', before: existing, entity: 'Supply', entityId: id});
+      return withStoredId(deleted);
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/supplies', (req, res) => {

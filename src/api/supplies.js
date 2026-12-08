@@ -42,7 +42,7 @@ export const createSupply = async (supply) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/supplies`, {
     method: "POST",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("POST:/api/supplies", supply)},
     body: JSON.stringify(supply),
   });
 
@@ -64,11 +64,16 @@ export const updateSupply = async (id, supply) => {
   return handleResponse(response, "Update supply");
 };
 
-export const deleteSupply = async (id) => {
+export const deleteSupply = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/supplies/${id}`, {
     method: "DELETE",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+      "Idempotency-Key": getMutationKey(`DELETE:/api/supplies/${id}`, {id, updatedAt}),
+    },
   });
 
   return handleResponse(response, "Delete supply");
