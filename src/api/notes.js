@@ -1,6 +1,7 @@
 import {getAuthToken, notifyAuthTokenRejected} from "../hooks/useAuth.js";
 import {API_URL} from "./config.js";
 import {authenticatedFetch} from "./authenticatedFetch.js";
+import {getMutationKey} from "./idempotency.js";
 
 const request = async (path, options = {}) => {
   const token = await getAuthToken?.();
@@ -23,7 +24,11 @@ const request = async (path, options = {}) => {
 };
 
 export const patchNote = async (id, updates) => {
-  const response = await request(`/notes/${id}`, {method: "PATCH", body: JSON.stringify(updates)});
+  const response = await request(`/notes/${id}`, {
+    method: "PATCH",
+    headers: {"Idempotency-Key": getMutationKey(`PATCH:/api/notes/${id}`, updates)},
+    body: JSON.stringify(updates),
+  });
   const payload = await response.json();
   return payload?.data ?? payload;
 };

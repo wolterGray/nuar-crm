@@ -8,7 +8,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Both `lavandi` and `nuar-crm` worktrees were clean before the audit.
 - [x] Frontend lint: passed with no warnings or errors.
-- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 84 files / 441 tests passed.
+- [x] Frontend tests: baseline 73 files / 388 tests; current full suite 85 files / 442 tests passed.
 - [x] Backend tests: baseline 173 tests passed; current full suite 184 tests passed.
 - [x] Frontend production build: passed before and after the stabilization changes.
 - [x] Architecture inventory started: 17 lazy application sections, 192 backend route handlers, 74 frontend and 45 backend test files.
@@ -239,6 +239,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Source mutation, target creation and the transfer audit record commit together; an immediate retry replays the original two records.
 - Removed the obsolete UI fallback that split one transfer into independent update and create requests and could leave partial state.
 - Added frontend API contract coverage for the source version and retry key; full regression passes 441 frontend and 184 backend tests.
+
+### Note autosave retry safety
+
+- Note autosave now uses a stable retry key in addition to its existing semantic `noteVersion` conflict check.
+- Revision snapshot, note update, audit entry and idempotency receipt now commit in one transaction.
+- A lost response followed by the same autosave request replays the original success instead of reporting a false cross-device conflict.
+- Added frontend API contract coverage for autosave retries; full regression passes 442 frontend and 184 backend tests.
 
 ## Measured performance candidates
 

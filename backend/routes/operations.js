@@ -699,7 +699,7 @@ router.patch('/notes/:id', async (req, res) => {
   const id = Number(req.params.id);
   try {
     await ensureNoteTables(prisma);
-    const saved = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'patch-note', async (tx) => {
       const existing = await tx.task.findUnique({where: {id}});
       if (!existing || !isNote(existing)) {
         const error = new Error('Note not found');
@@ -736,7 +736,7 @@ router.patch('/notes/:id', async (req, res) => {
         noteVersion: currentVersion + 1,
       };
       const content = req.body?.note ?? req.body?.description ?? existing.note ?? existing.description;
-      return tx.task.update({
+      const saved = await tx.task.update({
         where: {id},
         data: {
           description: content,
@@ -746,8 +746,11 @@ router.patch('/notes/:id', async (req, res) => {
           title: String(req.body?.title ?? existing.title).trim() || existing.title,
         },
       });
+      await recordAuditLog(tx, req, {action: 'update note', after: saved, before: existing, entity: 'Task', entityId: id});
+      return withStoredId(saved);
     });
-    res.json({success: true, data: withStoredId(saved)});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
