@@ -300,6 +300,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Payroll mutation, audit snapshot and idempotency receipt commit together, preventing duplicate or unaudited financial records after ambiguous retries.
 - Full regression remains green at 454 frontend and 184 backend tests, including a successful production build.
 
+### Day-close mutation safety
+
+- The active day-close calculation path was verified to already use one protected transaction for source reads, computed totals, upsert, audit and retry receipt.
+- Day-close deletion now sends a stable retry key and enforces the `updatedAt` version reviewed by the user before reopening or removing a shift close.
+- Emergency legacy create/update routes remain behind their existing feature flag and now also commit mutation, audit and receipt atomically if enabled.
+- Full regression remains green at 454 frontend and 184 backend tests, including a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -138,6 +138,7 @@ export const closeDayRecord = (payload) =>
 export const deleteDayCloseRecord = (id, updatedAt) =>
   request(`/api/day-close-records/${id}`, {
     headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete day close record",
     method: "DELETE",
   });

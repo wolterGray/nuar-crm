@@ -17,9 +17,6 @@ const {
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {
   respond,
-  auditCreate,
-  auditUpdate,
-  auditDelete,
   cleanOptionalString,
   getRouteId,
   withStoredId,
@@ -1223,14 +1220,18 @@ router.post('/day-close-records', requirePermission(PERMISSIONS.FINANCE_DAY_CLOS
     return res.status(400).json({ success: false, error: 'Day close date is required' });
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.dayCloseRecord.create({ data }).then(withStoredId),
-    'DayCloseRecord',
-    'create day close',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-legacy-day-close', async (tx) => {
+      const saved = withStoredId(await tx.dayCloseRecord.create({data}));
+      await recordAuditLog(tx, req, {action: 'create day close', after: saved, before: null, entity: 'DayCloseRecord', entityId: saved.id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.put('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
@@ -1254,34 +1255,41 @@ router.put('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
     return res.status(400).json({ success: false, error: 'Day close date is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'dayCloseRecord',
-    id,
-    prisma.dayCloseRecord.update({ where: { id }, data }).then(withStoredId),
-    'DayCloseRecord',
-    'update day close',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-legacy-day-close', async (tx) => {
+      const before = await tx.dayCloseRecord.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Day close record not found');
+        error.status = 404;
+        throw error;
+      }
+      const saved = withStoredId(await updateWithVersion(tx.dayCloseRecord, {data, id, payload: req.body}));
+      await recordAuditLog(tx, req, {action: 'update day close', after: saved, before: withStoredId(before), entity: 'DayCloseRecord', entityId: id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'dayCloseRecord',
-    id,
-    deleteWithVersion(prisma.dayCloseRecord, {
-      expectedUpdatedAt: getRequestVersion(req),
-      id,
-    }).then(withStoredId),
-    'DayCloseRecord',
-    'delete day close',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-day-close', async (tx) => {
+      const deleted = withStoredId(await deleteWithVersion(tx.dayCloseRecord, {expectedUpdatedAt: getRequestVersion(req), id}));
+      await recordAuditLog(tx, req, {action: 'delete day close', after: null, before: deleted, entity: 'DayCloseRecord', entityId: id});
+      return deleted;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/day-close-records', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_STATS), (req, res) => {
