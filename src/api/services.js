@@ -69,7 +69,7 @@ export const updateService = async (id, service) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PUT:/api/services/${id}`, service)},
     body: JSON.stringify(service),
   });
 
@@ -80,7 +80,7 @@ export const reorderServices = async (ids) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services/reorder`, {
     method: "PATCH",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PATCH:/api/services/reorder", {ids})},
     body: JSON.stringify({ids}),
   });
 
@@ -91,7 +91,7 @@ export const updateServiceCategories = async (updates) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services/categories`, {
     method: "PATCH",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PATCH:/api/services/categories", {updates})},
     body: JSON.stringify({updates}),
   });
 
@@ -105,6 +105,7 @@ export const deleteService = async (id, updatedAt) => {
     headers: {
       "Content-Type": "application/json",
       ...headers,
+      "Idempotency-Key": getMutationKey(`DELETE:/api/services/${id}`, {updatedAt}),
       ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
     },
   });

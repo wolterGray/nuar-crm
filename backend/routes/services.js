@@ -12,8 +12,6 @@ const {
 } = require('../domain/optimisticConcurrency');
 const {
   respond,
-  auditUpdate,
-  auditDelete,
   cleanOptionalString,
   getRouteId,
   withStoredId,
@@ -119,28 +117,38 @@ router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE),
     ? req.body.ids.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
     : [];
 
-  if (ids.length === 0) {
+  if (ids.length === 0 || new Set(ids).size !== ids.length) {
     return res.status(400).json({ success: false, error: 'Service ids are required' });
   }
 
   try {
-    await prisma.$transaction(
-      ids.map((id, index) =>
-        prisma.service.update({
-          where: { id },
-          data: { sortOrder: index },
-        }),
-      ),
-    );
-
-    const records = await prisma.service.findMany({
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'reorder-services', async (tx) => {
+      const before = await tx.service.findMany({where: {id: {in: ids}}});
+      if (before.length !== ids.length) {
+        const error = new Error('Service not found');
+        error.status = 404;
+        throw error;
+      }
+      for (const [index, id] of ids.entries()) {
+        await tx.service.update({where: {id}, data: {sortOrder: index}});
+      }
+      const records = await tx.service.findMany({
+        orderBy: [{sortOrder: 'asc'}, {name: 'asc'}, {id: 'asc'}],
+      });
+      await recordAuditLog(tx, req, {
+        action: 'reorder services',
+        after: ids,
+        before: before.sort((a, b) => a.sortOrder - b.sortOrder).map((service) => service.id),
+        entity: 'Service',
+        entityId: null,
+      });
+      return records.map(withStoredId);
     });
-
-    res.json({ success: true, data: records.map(withStoredId) });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     console.error('Service reorder error:', err);
-    res.status(500).json({ success: false, error: err.message || 'Failed to reorder services' });
+    res.status(Number(err?.status) || 500).json({ success: false, error: err.message || 'Failed to reorder services' });
   }
 });
 
@@ -159,7 +167,7 @@ router.patch('/services/categories', requirePermission(PERMISSIONS.CATALOG_MANAG
   }
 
   try {
-    const records = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-service-categories', async (tx) => {
       const saved = [];
       for (const item of updates) {
         const id = Number(item.id);
@@ -194,7 +202,8 @@ router.patch('/services/categories', requirePermission(PERMISSIONS.CATALOG_MANAG
       return saved;
     });
 
-    res.json({success: true, data: records});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (err) {
     const status = Number(err?.status) || 500;
     res.status(status).json({success: false, error: err.message || 'Failed to update service categories'});
@@ -225,34 +234,39 @@ router.put('/services/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async
     return res.status(400).json({ success: false, error: 'Service name is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'service',
-    id,
-    updateWithVersion(prisma.service, {data, id, payload: req.body}).then(withStoredId),
-    'Service',
-    'update service',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-service', async (tx) => {
+      const before = await tx.service.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Service not found');
+        error.status = 404;
+        throw error;
+      }
+      const saved = withStoredId(await updateWithVersion(tx.service, {data, id, payload: req.body}));
+      await recordAuditLog(tx, req, {action: 'update service', after: saved, before: withStoredId(before), entity: 'Service', entityId: id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    res.status(Number(err?.status) || 500).json({success: false, error: err.message || 'Failed to update service'});
+  }
 });
 
 router.delete('/services/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'service',
-    id,
-    deleteWithVersion(prisma.service, {
-      expectedUpdatedAt: getRequestVersion(req),
-      id,
-    }).then(withStoredId),
-    'Service',
-    'delete service',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-service', async (tx) => {
+      const deleted = withStoredId(await deleteWithVersion(tx.service, {expectedUpdatedAt: getRequestVersion(req), id}));
+      await recordAuditLog(tx, req, {action: 'delete service', after: null, before: deleted, entity: 'Service', entityId: id});
+      return deleted;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    res.status(Number(err?.status) || 500).json({success: false, error: err.message || 'Failed to delete service'});
+  }
 });
 
 router.get('/services', requirePermission(PERMISSIONS.CATALOG_VIEW), async (req, res) => {
@@ -311,34 +325,39 @@ router.put('/packages/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async
     return res.status(400).json({ success: false, error: 'Package name is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'package',
-    id,
-    updateWithVersion(prisma.package, {data, id, payload: req.body}).then(withStoredId),
-    'Package',
-    'update package',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-package-template', async (tx) => {
+      const before = await tx.package.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Package not found');
+        error.status = 404;
+        throw error;
+      }
+      const saved = withStoredId(await updateWithVersion(tx.package, {data, id, payload: req.body}));
+      await recordAuditLog(tx, req, {action: 'update package', after: saved, before: withStoredId(before), entity: 'Package', entityId: id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    res.status(Number(err?.status) || 500).json({success: false, error: err.message || 'Failed to update package'});
+  }
 });
 
 router.delete('/packages/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'package',
-    id,
-    deleteWithVersion(prisma.package, {
-      expectedUpdatedAt: getRequestVersion(req),
-      id,
-    }).then(withStoredId),
-    'Package',
-    'delete package',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-package-template', async (tx) => {
+      const deleted = withStoredId(await deleteWithVersion(tx.package, {expectedUpdatedAt: getRequestVersion(req), id}));
+      await recordAuditLog(tx, req, {action: 'delete package', after: null, before: deleted, entity: 'Package', entityId: id});
+      return deleted;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    res.status(Number(err?.status) || 500).json({success: false, error: err.message || 'Failed to delete package'});
+  }
 });
 
 router.get('/packages', requirePermission(PERMISSIONS.CATALOG_VIEW), (req, res) => {

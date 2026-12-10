@@ -61,11 +61,12 @@ export const createPackage = (packageItem) =>
   });
 
 export const updatePackage = (id, packageItem) =>
-  request(`/api/packages/${id}`, {body: packageItem, label: "Update package", method: "PUT"});
+  request(`/api/packages/${id}`, {body: packageItem, idempotent: true, label: "Update package", method: "PUT"});
 
 export const deletePackage = (id, updatedAt) =>
   request(`/api/packages/${id}`, {
     headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete package",
     method: "DELETE",
   });

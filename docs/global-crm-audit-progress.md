@@ -285,6 +285,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Bulk writes execute sequentially on the transaction connection and cannot publish a partially saved settings bundle.
 - Added backend policy coverage and frontend retry-key contracts; full regression passes 451 frontend and 184 backend tests.
 
+### Service and package catalog mutation safety
+
+- Service updates, deletion, ordering and bulk category moves now use stable retry keys and transactional idempotency receipts.
+- Service and package-template updates and deletion enforce the reviewed record version, while mutation, audit snapshot and retry receipt commit together.
+- Service ordering validates duplicate and missing identifiers before changing any rows and records the ordering change in the audit log.
+- Package-template update and deletion now match the retry protection already used by client packages and certificates.
+- Added frontend API contract coverage for update, delete, reorder and category retries; full regression passes 454 frontend and 184 backend tests.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
