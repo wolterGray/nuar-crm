@@ -12,9 +12,6 @@ const {
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 const {
-  auditCreate,
-  auditUpdate,
-  auditDelete,
   cleanOptionalString,
   getRouteId,
   withStoredId,
@@ -340,14 +337,18 @@ router.post('/payroll-records', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), a
     return res.status(400).json({ success: false, error: 'Payroll period is required' });
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.payrollRecord.create({ data }).then(withStoredId),
-    'PayrollRecord',
-    'create payroll record',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-legacy-payroll-record', async (tx) => {
+      const saved = withStoredId(await tx.payrollRecord.create({data}));
+      await recordAuditLog(tx, req, {action: 'create payroll record', after: saved, before: null, entity: 'PayrollRecord', entityId: saved.id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.put('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
@@ -371,34 +372,41 @@ router.put('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE)
     return res.status(400).json({ success: false, error: 'Payroll period is required' });
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'payrollRecord',
-    id,
-    prisma.payrollRecord.update({ where: { id }, data }).then(withStoredId),
-    'PayrollRecord',
-    'update payroll record',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-legacy-payroll-record', async (tx) => {
+      const before = await tx.payrollRecord.findUnique({where: {id}});
+      if (!before) {
+        const error = new Error('Payroll record not found');
+        error.status = 404;
+        throw error;
+      }
+      const saved = withStoredId(await updateWithVersion(tx.payrollRecord, {data, id, payload: req.body}));
+      await recordAuditLog(tx, req, {action: 'update payroll record', after: saved, before: withStoredId(before), entity: 'PayrollRecord', entityId: id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  await auditDelete(
-    prisma,
-    req,
-    res,
-    'payrollRecord',
-    id,
-    deleteWithVersion(prisma.payrollRecord, {
-      expectedUpdatedAt: getRequestVersion(req),
-      id,
-    }).then(withStoredId),
-    'PayrollRecord',
-    'delete payroll record',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-payroll-record', async (tx) => {
+      const deleted = withStoredId(await deleteWithVersion(tx.payrollRecord, {expectedUpdatedAt: getRequestVersion(req), id}));
+      await recordAuditLog(tx, req, {action: 'delete payroll record', after: null, before: deleted, entity: 'PayrollRecord', entityId: id});
+      return deleted;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/payroll-records', async (req, res) => {

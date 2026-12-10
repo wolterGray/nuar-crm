@@ -293,6 +293,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Package-template update and deletion now match the retry protection already used by client packages and certificates.
 - Added frontend API contract coverage for update, delete, reorder and category retries; full regression passes 454 frontend and 184 backend tests.
 
+### Payroll record mutation safety
+
+- The active payroll-record deletion path now uses a stable retry key and enforces the `updatedAt` version reviewed in the UI.
+- Legacy payroll create/update endpoints remain behind their existing emergency feature flag, but now also use transactional receipts if temporarily enabled.
+- Payroll mutation, audit snapshot and idempotency receipt commit together, preventing duplicate or unaudited financial records after ambiguous retries.
+- Full regression remains green at 454 frontend and 184 backend tests, including a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

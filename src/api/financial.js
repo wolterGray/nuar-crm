@@ -173,6 +173,7 @@ export const fetchPayrollRecords = () =>
 export const deletePayrollRecord = (id, updatedAt) =>
   request(`/api/payroll-records/${id}`, {
     headers: updatedAt ? {"X-Expected-Updated-At": updatedAt} : {},
+    idempotent: true,
     label: "Delete payroll record",
     method: "DELETE",
   });
