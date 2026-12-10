@@ -307,6 +307,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Emergency legacy create/update routes remain behind their existing feature flag and now also commit mutation, audit and receipt atomically if enabled.
 - Full regression remains green at 454 frontend and 184 backend tests, including a successful production build.
 
+### Standalone visit mutation safety
+
+- Legacy standalone visit create/update/delete endpoints now use transactional retry receipts while preserving the primary calendar-linked visit workflow.
+- Update and deletion re-check the standalone constraint inside the transaction, closing the race where a visit could become calendar-linked after authorization.
+- Audit snapshots commit with the visit mutation, and business notifications run only after a new commit, never again for an idempotent replay.
+- Notification date comparison now supports both database `Date` objects and JSON-normalized ISO timestamps.
+- Removed the final legacy audit wrappers from backend routes; full regression remains green at 454 frontend and 184 backend tests with a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

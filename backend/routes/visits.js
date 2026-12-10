@@ -33,8 +33,6 @@ const {
   restoreClientPackageUsage: restorePackageLedgerUsage,
 } = require('../services/packageLedgerService');
 const {
-  auditCreate,
-  auditUpdate,
   cleanOptionalString,
   getRouteId,
   withStoredId,
@@ -207,6 +205,12 @@ const toWarsawDateTime = (value) => {
   return {date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}`};
 };
 
+const toTimestamp = (value) => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.getTime();
+};
+
 const handleVisitChange = async (before, after) => {
   try {
     const visit = after || before;
@@ -243,7 +247,7 @@ const handleVisitChange = async (before, after) => {
       }, upsertNotificationEvent);
       return;
     }
-    if (before.scheduledAt?.getTime() !== after.scheduledAt?.getTime()) {
+    if (toTimestamp(before.scheduledAt) !== toTimestamp(after.scheduledAt)) {
       await recordBusinessNotificationEvent(prisma, {
         ...common,
         fingerprint: `visit-record:${visit.id}:rescheduled:${previous.date}:${previous.time}:${current.date}:${current.time}`,
@@ -2437,7 +2441,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
 });
 
 // ==================== Basic CRUD Visit Routes ====================
-router.post('/visits', (req, res) => {
+router.post('/visits', async (req, res) => {
   const canManageAll = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL);
   const canManageAssigned = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED);
 
@@ -2454,25 +2458,19 @@ router.post('/visits', (req, res) => {
     }
   }
 
-  auditCreate(
-    prisma,
-    req,
-    res,
-    prisma.visit.create({
-      data: {
-        clientId,
-        serviceId,
-        employeeId,
-        scheduledAt: new Date(scheduledAt),
-        notes,
-      },
-    }).then(async (visit) => {
-      await handleVisitChange(null, visit);
-      return visit;
-    }),
-    'Visit',
-    'create visit',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-standalone-visit', async (tx) => {
+      const saved = await tx.visit.create({data: {clientId, serviceId, employeeId, scheduledAt: new Date(scheduledAt), notes}});
+      await recordAuditLog(tx, req, {action: 'create visit', after: withStoredId(saved), before: null, entity: 'Visit', entityId: saved.id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    if (!replayed) await handleVisitChange(null, result);
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.get('/visits/:id', async (req, res) => {
@@ -2556,37 +2554,37 @@ router.put('/visits/:id', async (req, res) => {
     }
   }
 
-  await auditUpdate(
-    prisma,
-    req,
-    res,
-    'visit',
-    id,
-    updateWithVersion(prisma.visit, {
-      id,
-      payload: req.body,
-      data: {
-        clientId,
-        serviceId,
-        employeeId,
-        scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
-        notes,
-      },
-    }).then(async (visit) => {
-      await handleVisitChange(before, visit);
-      return visit;
-    }),
-    'Visit',
-    'update visit',
-  );
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-standalone-visit', async (tx) => {
+      const current = await tx.visit.findUnique({where: {id}});
+      if (!current) {
+        const error = new Error('Visit not found');
+        error.status = 404;
+        throw error;
+      }
+      assertStandaloneVisitMutation(current);
+      const saved = await updateWithVersion(tx.visit, {
+        id,
+        payload: req.body,
+        data: {clientId, serviceId, employeeId, scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined, notes},
+      });
+      await recordAuditLog(tx, req, {action: 'update visit', after: withStoredId(saved), before: withStoredId(current), entity: 'Visit', entityId: id});
+      return saved;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    if (!replayed) await handleVisitChange(before, result);
+    res.json({success: true, data: result});
+  } catch (err) {
+    const response = getHttpErrorResponse(err);
+    res.status(response.status).json({success: false, error: response.message});
+  }
 });
 
 router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
-    let deletedVisit = null;
-    const result = await prisma.$transaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-standalone-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
       if (!before) {
         const error = new Error('Visit not found');
@@ -2599,7 +2597,6 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
       await assertVisitCanBeRemoved(tx, id);
       await removeUnpaidEmployeeEarningForVisit(tx, req, id);
       const deleted = await deleteWithVersion(tx.visit, {expectedUpdatedAt, id});
-      deletedVisit = before;
       await recordAuditLog(tx, req, {
         action: 'delete/cancel visit',
         after: null,
@@ -2609,7 +2606,8 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
       });
       return deleted;
     });
-    await handleVisitChange(deletedVisit, null);
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    if (!replayed) await handleVisitChange(result, null);
     res.json({ success: true, data: result });
   } catch (err) {
     const response = getHttpErrorResponse(err);
