@@ -329,6 +329,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Card language, activation status and permanent deletion now use stable retry keys with transactional audit history.
 - Added frontend retry-key contracts for all five lifecycle actions; full regression passes 464 frontend and 184 backend tests with a successful production build.
 
+### Push preference and subscription safety
+
+- Push preference changes now commit the user update, before/after audit snapshot and idempotency receipt in one transaction.
+- Subscription registration now validates endpoint ownership and atomically upserts the device with its audit history, without logging cryptographic subscription keys.
+- Device unsubscribe now replays success after an ambiguous response and audits an actual active subscription change.
+- Test pushes remain intentionally repeatable under the existing rate limit; read-only subscription status remains non-idempotent by design.
+- Added three frontend retry-contract tests; full regression passes 87 frontend files / 467 tests and 184 backend tests with a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

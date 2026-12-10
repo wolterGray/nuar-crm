@@ -3,6 +3,7 @@ const {prisma} = require('../services/prismaClient');
 const {requirePermission} = require('../middleware/auth');
 const {PERMISSIONS} = require('../constants/permissions');
 const {recordAuditLog, recordErrorEvent} = require('../services/loggingService');
+const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {getWorkerStatus, runWorkerCycle} = require('../services/notificationWorker');
 const {
   getVapidConfiguration,
@@ -106,12 +107,15 @@ router.put('/push/preferences', async (req, res) => {
         data[field] = req.body[field];
       }
     }
-    const preferences = await prisma.user.update({
-      data,
-      select: Object.fromEntries(PREFERENCE_FIELDS.map((field) => [field, true])),
-      where: {id: user.id},
+    const select = Object.fromEntries(PREFERENCE_FIELDS.map((field) => [field, true]));
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-push-preferences', async (tx) => {
+      const before = await tx.user.findUnique({select, where: {id: user.id}});
+      const preferences = await tx.user.update({data, select, where: {id: user.id}});
+      await recordAuditLog(tx, req, {action: 'update push preferences', after: preferences, before, entity: 'User', entityId: user.id});
+      return preferences;
     });
-    res.json({success: true, data: preferences});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     await handleError(req, res, error, 'push.preferences.update');
   }
@@ -134,45 +138,25 @@ router.post('/push/subscriptions', async (req, res) => {
   try {
     const user = await resolveAuthenticatedUser(req);
     const input = parseSubscription(req.body);
-    const existing = await prisma.pushSubscription.findUnique({
-      select: {userId: true},
-      where: {endpoint: input.endpoint},
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'register-push-subscription', async (tx) => {
+      const existing = await tx.pushSubscription.findUnique({select: {userId: true}, where: {endpoint: input.endpoint}});
+      if (existing && existing.userId !== user.id) {
+        const error = new Error('Push subscription belongs to another user');
+        error.status = 409;
+        throw error;
+      }
+      const metadata = {deviceName: cleanString(req.body?.deviceName) || null, platform: cleanString(req.body?.platform) || null, userAgent: cleanString(req.headers['user-agent']) || null};
+      const subscription = await tx.pushSubscription.upsert({
+        create: {...input, ...metadata, userId: user.id},
+        update: {auth: input.auth, ...metadata, failureCount: 0, isActive: true, lastError: null, lastErrorAt: null, p256dh: input.p256dh, userId: user.id},
+        where: {endpoint: input.endpoint},
+      });
+      const response = {active: true, subscriptionId: subscription.id};
+      await recordAuditLog(tx, req, {action: 'register push subscription', after: {id: subscription.id, platform: subscription.platform, userId: user.id}, before: null, entity: 'PushSubscription', entityId: subscription.id});
+      return response;
     });
-    if (existing && existing.userId !== user.id) {
-      const error = new Error('Push subscription belongs to another user');
-      error.status = 409;
-      throw error;
-    }
-    const subscription = await prisma.pushSubscription.upsert({
-      create: {
-        ...input,
-        deviceName: cleanString(req.body?.deviceName) || null,
-        platform: cleanString(req.body?.platform) || null,
-        userAgent: cleanString(req.headers['user-agent']) || null,
-        userId: user.id,
-      },
-      update: {
-        auth: input.auth,
-        deviceName: cleanString(req.body?.deviceName) || null,
-        failureCount: 0,
-        isActive: true,
-        lastError: null,
-        lastErrorAt: null,
-        p256dh: input.p256dh,
-        platform: cleanString(req.body?.platform) || null,
-        userAgent: cleanString(req.headers['user-agent']) || null,
-        userId: user.id,
-      },
-      where: {endpoint: input.endpoint},
-    });
-    await recordAuditLog(prisma, req, {
-      action: 'register push subscription',
-      after: {id: subscription.id, platform: subscription.platform, userId: user.id},
-      before: null,
-      entity: 'PushSubscription',
-      entityId: subscription.id,
-    });
-    res.json({success: true, data: {active: true, subscriptionId: subscription.id}});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     await handleError(req, res, error, 'push.subscribe');
   }
@@ -182,13 +166,16 @@ router.delete('/push/subscriptions', async (req, res) => {
   try {
     const user = await resolveAuthenticatedUser(req);
     const endpoint = cleanString(req.body?.endpoint);
-    if (endpoint) {
-      await prisma.pushSubscription.updateMany({
-        data: {isActive: false, lastUsedAt: new Date()},
-        where: {endpoint, userId: user.id},
-      });
-    }
-    res.json({success: true, data: {active: false}});
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'disable-push-subscription', async (tx) => {
+      const existing = endpoint ? await tx.pushSubscription.findFirst({where: {endpoint, userId: user.id}}) : null;
+      if (existing) {
+        await tx.pushSubscription.update({data: {isActive: false, lastUsedAt: new Date()}, where: {id: existing.id}});
+        await recordAuditLog(tx, req, {action: 'disable push subscription', after: {active: false}, before: {active: existing.isActive, id: existing.id}, entity: 'PushSubscription', entityId: existing.id});
+      }
+      return {active: false};
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     await handleError(req, res, error, 'push.unsubscribe');
   }
