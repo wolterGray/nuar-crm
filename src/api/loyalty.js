@@ -126,6 +126,7 @@ export const deleteLoyaltyRewardTemplate = (templateId) =>
 export const redeemIssuedLoyaltyReward = (rewardId, body = {}) =>
   jsonRequest(`/api/loyalty/rewards/${rewardId}/redeem`, {
     body,
+    idempotent: true,
     label: "Redeem issued loyalty reward",
     method: "POST",
   });
@@ -156,6 +157,7 @@ export const correctLoyaltyBalance = (cardId, body) =>
 
 export const reissueLoyaltyLink = (cardId) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/reissue-link`, {
+    idempotent: true,
     label: "Reissue loyalty link",
     method: "POST",
   });
@@ -163,6 +165,7 @@ export const reissueLoyaltyLink = (cardId) =>
 export const updateLoyaltyCardLanguage = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/language`, {
     body,
+    idempotent: true,
     label: "Update loyalty card language",
     method: "PATCH",
   });
@@ -170,12 +173,14 @@ export const updateLoyaltyCardLanguage = (cardId, body) =>
 export const updateLoyaltyCardStatus = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/status`, {
     body,
+    idempotent: true,
     label: "Update loyalty card status",
     method: "PATCH",
   });
 
 export const deleteLoyaltyCard = (cardId) =>
   jsonRequest(`/api/loyalty/cards/${cardId}`, {
+    idempotent: true,
     label: "Delete loyalty card",
     method: "DELETE",
   });

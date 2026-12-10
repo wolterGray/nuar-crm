@@ -322,6 +322,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Manual gift award and deletion now atomically validate dependencies, mutate the reward, write audit history and store the retry receipt.
 - Added frontend retry-key contracts for all five administration actions; full regression passes 459 frontend and 184 backend tests with a successful production build.
 
+### Loyalty card lifecycle retry safety
+
+- Issued-gift redemption now validates, redeems, audits and stores its retry receipt in one transaction, preventing double redemption after an ambiguous response.
+- Public-link reissue now replays the original token and URL instead of generating another credential on retry.
+- Card language, activation status and permanent deletion now use stable retry keys with transactional audit history.
+- Added frontend retry-key contracts for all five lifecycle actions; full regression passes 464 frontend and 184 backend tests with a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
