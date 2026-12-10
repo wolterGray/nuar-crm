@@ -103,6 +103,7 @@ export const fetchLoyaltyRewardTemplates = () =>
 export const createLoyaltyRewardTemplate = (body) =>
   jsonRequest("/api/loyalty/reward-templates", {
     body,
+    idempotent: true,
     label: "Create loyalty reward template",
     method: "POST",
   });
@@ -110,12 +111,14 @@ export const createLoyaltyRewardTemplate = (body) =>
 export const updateLoyaltyRewardTemplate = (templateId, body) =>
   jsonRequest(`/api/loyalty/reward-templates/${templateId}`, {
     body,
+    idempotent: true,
     label: "Update loyalty reward template",
     method: "PATCH",
   });
 
 export const deleteLoyaltyRewardTemplate = (templateId) =>
   jsonRequest(`/api/loyalty/reward-templates/${templateId}`, {
+    idempotent: true,
     label: "Delete loyalty reward template",
     method: "DELETE",
   });
@@ -180,12 +183,14 @@ export const deleteLoyaltyCard = (cardId) =>
 export const awardLoyaltyGift = (cardId, body) =>
   jsonRequest(`/api/loyalty/cards/${cardId}/rewards`, {
     body,
+    idempotent: true,
     label: "Award loyalty gift",
     method: "POST",
   });
 
 export const deleteLoyaltyGift = (rewardId) =>
   jsonRequest(`/api/loyalty/rewards/${rewardId}`, {
+    idempotent: true,
     label: "Delete loyalty gift",
     method: "DELETE",
   });

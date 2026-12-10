@@ -315,6 +315,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Notification date comparison now supports both database `Date` objects and JSON-normalized ISO timestamps.
 - Removed the final legacy audit wrappers from backend routes; full regression remains green at 454 frontend and 184 backend tests with a successful production build.
 
+### Loyalty reward administration safety
+
+- Reward-template creation, editing and deletion now use stable retry keys and transactional idempotency receipts.
+- Found and fixed missing audit coverage for reward-template creation and editing; template mutation and audit now commit together.
+- Manual gift award and deletion now atomically validate dependencies, mutate the reward, write audit history and store the retry receipt.
+- Added frontend retry-key contracts for all five administration actions; full regression passes 459 frontend and 184 backend tests with a successful production build.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -402,8 +402,13 @@ router.get('/loyalty/reward-templates', requireLoyaltyAdmin, async (_req, res) =
 
 router.post('/loyalty/reward-templates', requireLoyaltyAdmin, async (req, res) => {
   try {
-    const template = await saveRewardTemplate(prisma, req.body);
-    res.status(201).json({ success: true, data: { template } });
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-loyalty-reward-template', async (tx) => {
+      const template = await saveRewardTemplate(tx, req.body);
+      await recordLoyaltyAudit(tx, req, {action: 'create loyalty reward template', after: template, entityId: template.id});
+      return template;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.status(201).json({ success: true, data: { template: result } });
   } catch (error) {
     await sendRouteError(req, res, error);
   }
@@ -412,8 +417,15 @@ router.post('/loyalty/reward-templates', requireLoyaltyAdmin, async (req, res) =
 router.patch('/loyalty/reward-templates/:templateId', requireLoyaltyAdmin, async (req, res) => {
   try {
     const templateId = parseId(req.params.templateId, 'templateId');
-    const template = await saveRewardTemplate(prisma, req.body, templateId);
-    res.json({ success: true, data: { template } });
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-loyalty-reward-template', async (tx) => {
+      const before = await tx.loyaltyRewardTemplate.findUnique({where: {id: templateId}});
+      if (!before) throw validationError('Reward template not found', 404);
+      const template = await saveRewardTemplate(tx, req.body, templateId);
+      await recordLoyaltyAudit(tx, req, {action: 'update loyalty reward template', after: template, before: serializeRewardTemplate(before), entityId: templateId});
+      return template;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({ success: true, data: { template: result } });
   } catch (error) {
     await sendRouteError(req, res, error);
   }
@@ -422,8 +434,14 @@ router.patch('/loyalty/reward-templates/:templateId', requireLoyaltyAdmin, async
 router.delete('/loyalty/reward-templates/:templateId', requireLoyaltyAdmin, async (req, res) => {
   try {
     const templateId = parseId(req.params.templateId, 'templateId');
-    const template = await prisma.loyaltyRewardTemplate.delete({ where: { id: templateId } });
-    res.json({ success: true, data: { template: serializeRewardTemplate(template) } });
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-loyalty-reward-template', async (tx) => {
+      const template = await tx.loyaltyRewardTemplate.delete({where: {id: templateId}});
+      const serialized = serializeRewardTemplate(template);
+      await recordLoyaltyAudit(tx, req, {action: 'delete loyalty reward template', before: serialized, entityId: templateId});
+      return serialized;
+    });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({ success: true, data: { template: result } });
   } catch (error) {
     await sendRouteError(req, res, error);
   }
@@ -620,52 +638,29 @@ router.post('/loyalty/cards/:cardId/rewards', requireLoyaltyAdmin, async (req, r
     const customName = req.body?.name ? String(req.body.name).trim() : null;
     const customDescription = req.body?.description ? String(req.body.description).trim() : null;
 
-    const card = await prisma.loyaltyCard.findUnique({ where: { id: cardId } });
-    if (!card) throw validationError('Loyalty card not found', 404);
-
-    let name = customName;
-    let description = customDescription;
-    let tier = 'DEFAULT';
-    let rewardType = 'gift';
-    let durationMin = null;
-    let value = null;
-
-    if (templateId) {
-      const template = await prisma.loyaltyRewardTemplate.findUnique({ where: { id: templateId } });
-      if (!template) throw validationError('Reward template not found', 404);
-      name = template.name;
-      description = template.description;
-      tier = template.tier;
-      rewardType = template.rewardType || 'gift';
-      durationMin = template.durationMin;
-      value = template.value;
-    }
-
-    if (!name) {
-      throw validationError('Gift name is required');
-    }
-
-    const reward = await prisma.loyaltyReward.create({
-      data: {
-        clientId: card.clientId,
-        templateId,
-        snapshotTier: tier,
-        snapshotName: name,
-        snapshotDescription: description,
-        snapshotType: rewardType,
-        snapshotDurationMin: durationMin,
-        snapshotValue: value,
-        status: 'available',
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'award-loyalty-gift', async (tx) => {
+      const card = await tx.loyaltyCard.findUnique({where: {id: cardId}});
+      if (!card) throw validationError('Loyalty card not found', 404);
+      let name = customName;
+      let description = customDescription;
+      let tier = 'DEFAULT';
+      let rewardType = 'gift';
+      let durationMin = null;
+      let value = null;
+      if (templateId) {
+        const template = await tx.loyaltyRewardTemplate.findUnique({where: {id: templateId}});
+        if (!template) throw validationError('Reward template not found', 404);
+        ({name, description, tier, durationMin, value} = template);
+        rewardType = template.rewardType || 'gift';
       }
+      if (!name) throw validationError('Gift name is required');
+      const reward = await tx.loyaltyReward.create({data: {clientId: card.clientId, templateId, snapshotTier: tier, snapshotName: name, snapshotDescription: description, snapshotType: rewardType, snapshotDurationMin: durationMin, snapshotValue: value, status: 'available'}});
+      const serialized = serializeReward(reward);
+      await recordLoyaltyAudit(tx, req, {action: 'award loyalty gift', after: serialized, entityId: cardId});
+      return serialized;
     });
-
-    await recordLoyaltyAudit(prisma, req, {
-      action: 'award loyalty gift',
-      after: serializeReward(reward),
-      entityId: cardId,
-    });
-
-    res.json({ success: true, data: serializeReward(reward) });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({ success: true, data: result });
   } catch (error) {
     await sendRouteError(req, res, error);
   }
@@ -674,17 +669,14 @@ router.post('/loyalty/cards/:cardId/rewards', requireLoyaltyAdmin, async (req, r
 router.delete('/loyalty/rewards/:rewardId', requireLoyaltyAdmin, async (req, res) => {
   try {
     const rewardId = parseId(req.params.rewardId, 'rewardId');
-    const reward = await prisma.loyaltyReward.delete({
-      where: { id: rewardId },
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-loyalty-gift', async (tx) => {
+      const reward = await tx.loyaltyReward.delete({where: {id: rewardId}});
+      const serialized = serializeReward(reward);
+      await recordLoyaltyAudit(tx, req, {action: 'delete loyalty gift', before: serialized, entityId: rewardId});
+      return serialized;
     });
-
-    await recordLoyaltyAudit(prisma, req, {
-      action: 'delete loyalty gift',
-      before: serializeReward(reward),
-      entityId: rewardId,
-    });
-
-    res.json({ success: true, data: { reward: serializeReward(reward) } });
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({ success: true, data: { reward: result } });
   } catch (error) {
     await sendRouteError(req, res, error);
   }
