@@ -28,6 +28,33 @@ const buildReceiptKey = ({ actorId, key, operation }) => {
   return `idempotency:${digest}`;
 };
 
+const getRequestFingerprint = (req) => {
+  const request = {
+    body: req?.body,
+    params: req?.params,
+    query: req?.query,
+    expectedUpdatedAt: req?.headers?.['x-expected-updated-at'],
+    expectedVisitUpdatedAt: req?.headers?.['x-expected-visit-updated-at'],
+  };
+  const orderedJson = JSON.stringify(request, (_key, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+  });
+  return crypto.createHash('sha256').update(orderedJson).digest('hex');
+};
+
+const replayReceipt = (receipt, fingerprint) => {
+  const payload = receipt.payload;
+  // Receipts written before request fingerprints still support retries.
+  if (payload?.fingerprint && payload.fingerprint !== fingerprint) {
+    const error = new Error('Этот ключ повтора уже использован для другого запроса');
+    error.status = 409;
+    error.code = 'IDEMPOTENCY_REQUEST_MISMATCH';
+    throw error;
+  }
+  return {replayed: true, result: payload?.response};
+};
+
 async function executeIdempotentMutation(prisma, req, operation, mutation, options = {}) {
   const key = getIdempotencyKey(req);
   const runTransaction = typeof options.runTransaction === 'function'
@@ -45,11 +72,12 @@ async function executeIdempotentMutation(prisma, req, operation, mutation, optio
     key,
     operation,
   });
+  const fingerprint = getRequestFingerprint(req);
 
   try {
     const outcome = await runTransaction(async (tx) => {
       const existing = await tx.systemState.findUnique({ where: { key: receiptKey } });
-      if (existing) return { replayed: true, result: existing.payload?.response };
+      if (existing) return replayReceipt(existing, fingerprint);
 
       await tx.systemState.create({
         data: {
@@ -64,6 +92,7 @@ async function executeIdempotentMutation(prisma, req, operation, mutation, optio
         where: { key: receiptKey },
         data: {
           payload: {
+            fingerprint,
             operation,
             response,
           },
@@ -80,7 +109,7 @@ async function executeIdempotentMutation(prisma, req, operation, mutation, optio
     if (!receipt?.payload || !Object.prototype.hasOwnProperty.call(receipt.payload, 'response')) {
       throw error;
     }
-    return { replayed: true, result: receipt.payload.response };
+    return replayReceipt(receipt, fingerprint);
   }
 }
 

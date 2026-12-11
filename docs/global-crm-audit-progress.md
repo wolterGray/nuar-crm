@@ -20,7 +20,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 ### P0 - data integrity and security
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
-- [ ] Verify idempotency for visit creation, completion, payment, package and certificate mutations (completed-visit update/delete gap closed; remaining mutations under review).
+- [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
 - [ ] Verify optimistic concurrency coverage for all destructive or financial updates (legacy visit bypass closed; remaining routes under review).
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
@@ -344,6 +344,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Repeating completion returns the original payment and usage records. Concurrent completion retries serialization conflicts and cannot create a second visit or charge the package twice.
 - Applied all 33 existing migrations to isolated PostgreSQL 16. HTTP checks with synthetic data covered create, move, cancel, concurrent completion with four distinct request keys, receipt replay, edit, reopen, delete and wrong visit IDs. Both uniqueness indexes rejected duplicates. The integrity check reported zero critical issues and warnings.
 - ESLint, 467 frontend tests, 186 backend tests and the production build passed. Browser verification remains open under P1.
+
+### Payment and calendar retry verification (2026-12-11)
+
+- Financial journal create, edit and delete now retry serializable transactions. Concurrent package and certificate payments keep the stored balances, payloads and package write-off history consistent, and a failed mixed payment rolls back both sides.
+- New receipts validate a fingerprint of the original request. A reused key with changed data, target or reviewed version returns 409. Identical JSON with a different property order still replays. Existing receipts without fingerprints remain readable.
+- Calendar edit and delete use transactional receipts and have stable frontend retry keys. A repeated edit does not write another audit entry or send another notification. Journal update keys include the target visit ID.
+- Local PostgreSQL HTTP verification covered simultaneous mixed payments and reversals, a failed mixed payment, financial edits, concurrent same-key package and certificate sales, calendar edit/delete replays and rejection of changed requests. Re-ran the visit/calendar lifecycle from the previous audit step.
+- ESLint, 468 frontend tests, 187 backend tests and the production build passed. The browser's in-memory retry keys still use the existing 30-second window. Browser workflows and production data were outside this verification.
 
 ## Measured performance candidates
 

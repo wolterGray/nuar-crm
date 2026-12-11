@@ -2,6 +2,7 @@ const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsisten
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -1382,7 +1383,7 @@ router.post('/visits/journal/financial', async (req, res) => {
       });
 
       return data;
-    });
+    }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
@@ -1549,7 +1550,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       });
 
       return data;
-    });
+    }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
@@ -1654,6 +1655,7 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
 
       return data;
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');

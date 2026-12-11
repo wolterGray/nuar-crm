@@ -2,10 +2,12 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {
   completeVisit,
   createCalendarEntry,
+  deleteCalendarEntry,
   deleteCompletedCalendarEntry,
   deleteJournalFinancialVisit,
   deleteVisit,
   revertCompletedVisit,
+  updateCalendarEntry,
   updateCompletedVisit,
   updateJournalFinancialVisit,
   updateVisit,
@@ -100,9 +102,35 @@ describe("createCalendarEntry", () => {
 
     await mutation(42, payload);
     await mutation(42, {...payload});
+    await mutation(43, payload);
 
     const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+    expect(fetchMock.mock.calls[2][1].headers["Idempotency-Key"]).not.toBe(firstKey);
+  });
+
+  it("reuses keys for calendar edits and deletes with the same version", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({success: true}),
+      ok: true,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const updatedAt = "2026-12-11T13:00:00.000Z";
+    const visitUpdatedAt = "2026-12-11T13:01:00.000Z";
+    const entry = {time: "10:00", expectedUpdatedAt: updatedAt};
+
+    await updateCalendarEntry(42, entry);
+    await updateCalendarEntry(42, {...entry});
+    await deleteCalendarEntry(42, updatedAt, visitUpdatedAt);
+    await deleteCalendarEntry(42, updatedAt, visitUpdatedAt);
+
+    const headers = fetchMock.mock.calls.map(([, options]) => options.headers);
+    expect(headers[0]["Idempotency-Key"]).toBeTruthy();
+    expect(headers[1]["Idempotency-Key"]).toBe(headers[0]["Idempotency-Key"]);
+    expect(headers[2]["Idempotency-Key"]).toBeTruthy();
+    expect(headers[3]["Idempotency-Key"]).toBe(headers[2]["Idempotency-Key"]);
+    expect(headers[2]["X-Expected-Updated-At"]).toBe(updatedAt);
+    expect(headers[2]["X-Expected-Visit-Updated-At"]).toBe(visitUpdatedAt);
   });
 });

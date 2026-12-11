@@ -7,7 +7,11 @@ const createKey = () => {
 };
 
 export const getMutationKey = (scope, payload) => {
-  const fingerprint = `${scope}:${JSON.stringify(payload)}`;
+  const orderedJson = JSON.stringify(payload, (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+  });
+  const fingerprint = `${scope}:${orderedJson}`;
   const now = Date.now();
   const existing = mutationKeys.get(fingerprint);
   if (existing && existing.expiresAt > now) return existing.key;

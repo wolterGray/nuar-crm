@@ -78,6 +78,51 @@ test('stores a new mutation response in the same transaction', async () => {
   assert.deepEqual(calls[1][1].data.payload.response, { id: 11 });
 });
 
+test('binds a receipt to the request body, target and reviewed version', async () => {
+  let receipt = null;
+  const systemState = {
+    create: async () => {},
+    findUnique: async () => receipt,
+    update: async ({data}) => { receipt = data; },
+  };
+  const prisma = {$transaction: async (callback) => callback({systemState})};
+  const request = {
+    auth: {id: '7'},
+    params: {id: '42'},
+    headers: {'idempotency-key': 'payment-123', 'x-expected-updated-at': 'v1'},
+    body: {visit: {amount: 100, status: 'completed'}},
+  };
+  const mutate = async () => ({id: 42});
+  await executeIdempotentMutation(prisma, request, 'payment', mutate);
+  const replay = await executeIdempotentMutation(prisma, {
+    ...request,
+    body: {visit: {status: 'completed', amount: 100}},
+  }, 'payment', mutate);
+  assert.deepEqual(replay, {replayed: true, result: {id: 42}});
+
+  const isMismatch = {code: 'IDEMPOTENCY_REQUEST_MISMATCH', status: 409};
+  const variants = [
+    {body: {visit: {amount: 200, status: 'completed'}}},
+    {params: {id: '43'}},
+    {headers: {...request.headers, 'x-expected-updated-at': 'v2'}},
+  ];
+  for (const variant of variants) {
+    await assert.rejects(
+      executeIdempotentMutation(prisma, {...request, ...variant}, 'payment', mutate),
+      isMismatch,
+    );
+  }
+
+  const concurrentPrisma = {
+    systemState,
+    $transaction: async () => { throw Object.assign(new Error(), {code: 'P2002'}); },
+  };
+  await assert.rejects(
+    executeIdempotentMutation(concurrentPrisma, {...request, ...variants[0]}, 'payment', mutate),
+    isMismatch,
+  );
+});
+
 test('uses a custom transaction runner for serializable mutations', async () => {
   let runnerCalls = 0;
   const tx = {

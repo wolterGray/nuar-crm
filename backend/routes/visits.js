@@ -1,8 +1,7 @@
 const express = require('express');
-const {setTimeout: delay} = require('node:timers/promises');
 const router = express.Router();
-const {Prisma} = require('@prisma/client');
 const {prisma} = require('../services/prismaClient');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -71,26 +70,6 @@ const resolveEmployeeIdForRecord = async (record) => {
   return employees.find((employee) =>
     employee.name.localeCompare(masterName, undefined, {sensitivity: 'base'}) === 0
   )?.id ?? null;
-};
-
-const runSerializableTransaction = async (callback, attempts = 5) => {
-  let lastError = null;
-
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    try {
-      return await prisma.$transaction(callback, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      });
-    } catch (error) {
-      lastError = error;
-      if (error?.code !== 'P2034' || attempt === attempts) {
-        throw error;
-      }
-      await delay(10 * 2 ** (attempt - 1) + Math.random() * 10);
-    }
-  }
-
-  throw lastError;
 };
 
 // ----- Calendar event handler for notification generation -----
@@ -760,34 +739,28 @@ router.put('/calendar-entries/:id', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Доступ к календарю запрещён' });
   }
 
-  const id = Number(req.params.id);
-  const payload = {...stripCalendarVisitLink(req.body ?? {}), id};
-  if (!canManageAll && canManageAssigned) {
-    const existing = await prisma.calendarEntry.findUnique({ where: { id } });
-    if (!existing) {
-      return res.status(404).json({ success: false, error: 'Calendar entry not found' });
-    }
-    const employee = await resolveScopedEmployee(prisma, req.auth);
-    const target = {
-      ...existing,
-      payload: {...(existing.payload || {}), ...payload},
-    };
-    if (
-      !employee ||
-      !recordBelongsToEmployee(existing, employee) ||
-      !recordBelongsToEmployee(target, employee)
-    ) {
-      return res.status(403).json({ success: false, error: 'Доступ запрещён: можно изменять записи только для себя' });
-    }
-  }
-
+  const id = getRouteId(req, res);
+  if (id === null) return;
+  const entry = stripCalendarVisitLink(req.body ?? {});
   try {
-    const result = await runSerializableTransaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-calendar-entry', async (tx) => {
+      const payload = {...entry, id};
       const before = await tx.calendarEntry.findUnique({where: {id}});
       if (!before) {
         const error = new Error('Calendar entry not found');
         error.status = 404;
         throw error;
+      }
+
+      if (!canManageAll) {
+        const employee = await resolveScopedEmployee(tx, req.auth);
+        const target = {...before, payload: {...(before.payload || {}), ...payload}};
+        if (!employee || !recordBelongsToEmployee(before, employee) || !recordBelongsToEmployee(target, employee)) {
+          throw Object.assign(
+            new Error('Доступ запрещён: можно изменять записи только для себя'),
+            {status: 403},
+          );
+        }
       }
 
       if (before.kind === 'visit' || payload.kind === 'visit') {
@@ -825,9 +798,10 @@ router.put('/calendar-entries/:id', async (req, res) => {
       });
 
       return {before, calendarEntry};
-    });
+    }, {runTransaction: runSerializableTransaction});
 
-    await handleCalendarEntryChange(result.before, result.calendarEntry, 'update', req);
+    if (!replayed) await handleCalendarEntryChange(result.before, result.calendarEntry, 'update', req);
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: withStoredId(result.calendarEntry)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -845,7 +819,7 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
   const id = getRouteId(req, res);
   if (id === null) return;
   try {
-    const result = await runSerializableTransaction(async (tx) => {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-calendar-entry', async (tx) => {
       const currentEntry = await tx.calendarEntry.findUnique({where: {id}});
       if (!currentEntry) {
         throw Object.assign(new Error('Calendar entry not found'), {status: 404});
@@ -922,7 +896,8 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
         calendarEntry: withStoredId(deletedEntry),
         visit: deletedVisit ? withStoredId(deletedVisit) : null,
       };
-    });
+    }, {runTransaction: runSerializableTransaction});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
   } catch (err) {
     const response = getHttpErrorResponse(err);

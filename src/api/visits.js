@@ -61,7 +61,11 @@ export const updateCalendarEntry = async (id, entry) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PUT:/api/calendar-entries/${id}`, entry),
+    },
     body: JSON.stringify(entry),
   });
 
@@ -70,11 +74,13 @@ export const updateCalendarEntry = async (id, entry) => {
 
 export const deleteCalendarEntry = async (id, updatedAt, visitUpdatedAt) => {
   const headers = await authHeaders();
+  const version = {updatedAt, visitUpdatedAt};
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries/${id}`, {
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",
       ...headers,
+      "Idempotency-Key": getMutationKey(`DELETE:/api/calendar-entries/${id}`, version),
       ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
       ...(visitUpdatedAt ? {"X-Expected-Visit-Updated-At": visitUpdatedAt} : {}),
     },
@@ -180,7 +186,7 @@ export const updateVisit = async (id, visit) => {
     headers: {
       "Content-Type": "application/json",
       ...headers,
-      "Idempotency-Key": getMutationKey("PUT:/api/visits/journal", visit),
+      "Idempotency-Key": getMutationKey(`PUT:/api/visits/journal/${id}`, visit),
     },
     body: JSON.stringify(visit),
   });
@@ -195,7 +201,7 @@ export const updateJournalFinancialVisit = async (id, visit) => {
     headers: {
       "Content-Type": "application/json",
       ...headers,
-      "Idempotency-Key": getMutationKey("PUT:/api/visits/journal/financial", visit),
+      "Idempotency-Key": getMutationKey(`PUT:/api/visits/journal/${id}/financial`, visit),
     },
     body: JSON.stringify(visit),
   });

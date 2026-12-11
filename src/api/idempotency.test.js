@@ -3,9 +3,12 @@ import {getMutationKey} from "./idempotency.js";
 
 describe("getMutationKey", () => {
   it("reuses a key for an immediately repeated identical mutation", () => {
-    const payload = {client: "Test", price: 990};
+    const payload = {client: "Test", sale: {price: 990, payment: "cash"}};
     const first = getMutationKey("test:package", payload);
-    const second = getMutationKey("test:package", {...payload});
+    const second = getMutationKey("test:package", {
+      sale: {payment: "cash", price: 990},
+      client: "Test",
+    });
 
     expect(second).toBe(first);
   });
