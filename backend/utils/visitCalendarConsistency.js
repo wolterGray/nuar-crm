@@ -13,8 +13,11 @@ const toScheduledAt = (date, time) => {
   return Number.isNaN(value.getTime()) ? null : value;
 };
 
-const assertStandaloneVisitMutation = (visit) => {
-  if (!visit?.calendarEntryId) return;
+async function assertStandaloneVisitMutation(tx, visit) {
+  if (!visit) return;
+  if (!visit.calendarEntryId && !await tx.calendarEntry.findUnique({where: {visitId: visit.id}})) {
+    return;
+  }
 
   const error = new Error(
     'Calendar visits must be changed through the calendar or completed visit endpoints',
@@ -22,7 +25,33 @@ const assertStandaloneVisitMutation = (visit) => {
   error.code = 'CALENDAR_VISIT_DIRECT_MUTATION';
   error.status = 409;
   throw error;
-};
+}
+
+async function findLinkedCalendarVisit(tx, entry, requestedVisitId = null) {
+  const visit = await tx.visit.findUnique({where: {calendarEntryId: entry.id}});
+  const reverseEntry = visit && !entry.visitId
+    ? await tx.calendarEntry.findUnique({where: {visitId: visit.id}})
+    : null;
+
+  if (
+    (entry.visitId && entry.visitId !== visit?.id) ||
+    (reverseEntry && reverseEntry.id !== entry.id) ||
+    (requestedVisitId !== null && requestedVisitId !== visit?.id)
+  ) {
+    const error = new Error('Визит не соответствует записи календаря');
+    error.code = 'CALENDAR_VISIT_LINK_CONFLICT';
+    error.status = 409;
+    throw error;
+  }
+
+  return visit;
+}
+
+function stripCalendarVisitLink(payload) {
+  const entry = {...payload};
+  delete entry.visitId;
+  return entry;
+}
 
 /**
  * CalendarEntry is the booking source of truth. A linked Visit is the immutable
@@ -62,5 +91,7 @@ const buildLinkedVisitCalendarUpdate = (visit, calendarEntry) => {
 module.exports = {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
+  findLinkedCalendarVisit,
+  stripCalendarVisitLink,
   toScheduledAt,
 };

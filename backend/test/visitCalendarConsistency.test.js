@@ -4,20 +4,58 @@ const assert = require('node:assert/strict');
 const {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
+  findLinkedCalendarVisit,
   toScheduledAt,
 } = require('../utils/visitCalendarConsistency');
 
-test('allows standalone visits to use legacy mutation routes', () => {
-  assert.doesNotThrow(() => assertStandaloneVisitMutation({id: 44, calendarEntryId: null}));
+const makeLinkReader = (visit, entry = null) => ({
+  visit: {findUnique: async () => visit},
+  calendarEntry: {findUnique: async () => entry},
 });
 
-test('blocks direct mutation of a calendar-linked visit', () => {
-  assert.throws(
-    () => assertStandaloneVisitMutation({id: 44, calendarEntryId: 12}),
-    (error) =>
-      error.status === 409 &&
-      error.code === 'CALENDAR_VISIT_DIRECT_MUTATION' &&
-      error.message.includes('calendar'),
+test('allows standalone visits to use legacy mutation routes', async () => {
+  await assert.doesNotReject(
+    assertStandaloneVisitMutation(makeLinkReader(null), {id: 44, calendarEntryId: null}),
+  );
+});
+
+test('blocks direct mutation of a visit linked from either side', async () => {
+  const isDirectMutationError = (error) =>
+    error.status === 409 && error.code === 'CALENDAR_VISIT_DIRECT_MUTATION';
+  await assert.rejects(
+    assertStandaloneVisitMutation(makeLinkReader(null), {id: 44, calendarEntryId: 12}),
+    isDirectMutationError,
+  );
+  await assert.rejects(
+    assertStandaloneVisitMutation(makeLinkReader(null, {id: 12}), {id: 44, calendarEntryId: null}),
+    isDirectMutationError,
+  );
+});
+
+test('uses the existing forward visit link when the calendar has no reverse link', async () => {
+  const visit = {id: 44, calendarEntryId: 12};
+  assert.equal(await findLinkedCalendarVisit(makeLinkReader(visit), {id: 12}, 44), visit);
+});
+
+test('rejects mismatched stored links and unrelated requested visits', async () => {
+  const visit = {id: 44, calendarEntryId: 12};
+  const isLinkConflict = (error) =>
+    error.status === 409 && error.code === 'CALENDAR_VISIT_LINK_CONFLICT';
+  await assert.rejects(
+    findLinkedCalendarVisit(makeLinkReader(visit), {id: 12, visitId: 45}),
+    isLinkConflict,
+  );
+  await assert.rejects(
+    findLinkedCalendarVisit(makeLinkReader(visit, {id: 13}), {id: 12}),
+    isLinkConflict,
+  );
+  await assert.rejects(
+    findLinkedCalendarVisit(makeLinkReader(visit), {id: 12, visitId: 44}, 45),
+    isLinkConflict,
+  );
+  await assert.rejects(
+    findLinkedCalendarVisit(makeLinkReader(null), {id: 12, visitId: 44}),
+    isLinkConflict,
   );
 });
 

@@ -19,7 +19,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 ### P0 - data integrity and security
 
-- [ ] Verify visit/calendar one-to-one consistency and duplicate prevention end to end.
+- [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [ ] Verify idempotency for visit creation, completion, payment, package and certificate mutations (completed-visit update/delete gap closed; remaining mutations under review).
 - [ ] Verify optimistic concurrency coverage for all destructive or financial updates (legacy visit bypass closed; remaining routes under review).
 - [ ] Verify RBAC against every protected route and sensitive response field.
@@ -336,6 +336,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Device unsubscribe now replays success after an ambiguous response and audits an actual active subscription change.
 - Test pushes remain intentionally repeatable under the existing rate limit; read-only subscription status remains non-idempotent by design.
 - Added three frontend retry-contract tests; full regression passes 87 frontend files / 467 tests and 184 backend tests with a successful production build.
+
+### Visit/calendar link consistency (2026-12-11)
+
+- Calendar create/edit and standalone journal writes no longer persist link IDs supplied by callers. Calendar edits and completed-visit workflows resolve the link from the stored visit and reject contradictory links. A legacy visit with a valid forward link can still restore the missing calendar pointer.
+- Standalone visit and journal mutations reject visits linked from either side. Calendar deletion checks the current link and related permissions in the deletion transaction. Visits paid with a package or certificate require the completed-visit deletion path so active usage records are restored.
+- Repeating completion returns the original payment and usage records. Concurrent completion retries serialization conflicts and cannot create a second visit or charge the package twice.
+- Applied all 33 existing migrations to isolated PostgreSQL 16. HTTP checks with synthetic data covered create, move, cancel, concurrent completion with four distinct request keys, receipt replay, edit, reopen, delete and wrong visit IDs. Both uniqueness indexes rejected duplicates. The integrity check reported zero critical issues and warnings.
+- ESLint, 467 frontend tests, 186 backend tests and the production build passed. Browser verification remains open under P1.
 
 ## Measured performance candidates
 

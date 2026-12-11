@@ -1,3 +1,4 @@
+const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsistency');
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
@@ -95,13 +96,12 @@ const toDateTime = (date, time) => {
   return Number.isNaN(value.getTime()) ? null : value;
 };
 
-const buildVisitData = (payload) => ({
+const buildVisitData = ({calendarEntryId: _calendarEntryId, ...payload}) => ({
   clientId: payload?.clientId ? Number(payload.clientId) : null,
   serviceId: payload?.serviceId ? Number(payload.serviceId) : null,
   employeeId: payload?.employeeId ? Number(payload.employeeId) : null,
   scheduledAt: toDateTime(payload?.inputDate || payload?.date, payload?.time),
   notes: cleanOptionalString(payload?.note),
-  calendarEntryId: payload?.calendarEntryId ? Number(payload.calendarEntryId) : null,
   recordType: cleanOptionalString(payload?.recordType),
   payload,
 });
@@ -1455,9 +1455,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
         }
       }
 
-      if (visit.calendarEntryId) {
-        throw validationError('Calendar visits must be updated by completed visit endpoints');
-      }
+      await assertStandaloneVisitMutation(tx, visit);
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
@@ -1594,9 +1592,7 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
         };
       }
 
-      if (visit.calendarEntryId) {
-        throw validationError('Calendar visits must be deleted by completed visit endpoints');
-      }
+      await assertStandaloneVisitMutation(tx, visit);
 
       assertRecordVersion(visit, getRequestVersion(req));
 
@@ -1779,6 +1775,7 @@ router.put('/visits/journal/:id', async (req, res) => {
           payload.employeeId = scopedEmployee.id;
         }
       }
+      await assertStandaloneVisitMutation(tx, before);
       const updated = await updateWithVersion(tx.visit, {
         data: buildVisitData(payload),
         id,
@@ -1816,6 +1813,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-journal-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
+      await assertStandaloneVisitMutation(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       await assertVisitCanBeRemoved(tx, id);

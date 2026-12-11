@@ -1,4 +1,5 @@
 const express = require('express');
+const {setTimeout: delay} = require('node:timers/promises');
 const router = express.Router();
 const {Prisma} = require('@prisma/client');
 const {prisma} = require('../services/prismaClient');
@@ -45,6 +46,8 @@ const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/emplo
 const {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
+  findLinkedCalendarVisit,
+  stripCalendarVisitLink,
 } = require('../utils/visitCalendarConsistency');
 const {
   APPOINTMENT_STATUS,
@@ -70,7 +73,7 @@ const resolveEmployeeIdForRecord = async (record) => {
   )?.id ?? null;
 };
 
-const runSerializableTransaction = async (callback, attempts = 3) => {
+const runSerializableTransaction = async (callback, attempts = 5) => {
   let lastError = null;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -83,6 +86,7 @@ const runSerializableTransaction = async (callback, attempts = 3) => {
       if (error?.code !== 'P2034' || attempt === attempts) {
         throw error;
       }
+      await delay(10 * 2 ** (attempt - 1) + Math.random() * 10);
     }
   }
 
@@ -687,7 +691,7 @@ router.post('/calendar-entries', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Доступ к календарю запрещён' });
   }
 
-  const payload = req.body ?? {};
+  const payload = stripCalendarVisitLink(req.body ?? {});
   try {
     if (payload.kind === 'visit') {
       payload.status = assertCreatableAppointmentStatus(payload.status);
@@ -757,7 +761,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
   }
 
   const id = Number(req.params.id);
-  const payload = { ...(req.body ?? {}), id };
+  const payload = {...stripCalendarVisitLink(req.body ?? {}), id};
   if (!canManageAll && canManageAssigned) {
     const existing = await prisma.calendarEntry.findUnique({ where: { id } });
     if (!existing) {
@@ -796,42 +800,31 @@ router.put('/calendar-entries/:id', async (req, res) => {
 
       await assertCalendarEntryAvailable(tx, payload, id);
 
+      const linkedVisit = await findLinkedCalendarVisit(tx, before);
       const calendarEntry = await updateWithVersion(tx.calendarEntry, {
         id,
         payload,
-        data: buildCalendarEntryData(payload),
+        data: buildCalendarEntryData(
+          linkedVisit ? {...payload, visitId: linkedVisit.id} : payload,
+        ),
       });
 
-      let persistedCalendarEntry = calendarEntry;
-      if (calendarEntry.kind === 'visit') {
-        const linkedVisit = calendarEntry.visitId
-          ? await tx.visit.findUnique({where: {id: calendarEntry.visitId}})
-          : await tx.visit.findUnique({where: {calendarEntryId: id}});
-
-        if (linkedVisit) {
-          await tx.visit.update({
-            where: {id: linkedVisit.id},
-            data: buildLinkedVisitCalendarUpdate(linkedVisit, calendarEntry),
-          });
-
-          if (calendarEntry.visitId !== linkedVisit.id) {
-            persistedCalendarEntry = await tx.calendarEntry.update({
-              where: {id},
-              data: {visitId: linkedVisit.id},
-            });
-          }
-        }
+      if (calendarEntry.kind === 'visit' && linkedVisit) {
+        await tx.visit.update({
+          where: {id: linkedVisit.id},
+          data: buildLinkedVisitCalendarUpdate(linkedVisit, calendarEntry),
+        });
       }
 
       await recordAuditLog(tx, req, {
         action: payload.kind === 'visit' ? 'update visit' : 'update calendar entry',
-        after: withStoredId(persistedCalendarEntry),
+        after: withStoredId(calendarEntry),
         before: withStoredId(before),
         entity: 'CalendarEntry',
         entityId: id,
       });
 
-      return {before, calendarEntry: persistedCalendarEntry};
+      return {before, calendarEntry};
     });
 
     await handleCalendarEntryChange(result.before, result.calendarEntry, 'update', req);
@@ -851,37 +844,55 @@ router.put('/calendar-entries/:id', async (req, res) => {
 router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
-  const before = await prisma.calendarEntry.findUnique({where: {id}});
-  if (!before) return res.status(404).json({success: false, error: 'Calendar entry not found'});
-  const linkedVisit = before.visitId
-    ? await prisma.visit.findUnique({where: {id: before.visitId}})
-    : await prisma.visit.findFirst({where: {calendarEntryId: id}});
-  if (linkedVisit && !hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE)) {
-    return res.status(403).json({
-      success: false,
-      error: 'Для удаления связанного визита требуется доступ к финансовому журналу',
-    });
-  }
-  if (!hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL)) {
-    const employee = await resolveScopedEmployee(prisma, req.auth);
-    if (!employee || !recordBelongsToEmployee(before, employee)) {
-      return res.status(403).json({success: false, error: 'Доступ запрещён: можно удалять записи только для себя'});
-    }
-  }
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await runSerializableTransaction(async (tx) => {
       const currentEntry = await tx.calendarEntry.findUnique({where: {id}});
+      if (!currentEntry) {
+        throw Object.assign(new Error('Calendar entry not found'), {status: 404});
+      }
+      if (!hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL)) {
+        const employee = await resolveScopedEmployee(tx, req.auth);
+        if (!employee || !recordBelongsToEmployee(currentEntry, employee)) {
+          throw Object.assign(
+            new Error('Доступ запрещён: можно удалять записи только для себя'),
+            {status: 403},
+          );
+        }
+      }
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(currentEntry, expectedUpdatedAt);
-      const currentLinkedVisit = currentEntry?.visitId
-        ? await tx.visit.findUnique({where: {id: currentEntry.visitId}})
-        : await tx.visit.findFirst({where: {calendarEntryId: id}});
+      const currentLinkedVisit = await findLinkedCalendarVisit(tx, currentEntry);
 
       let deletedVisit = null;
       if (currentLinkedVisit) {
+        if (!hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE)) {
+          throw Object.assign(
+            new Error('Для удаления связанного визита требуется доступ к финансовому журналу'),
+            {status: 403},
+          );
+        }
         const expectedVisitUpdatedAt = getRequestVersion(req, 'x-expected-visit-updated-at');
         assertRecordVersion(currentLinkedVisit, expectedVisitUpdatedAt);
+        const usageFilter = {visitId: currentLinkedVisit.id, revertedAt: null};
+        const [packageUsages, certificateUsages] = await Promise.all([
+          tx.clientPackageUsage.count({where: usageFilter}),
+          tx.certificateUsage.count({where: usageFilter}),
+        ]);
+        if (
+          packageUsages || certificateUsages ||
+          isPackageCompletePayment(currentLinkedVisit.payload) ||
+          isCertificateCompletePayment(currentLinkedVisit.payload)
+        ) {
+          throw Object.assign(
+            new Error('Визит с оплатой пакетом или сертификатом нужно удалить через завершённый визит'),
+            {status: 409},
+          );
+        }
         await assertVisitCanBeRemoved(tx, currentLinkedVisit.id);
+        await reverseEarnForVisit(tx, currentLinkedVisit, {
+          createdById: getActorUserId(req),
+          description: 'Откат начисления после удаления визита',
+        });
         await removeUnpaidEmployeeEarningForVisit(tx, req, currentLinkedVisit.id);
         deletedVisit = await deleteWithVersion(tx.visit, {
           expectedUpdatedAt: expectedVisitUpdatedAt,
@@ -1108,26 +1119,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
         throw validationError('Only completed calendar entries can be deleted by this endpoint');
       }
 
-      let visit = null;
-
-      if (Number.isFinite(requestedVisitId) && requestedVisitId > 0) {
-        visit = await tx.visit.findUnique({ where: { id: requestedVisitId } });
-
-        if (visit && Number(visit.calendarEntryId) !== calendarEntryId) {
-          throw validationError('Visit does not belong to calendar entry');
-        }
-      }
-
-      if (!visit && calendarEntry.visitId) {
-        visit = await tx.visit.findUnique({ where: { id: calendarEntry.visitId } });
-      }
-
-      if (!visit) {
-        visit = await tx.visit.findFirst({
-          where: { calendarEntryId },
-          orderBy: { id: 'asc' },
-        });
-      }
+      const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
 
       let restoredClientPackages = [];
       let restoredPackageUsages = [];
@@ -1327,6 +1319,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
 
       return data;
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -1445,95 +1438,58 @@ router.post('/visits/complete', async (req, res) => {
         }
       }
 
-      if (calendarEntry.status === 'completed' && calendarEntry.visitId) {
-        const existingCompletedVisit = await tx.visit.findUnique({
-          where: { id: calendarEntry.visitId },
-        });
-
-        if (existingCompletedVisit) {
-          await syncEmployeeEarningForCompletedVisit(tx, req, existingCompletedVisit);
-          const visitWithEarning = await tx.visit.findUnique({
-            where: { id: existingCompletedVisit.id },
-            include: VISIT_WITH_EARNING_INCLUDE,
-          });
-          let clientPackage = null;
-          let clientPackageUsage = null;
-          let certificate = null;
-          let certificateUsage = null;
-
-          if (usesPackage) {
-            ({ clientPackage, clientPackageUsage } = await applyPackageLedgerUsage(
-              tx,
-              req,
-              existingCompletedVisit.id,
-              visitPayload,
-              { action: 'use package', calendarEntryId, reason: 'calendar-complete-idempotent' },
-            ));
-          }
-
-          if (usesCertificate) {
-            certificateUsage = await tx.certificateUsage.findUnique({
-              where: {
-                certificateId_visitId: {
-                  certificateId,
-                  visitId: existingCompletedVisit.id,
-                },
-              },
-            });
-            certificate = await tx.certificate.findUnique({
-              where: { id: certificateId },
-            });
-          }
-
-          if (usesMixedPackageCertificate) {
-            const hasActivePackageUsage = Boolean(clientPackageUsage && !clientPackageUsage.revertedAt);
-            const hasActiveCertificateUsage = Boolean(certificateUsage && !certificateUsage.revertedAt);
-
-            if (hasActivePackageUsage !== hasActiveCertificateUsage) {
-              throw validationError('Incomplete mixed visit ledger state');
-            }
-
-            if (!hasActivePackageUsage || !hasActiveCertificateUsage) {
-              throw validationError('Mixed visit ledger state is missing');
-            }
-          }
-
-          return {
-            calendarEntry: withStoredId(calendarEntry),
-            certificate: certificate ? withStoredId(certificate) : null,
-            certificateUsage: certificateUsage ? withStoredId(certificateUsage) : null,
-            clientPackage: clientPackage ? withStoredId(clientPackage) : null,
-            clientPackageUsage: clientPackageUsage ? withStoredId(clientPackageUsage) : null,
-            idempotent: true,
-            visit: serializeVisitWithEarning(visitWithEarning),
-          };
-        }
+      if (calendarEntry.kind !== 'visit') {
+        throw validationError('Only appointments can be completed');
       }
 
-      const existingVisit = await tx.visit.findFirst({
-        where: { calendarEntryId },
-        orderBy: { id: 'asc' },
-      });
-      let visit = existingVisit;
-      let createdFreshVisit = false;
+      const existingVisit = await findLinkedCalendarVisit(tx, calendarEntry);
+      if (calendarEntry.status === 'completed' && existingVisit) {
+        const [visitWithEarning, clientPackageUsage, certificateUsage] = await Promise.all([
+          tx.visit.findUnique({
+            where: {id: existingVisit.id},
+            include: VISIT_WITH_EARNING_INCLUDE,
+          }),
+          tx.clientPackageUsage.findFirst({
+            where: {visitId: existingVisit.id, revertedAt: null},
+          }),
+          tx.certificateUsage.findFirst({
+            where: {visitId: existingVisit.id, revertedAt: null},
+          }),
+        ]);
+        const [clientPackage, certificate] = await Promise.all([
+          clientPackageUsage && tx.clientPackage.findUnique({
+            where: {id: clientPackageUsage.clientPackageId},
+          }),
+          certificateUsage && tx.certificate.findUnique({
+            where: {id: certificateUsage.certificateId},
+          }),
+        ]);
+        const linkedEntry = calendarEntry.visitId ? calendarEntry : await tx.calendarEntry.update({
+          where: {id: calendarEntry.id},
+          data: {
+            payload: {...calendarEntry.payload, visitId: existingVisit.id},
+            visitId: existingVisit.id,
+          },
+        });
+        return {
+          calendarEntry: withStoredId(linkedEntry),
+          certificate: withStoredId(certificate),
+          certificateUsage: withStoredId(certificateUsage),
+          clientPackage: withStoredId(clientPackage),
+          clientPackageUsage: withStoredId(clientPackageUsage),
+          idempotent: true,
+          visit: serializeVisitWithEarning(visitWithEarning),
+        };
+      }
 
+      let visit = existingVisit;
       if (!visit) {
-        try {
-          visit = await tx.visit.create({
-            data: buildVisitData(visitPayload),
-          });
-          createdFreshVisit = true;
-        } catch (error) {
-          if (error?.code !== 'P2002') {
-            throw error;
-          }
-          visit = await tx.visit.findFirst({
-            where: { calendarEntryId },
-            orderBy: { id: 'asc' },
-          });
-          if (!visit) {
-            throw error;
-          }
+        [visit] = await tx.visit.createManyAndReturn({
+          data: [buildVisitData(visitPayload)],
+          skipDuplicates: true,
+        });
+        if (!visit) {
+          throw Object.assign(new Error('Concurrent visit completion'), {code: 'P2034'});
         }
       }
       let clientPackage = null;
@@ -1682,7 +1638,7 @@ router.post('/visits/complete', async (req, res) => {
         calendarEntry.payload && typeof calendarEntry.payload === 'object'
           ? calendarEntry.payload
           : {};
-      const persistedVisit = !createdFreshVisit
+      const persistedVisit = existingVisit
         ? await tx.visit.update({
             where: { id: visit.id },
             data: buildVisitData({ ...visitPayload, id: visit.id }),
@@ -1878,9 +1834,7 @@ router.post('/visits/update-completed', async (req, res) => {
         throw validationError('Visit does not belong to calendar entry');
       }
 
-      if (calendarEntry.visitId && Number(calendarEntry.visitId) !== visitId) {
-        throw validationError('Calendar entry belongs to another visit');
-      }
+      await findLinkedCalendarVisit(tx, calendarEntry, visitId);
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
@@ -2146,6 +2100,7 @@ router.post('/visits/update-completed', async (req, res) => {
 
       return data;
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -2200,22 +2155,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
         };
       }
 
-      let visit = null;
-
-      if (Number.isFinite(requestedVisitId) && requestedVisitId > 0) {
-        visit = await tx.visit.findUnique({ where: { id: requestedVisitId } });
-      }
-
-      if (!visit && calendarEntry.visitId) {
-        visit = await tx.visit.findUnique({ where: { id: calendarEntry.visitId } });
-      }
-
-      if (!visit) {
-        visit = await tx.visit.findFirst({
-          where: { calendarEntryId },
-          orderBy: { id: 'asc' },
-        });
-      }
+      const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
 
       let restoredClientPackages = [];
       let restoredPackageUsages = [];
@@ -2537,7 +2477,7 @@ router.put('/visits/:id', async (req, res) => {
   }
 
   try {
-    assertStandaloneVisitMutation(before);
+    await assertStandaloneVisitMutation(prisma, before);
   } catch (err) {
     const response = getHttpErrorResponse(err);
     return res.status(response.status).json({success: false, error: response.message});
@@ -2562,7 +2502,7 @@ router.put('/visits/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
-      assertStandaloneVisitMutation(current);
+      await assertStandaloneVisitMutation(tx, current);
       const saved = await updateWithVersion(tx.visit, {
         id,
         payload: req.body,
@@ -2591,7 +2531,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
         error.status = 404;
         throw error;
       }
-      assertStandaloneVisitMutation(before);
+      await assertStandaloneVisitMutation(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       await assertVisitCanBeRemoved(tx, id);
