@@ -41,6 +41,21 @@ describe("financial mutation safety", () => {
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 
+  it("keeps the reviewed version in close and payroll requests, including expected absence", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    await closeDayRecord({date: "2026-12-14", expectedUpdatedAt: null});
+    const reviewedVersion = "2026-12-14T10:00:00.000Z";
+    await markPayrollPaidRecord({
+      startDate: "2026-12-07",
+      endDate: "2026-12-14",
+      expectedUpdatedAt: reviewedVersion,
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).expectedUpdatedAt).toBeNull();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).expectedUpdatedAt).toBe(reviewedVersion);
+  });
+
   it.each([
     ["client package update", () => updateClientPackage(11, {expectedUpdatedAt: "2026-12-07T13:00:00.000Z", remainingVisits: 3})],
     ["certificate update", () => updateCertificate(12, {expectedUpdatedAt: "2026-12-07T14:00:00.000Z", remainingBalance: 200})],

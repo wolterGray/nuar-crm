@@ -618,15 +618,16 @@ describe("employee payout validation and summaries", () => {
   });
 
   it("removes only unpaid package visit earnings and preserves paid history", async () => {
-    const deletedIds = [];
+    const deleteConditions = [];
+    const updatedAt = new Date("2026-12-14T10:00:00.000Z");
     const tx = {
       clientPackage: {
         findMany: async () => [],
       },
       employeeEarning: {
-        delete: async ({where}) => {
-          deletedIds.push(where.id);
-          return {id: where.id};
+        deleteMany: async ({where}) => {
+          deleteConditions.push(where);
+          return {count: 1};
         },
       },
       visit: {
@@ -634,7 +635,7 @@ describe("employee payout validation and summaries", () => {
           {
             id: 57,
             employeeEarnings: [
-              {id: 201, payoutId: null},
+              {id: 201, payoutId: null, updatedAt},
               {id: 202, payoutId: 12},
             ],
             payload: {
@@ -649,7 +650,7 @@ describe("employee payout validation and summaries", () => {
     };
 
     await expect(cleanupPackageVisitEarningsAndEnsureSales(tx)).resolves.toBeUndefined();
-    expect(deletedIds).toEqual([201]);
+    expect(deleteConditions).toEqual([{id: 201, payoutId: null, updatedAt}]);
   });
 
   it("repairs the legacy 06.08 cash Natali and Max paired massage without pair markers", async () => {

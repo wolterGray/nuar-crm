@@ -23,13 +23,14 @@ export function usePayrollHandlers({
   );
 
   const markPayrollPaid = useCallback(
-    async ({employeeId, endDate, note = "", startDate}) => {
+    async ({employeeId, endDate, expectedUpdatedAt, note = "", startDate}) => {
       let savedRecord;
 
       try {
         const response = await markPayrollPaidRecord({
           employeeId,
           endDate,
+          expectedUpdatedAt,
           note,
           startDate,
         });

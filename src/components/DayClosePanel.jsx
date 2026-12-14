@@ -48,6 +48,7 @@ function DayCloseForm({
       actualCashInDrawer: parseDayCloseAmount(actualCash),
       cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
       date: selectedDate,
+      expectedUpdatedAt: existingRecord ? existingRecord.updatedAt : null,
       note,
     });
   };
@@ -257,7 +258,7 @@ function DayClosePanel({
       </div>
 
       <DayCloseForm
-        key={`${selectedDate}-${existingRecord?.id ?? "open"}`}
+        key={`${selectedDate}-${existingRecord?.id ?? "open"}-${existingRecord?.updatedAt ?? ""}`}
         breakdown={breakdown}
         existingRecord={existingRecord}
         journal={journal}

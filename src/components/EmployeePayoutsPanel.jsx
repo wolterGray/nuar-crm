@@ -398,9 +398,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   const unpaidEarnings = (detail?.earnings ?? []).filter((earning) => !earning.payoutId);
   const paidEarnings = (detail?.earnings ?? []).filter((earning) => earning.payoutId);
   const visibleEarnings = earningStatus === "paid" ? paidEarnings : unpaidEarnings;
-  const payoutConfirmEarnings = payoutConfirm?.earningIds
-    ? (detail?.earnings ?? []).filter((earning) => payoutConfirm.earningIds.includes(earning.id) && !earning.payoutId)
-    : [];
+  const payoutConfirmEarnings = payoutConfirm?.earnings ?? [];
   const payoutConfirmTotal = payoutConfirmEarnings.reduce((sum, earning) => sum + toMoneyNumber(earning.amount), 0);
   const selectedEmployeePayouts = payouts.filter((payout) => {
     const payoutEmployeeId = payout.employeeId ?? payout.employee?.id;
@@ -499,13 +497,13 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     setEarningStatus("unpaid");
   };
 
-  const paySelected = async (earningIds) => {
-    if (!selectedEmployeeId || earningIds.length === 0) return;
+  const paySelected = async (confirmation) => {
+    if (!confirmation?.employeeId || confirmation.earnings.length === 0) return;
     setSaving(true);
     try {
       const response = await createEmployeePayout({
-        employeeId: selectedEmployeeId,
-        earningIds,
+        employeeId: confirmation.employeeId,
+        earnings: confirmation.earnings.map(({id, updatedAt}) => ({id, updatedAt})),
       });
       pushNotification?.({
         title: "Выплата сохранена",
@@ -522,9 +520,11 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   };
 
   const requestPayout = (earningIds) => {
-    const ids = earningIds.filter(Boolean);
-    if (ids.length === 0 || saving) return;
-    setPayoutConfirm({earningIds: ids});
+    if (earningIds.length === 0 || saving) return;
+    const selected = new Set(earningIds);
+    const earnings = unpaidEarnings.filter((earning) => selected.has(earning.id));
+    if (earnings.length !== selected.size) return;
+    setPayoutConfirm({employeeId: selectedEmployeeId, employeeName: detail?.employee?.name, earnings});
   };
 
   const openPayout = async (id) => {
@@ -550,11 +550,11 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     }
   };
 
-  const clearPayoutHistory = async () => {
-    if (visibleEmployeePayouts.length === 0) return;
+  const clearPayoutHistory = async (payoutsToDelete) => {
+    if (payoutsToDelete.length === 0) return;
     setSaving(true);
     try {
-      await deleteEmployeePayouts(visibleEmployeePayouts);
+      await deleteEmployeePayouts(payoutsToDelete);
       setPayoutDetail(null);
       setHistoryConfirm(null);
       pushNotification?.({title: "История очищена", message: "Записи выплат удалены из базы"});
@@ -780,7 +780,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                 disabled={saving}
                 payouts={visibleEmployeePayouts}
                 onCancel={cancelPayout}
-                onClear={() => setHistoryConfirm({type: "clear"})}
+                onClear={() => setHistoryConfirm({payouts: visibleEmployeePayouts, type: "clear"})}
                 onOpen={openPayout}
                 onRemove={(payout) => setHistoryConfirm({payout, type: "remove"})}
               />
@@ -804,7 +804,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
         onCancel={() => setHistoryConfirm(null)}
         onConfirm={() => {
           if (historyConfirm?.type === "clear") {
-            clearPayoutHistory();
+            clearPayoutHistory(historyConfirm.payouts);
             return;
           }
           deletePayoutFromHistory(historyConfirm?.payout);
@@ -812,7 +812,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
       />
       <ConfirmDialog
         open={Boolean(payoutConfirm)}
-        title={`Выплатить ${detail?.employee?.name || "сотруднику"} ${formatMoney(payoutConfirmTotal)}?`}
+        title={`Выплатить ${payoutConfirm?.employeeName || "сотруднику"} ${formatMoney(payoutConfirmTotal)}?`}
         message={
           payoutConfirmEarnings.length > 0
             ? [
@@ -827,7 +827,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
         }
         confirmLabel="Выплатить"
         onCancel={() => setPayoutConfirm(null)}
-        onConfirm={() => paySelected(payoutConfirm?.earningIds ?? [])}
+        onConfirm={() => paySelected(payoutConfirm)}
       />
     </section>
   );

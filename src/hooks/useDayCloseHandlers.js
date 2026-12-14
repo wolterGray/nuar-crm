@@ -36,7 +36,7 @@ export function useDayCloseHandlers({
   );
 
   const closeDay = useCallback(
-    async ({actualCashInDrawer, cashWithdrawal = 0, date, note = ""}) => {
+    async ({actualCashInDrawer, cashWithdrawal = 0, date, expectedUpdatedAt, note = ""}) => {
       const normalizedDate = normalizeCloseDate(date);
 
       if (!normalizedDate) {
@@ -51,6 +51,7 @@ export function useDayCloseHandlers({
           actualCashInDrawer,
           cashWithdrawal,
           date: normalizedDate,
+          expectedUpdatedAt,
           note,
         });
         savedRecord = response?.data;

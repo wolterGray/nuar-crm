@@ -35,6 +35,20 @@ const parseRecordVersion = (value, fieldName = 'expectedUpdatedAt') => {
 const getRequestVersion = (req, header = 'x-expected-updated-at') =>
   parseRecordVersion(req?.headers?.[header], `${header} header`);
 
+const assertUpsertRecordVersion = (record, expectedUpdatedAt) => {
+  if (expectedUpdatedAt === undefined) return;
+  if (expectedUpdatedAt === null) {
+    if (record) throw staleWriteError();
+    return;
+  }
+  if (expectedUpdatedAt === '') {
+    const error = new Error('Invalid expectedUpdatedAt');
+    error.status = 400;
+    throw error;
+  }
+  assertRecordVersion(record, parseRecordVersion(expectedUpdatedAt));
+};
+
 async function deleteWithVersion(model, { expectedUpdatedAt, id }) {
   const before = await model.findUnique({ where: { id } });
   if (!before) {
@@ -64,6 +78,7 @@ async function updateWithVersion(model, { data, id, payload }) {
 
 module.exports = {
   assertRecordVersion,
+  assertUpsertRecordVersion,
   deleteWithVersion,
   getExpectedUpdatedAt,
   getRequestVersion,

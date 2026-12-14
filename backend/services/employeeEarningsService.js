@@ -524,11 +524,20 @@ const assertPaidEarningUnchanged = (existing, snapshot) => {
   }
 };
 
-const hasEarningSnapshotChanged = (existing, snapshot) =>
-  Number(existing.employeeId) !== Number(snapshot.employeeId) ||
-  !decimalEquals(existing.actualPrice, snapshot.actualPrice) ||
-  !decimalEquals(existing.commissionPercent, snapshot.commissionPercent) ||
-  !decimalEquals(existing.amount, snapshot.amount);
+const unpaidEarningWhere = ({id, updatedAt}) => ({id, updatedAt, payoutId: null});
+
+const mutateUnpaidEarning = async (tx, earning, data = undefined) => {
+  const where = unpaidEarningWhere(earning);
+  try {
+    if (data === undefined) return await tx.employeeEarning.delete({where});
+    return await tx.employeeEarning.update({where, data, include: EMPLOYEE_EARNING_INCLUDE});
+  } catch (error) {
+    if (error?.code === 'P2025') {
+      throw stateConflictError('This earning changed during the operation. Refresh and try again.');
+    }
+    throw error;
+  }
+};
 
 const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}) => {
   const skipPaidConflicts = options.skipPaidConflicts === true;
@@ -549,7 +558,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
       );
     }
     for (const earning of existing) {
-      const deleted = await tx.employeeEarning.delete({ where: { id: earning.id } });
+      const deleted = await mutateUnpaidEarning(tx, earning);
       await recordAuditLog(tx, req, {
         action: 'delete employee earning',
         after: null,
@@ -581,7 +590,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
 
   for (const earning of existing) {
     if (!earning.payoutId && !snapshotEmployeeIds.has(Number(earning.employeeId))) {
-      const deleted = await tx.employeeEarning.delete({ where: { id: earning.id } });
+      const deleted = await mutateUnpaidEarning(tx, earning);
       await recordAuditLog(tx, req, {
         action: 'delete employee earning',
         after: null,
@@ -594,7 +603,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
 
   for (const snapshot of snapshots) {
     const matching = existing.find((earning) => Number(earning.employeeId) === Number(snapshot.employeeId));
-    if (matching?.payoutId && skipPaidConflicts && hasEarningSnapshotChanged(matching, snapshot)) {
+    if (matching?.payoutId) {
       synced.push(matching);
       continue;
     }
@@ -607,11 +616,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
     };
 
     const earning = matching
-      ? await tx.employeeEarning.update({
-          where: { id: matching.id },
-          data,
-          include: EMPLOYEE_EARNING_INCLUDE,
-        })
+      ? await mutateUnpaidEarning(tx, matching, data)
       : await tx.employeeEarning.create({
           data: {
             ...data,
@@ -647,7 +652,7 @@ const syncEmployeeEarningForClientPackageSale = async (tx, req, clientPackage) =
       );
     }
     if (existing) {
-      const deleted = await tx.employeeEarning.delete({ where: { id: existing.id } });
+      const deleted = await mutateUnpaidEarning(tx, existing);
       await recordAuditLog(tx, req, {
         action: 'delete package sale employee earning',
         after: null,
@@ -673,11 +678,7 @@ const syncEmployeeEarningForClientPackageSale = async (tx, req, clientPackage) =
   };
 
   const earning = existing
-    ? await tx.employeeEarning.update({
-        where: { id: existing.id },
-        data,
-        include: EMPLOYEE_EARNING_INCLUDE,
-      })
+    ? await mutateUnpaidEarning(tx, existing, data)
     : await tx.employeeEarning.create({
         data: {
           ...data,
@@ -709,7 +710,7 @@ const removeUnpaidEmployeeEarningForClientPackage = async (tx, req, clientPackag
     );
   }
 
-  const deleted = await tx.employeeEarning.delete({ where: { id: earning.id } });
+  const deleted = await mutateUnpaidEarning(tx, earning);
   await recordAuditLog(tx, req, {
     action: 'delete package sale employee earning',
     after: null,
@@ -746,7 +747,7 @@ const removeUnpaidEmployeeEarningForVisit = async (tx, req, visitId) => {
 
   const deleted = [];
   for (const earning of earnings) {
-    const item = await tx.employeeEarning.delete({ where: { id: earning.id } });
+    const item = await mutateUnpaidEarning(tx, earning);
     await recordAuditLog(tx, req, {
       action: 'delete employee earning',
       after: null,
@@ -789,7 +790,7 @@ const cleanupPackageVisitEarningsAndEnsureSales = async (tx) => {
     if (isDayClosePackageVisit(visitPayload)) {
       for (const earning of visit.employeeEarnings ?? []) {
         if (!earning.payoutId) {
-          await tx.employeeEarning.delete({ where: { id: earning.id } });
+          await tx.employeeEarning.deleteMany({where: unpaidEarningWhere(earning)});
         }
       }
       continue;

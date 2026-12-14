@@ -1,12 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const { recordErrorEvent, recordAuditLog } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {
   assertRecordVersion,
+  assertUpsertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
   updateWithVersion,
@@ -540,8 +542,9 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
       const existing = await tx.payrollRecord.findUnique({
         where: { periodKey: data.periodKey },
       });
+      assertUpsertRecordVersion(existing, body.expectedUpdatedAt);
       const record = existing
-        ? await tx.payrollRecord.update({ where: { id: existing.id }, data })
+        ? await updateWithVersion(tx.payrollRecord, {id: existing.id, data, payload: {expectedUpdatedAt: body.expectedUpdatedAt}})
         : await tx.payrollRecord.create({ data });
       const storedRecord = withStoredId(record);
 
@@ -555,6 +558,7 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
 
       return storedRecord;
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');

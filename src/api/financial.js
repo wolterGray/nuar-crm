@@ -31,7 +31,7 @@ const handleResponse = async (response, label) => {
 const request = async (path, {body, headers: requestHeaders = {}, idempotent = false, label, method = "GET"} = {}) => {
   const headers = await authHeaders();
   const idempotencyHeaders = idempotent
-    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body)}
+    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, {body, headers: requestHeaders})}
     : {};
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     method,

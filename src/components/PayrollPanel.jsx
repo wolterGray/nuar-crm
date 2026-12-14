@@ -31,7 +31,12 @@ function PayrollForm({
       className={`payroll-form${embeddedMobile ? " payroll-form-embedded-mobile" : ""}`}
       onSubmit={(event) => {
         event.preventDefault();
-        onMarkPaid?.({endDate, note, startDate});
+        onMarkPaid?.({
+          endDate,
+          expectedUpdatedAt: existingRecord ? existingRecord.updatedAt : null,
+          note,
+          startDate,
+        });
       }}>
       <div
         className={`payroll-period-row${
@@ -326,7 +331,7 @@ function PayrollPanel({
 
       <PayrollForm
         embeddedMobile={embeddedMobile}
-        key={`${formSeed}-${existingRecord?.id ?? "open"}`}
+        key={`${formSeed}-${existingRecord?.id ?? "open"}-${existingRecord?.updatedAt ?? ""}`}
         endDate={endDate}
         existingRecord={existingRecord}
         initialNote={existingRecord?.note ?? ""}

@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar and financial journal paths have been checked. Day-close, payroll and other destructive routes remain under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, day-close, payroll and employee payouts have been checked. Other destructive routes remain under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -360,6 +360,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Completed-visit edits now write the calendar and financial records together. Moving a completed visit back to the schedule checks the new slot and restores payment usage in the same transaction. A conflicting slot leaves the original visit and payment intact.
 - Serialization conflicts in audit-log writes now reach the transaction retry loop. Exhausted retries return a conflict response.
 - Local PostgreSQL checks covered a competing update between read and delete, stale calendar and visit versions, unchanged package and certificate balances on conflict, and successful versioned retries. Re-ran the visit and finance integration scenarios. Browser verification remains open.
+
+### Day-close and payout version checks (2026-12-14)
+
+- Day close and payroll mark-paid distinguish a reviewed record version from a reviewed absence of a record. A stale submission cannot overwrite a newer close or payment or recreate a record reopened in the meantime. Legacy callers can still omit the version.
+- Payout confirmation keeps the reviewed employee, amount and earning versions. The transaction verifies those versions and only attaches unchanged, unpaid earnings. Payroll recalculation and deletion also check the current unpaid state before modifying earnings.
+- Single and batch payout deletions check record versions at the write. Batch history confirmation holds the same set of records throughout the dialog. Request keys now distinguish retries for different reviewed versions.
+- Local PostgreSQL checks covered concurrent close and mark-paid requests, stale edits and reopen attempts, payout creation after an earning changed, concurrent attempts to pay the same earning, and atomic history deletion. A competing payout also blocked deletion of its earning. Re-ran the calendar and financial journal scenarios.
+- ESLint, 469 frontend tests, 191 backend tests and the production build passed. Browser verification remains open.
 
 ## Measured performance candidates
 

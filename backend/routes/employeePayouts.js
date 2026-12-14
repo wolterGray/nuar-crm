@@ -1,5 +1,6 @@
 const express = require('express');
 const {prisma} = require('../services/prismaClient');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {
@@ -13,7 +14,7 @@ const { cleanOptionalString, validationError, withStoredId } = require('../utils
 const { normalizeDayCloseDate } = require('../utils/financeHelpers');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
-const {assertRecordVersion, getExpectedUpdatedAt, getRequestVersion} = require('../domain/optimisticConcurrency');
+const {assertRecordVersion, deleteWithVersion, getExpectedUpdatedAt, getRequestVersion} = require('../domain/optimisticConcurrency');
 
 const router = express.Router();
 
@@ -115,9 +116,9 @@ const parseEarningIds = (value) => {
   return parsed;
 };
 
-const parsePayoutVersions = (value) => {
+const parseRecordVersions = (value, fieldName) => {
   if (!Array.isArray(value) || value.length === 0) {
-    throw validationError('payouts must be a non-empty array');
+    throw validationError(`${fieldName} must be a non-empty array`);
   }
 
   const parsed = value.map((item) => ({
@@ -125,10 +126,10 @@ const parsePayoutVersions = (value) => {
     updatedAt: getExpectedUpdatedAt({expectedUpdatedAt: item?.updatedAt}),
   }));
   if (parsed.some((item) => !Number.isInteger(item.id) || item.id <= 0 || !item.updatedAt)) {
-    throw validationError('Each payout requires a valid id and updatedAt');
+    throw validationError(`Each record in ${fieldName} requires a valid id and updatedAt`);
   }
   if (new Set(parsed.map((item) => item.id)).size !== parsed.length) {
-    throw validationError('payouts must not contain duplicate ids');
+    throw validationError(`${fieldName} must not contain duplicate ids`);
   }
   return parsed;
 };
@@ -281,13 +282,19 @@ router.get('/employee-earnings/employees/:employeeId', async (req, res) => {
 
 router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
   const employeeId = Number(req.body?.employeeId);
-  let earningIds = [];
+  let earningIds;
+  let earningVersions;
 
   if (!Number.isInteger(employeeId) || employeeId <= 0) {
     return res.status(422).json({ success: false, error: 'employeeId is invalid' });
   }
   try {
-    earningIds = parseEarningIds(req.body?.earningIds);
+    if (req.body?.earnings === undefined) {
+      earningIds = parseEarningIds(req.body?.earningIds);
+    } else {
+      earningVersions = parseRecordVersions(req.body.earnings, 'earnings');
+      earningIds = earningVersions.map(({id}) => id);
+    }
   } catch (err) {
     return res.status(422).json({ success: false, error: err.message });
   }
@@ -315,6 +322,11 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
         throw stateConflictError('Some earnings are already paid');
       }
 
+      if (earningVersions) {
+        const expectedById = new Map(earningVersions.map(({id, updatedAt}) => [id, updatedAt]));
+        earnings.forEach((earning) => assertRecordVersion(earning, expectedById.get(earning.id)));
+      }
+
       const amount = earningAmountSum(earnings);
       const payout = await tx.employeePayout.create({
         data: {
@@ -331,14 +343,14 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
       const updated = await tx.employeeEarning.updateMany({
         where: {
           employeeId,
-          id: { in: earningIds },
+          OR: earnings.map(({id, updatedAt}) => ({id, updatedAt})),
           payoutId: null,
         },
         data: { payoutId: payout.id },
       });
 
       if (updated.count !== earningIds.length) {
-        throw stateConflictError('Some earnings were paid by another request. Refresh and try again.');
+        throw stateConflictError('Some earnings changed during payment. Refresh and try again.');
       }
 
       const savedPayout = await tx.employeePayout.findUnique({
@@ -453,7 +465,7 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
       }
 
       const cancelled = await tx.employeePayout.updateMany({
-        where: expectedUpdatedAt ? {id, updatedAt: expectedUpdatedAt} : {id},
+        where: {id, updatedAt: payout.updatedAt},
         data: {
           cancellationNote: cleanOptionalString(req.body?.note),
           cancelledAt: new Date(),
@@ -484,7 +496,7 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
       });
 
       return serializePayout(saved);
-    });
+    }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
@@ -528,7 +540,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
         where: { payoutId: id },
         data: { payoutId: null },
       });
-      await tx.employeePayout.delete({ where: { id } });
+      await deleteWithVersion(tx.employeePayout, {id, expectedUpdatedAt: payout.updatedAt});
 
       await recordAuditLog(tx, req, {
         action: 'delete employee payout',
@@ -539,7 +551,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
       });
 
       return serializePayout(payout);
-    });
+    }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
@@ -559,7 +571,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
 router.post('/employee-payouts/delete-batch', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
   let payoutVersions;
   try {
-    payoutVersions = parsePayoutVersions(req.body?.payouts);
+    payoutVersions = parseRecordVersions(req.body?.payouts, 'payouts');
   } catch (err) {
     return res.status(422).json({success: false, error: err.message});
   }
@@ -609,6 +621,7 @@ router.post('/employee-payouts/delete-batch', requirePermission(PERMISSIONS.PAYO
         }
         return payouts.map(serializePayout);
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -632,6 +645,6 @@ module.exports._private = {
   isActivePaidEarning,
   isInPeriod,
   parseEarningIds,
-  parsePayoutVersions,
+  parseRecordVersions,
   validateDateRange,
 };

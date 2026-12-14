@@ -23,13 +23,17 @@ describe("employee payouts API", () => {
 
   it("uses a stable idempotency key when creating a payout", async () => {
     const {createEmployeePayout} = await import("./employeePayouts.js");
-    const payload = {employeeId: 7, earningIds: [11, 12]};
+    const payload = {
+      employeeId: 7,
+      earnings: [{id: 11, updatedAt: "2026-12-14T10:00:00.000Z"}],
+    };
 
     await createEmployeePayout(payload);
     await createEmployeePayout({...payload});
 
     const firstHeaders = authenticatedFetch.mock.calls[0][1].headers;
     const secondHeaders = authenticatedFetch.mock.calls[1][1].headers;
+    expect(JSON.parse(authenticatedFetch.mock.calls[0][1].body)).toEqual(payload);
     expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
     expect(secondHeaders["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
   });
@@ -40,11 +44,14 @@ describe("employee payouts API", () => {
 
     await cancelEmployeePayout(4, {}, updatedAt);
     await deleteEmployeePayout(4, updatedAt);
+    await cancelEmployeePayout(4, {}, "2026-12-07T12:01:00.000Z");
 
     expect(authenticatedFetch.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(authenticatedFetch.mock.calls[1][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(authenticatedFetch.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
     expect(authenticatedFetch.mock.calls[1][1].headers["Idempotency-Key"]).toBeTruthy();
+    expect(authenticatedFetch.mock.calls[2][1].headers["Idempotency-Key"])
+      .not.toBe(authenticatedFetch.mock.calls[0][1].headers["Idempotency-Key"]);
   });
 
   it("deletes payout history with one atomic batch request", async () => {

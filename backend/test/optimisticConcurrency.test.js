@@ -2,10 +2,23 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+  assertUpsertRecordVersion,
   deleteWithVersion,
   getExpectedUpdatedAt,
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
+
+test('upserts distinguish an absent record from an unversioned legacy request', () => {
+  const updatedAt = '2026-12-14T10:00:00.000Z';
+  const record = {updatedAt};
+
+  assert.doesNotThrow(() => assertUpsertRecordVersion(null, null));
+  assert.doesNotThrow(() => assertUpsertRecordVersion(record, undefined));
+  assert.doesNotThrow(() => assertUpsertRecordVersion(record, updatedAt));
+  assert.throws(() => assertUpsertRecordVersion(record, null), {code: 'STALE_WRITE'});
+  assert.throws(() => assertUpsertRecordVersion(null, updatedAt), {code: 'STALE_WRITE'});
+  assert.throws(() => assertUpsertRecordVersion(record, ''), {status: 400});
+});
 
 test('reads a valid expected record version', () => {
   const value = getExpectedUpdatedAt({ updatedAt: '2026-11-02T10:00:00.000Z' });

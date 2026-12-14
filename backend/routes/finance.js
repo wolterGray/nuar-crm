@@ -44,6 +44,7 @@ const {
 } = require('../domain/financialAssetLifecycle');
 const {
   assertRecordVersion,
+  assertUpsertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
   parseRecordVersion,
@@ -1150,6 +1151,7 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
         tx.employee.findMany(),
         tx.dayCloseRecord.findUnique({ where: { date } }),
       ]);
+      assertUpsertRecordVersion(existing, body.expectedUpdatedAt);
       const dayVisits = visits
         .map(getVisitPayloadForDayClose)
         .filter((visit) => isSameDayCloseDate(visit.date, date));
@@ -1173,7 +1175,7 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
       validateDayCloseRecordData(data);
 
       const record = existing
-        ? await tx.dayCloseRecord.update({ where: { id: existing.id }, data })
+        ? await updateWithVersion(tx.dayCloseRecord, {id: existing.id, data, payload: {expectedUpdatedAt: body.expectedUpdatedAt}})
         : await tx.dayCloseRecord.create({ data });
       const storedRecord = withStoredId(record);
 
@@ -1187,6 +1189,7 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
 
       return storedRecord;
       },
+      {runTransaction: runSerializableTransaction},
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
