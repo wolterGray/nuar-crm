@@ -4,6 +4,9 @@ const { hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const { ensureSiteCmsTables } = require('../utils/siteCmsTables');
+const { executeIdempotentMutation } = require('../services/idempotencyService');
+const { runSerializableTransaction } = require('../services/serializableTransaction');
+const { assertRecordVersion, assertUpsertRecordVersion, parseRecordVersion, staleWriteError } = require('../domain/optimisticConcurrency');
 
 const router = express.Router();
 const SITE_CONTENT_ROW_ID = 'main';
@@ -40,15 +43,13 @@ function deepMerge(target, source) {
   if (typeof source !== 'object' || source === null) return source;
   if (Array.isArray(target) || Array.isArray(source)) return source;
 
-  const result = { ...target };
-  for (const key of Object.keys(source)) {
-    if (source[key] instanceof Object && key in target) {
-      result[key] = deepMerge(target[key], source[key]);
-    } else {
-      result[key] = source[key];
-    }
-  }
-  return result;
+  return {
+    ...target,
+    ...Object.fromEntries(Object.entries(source).map(([key, value]) => [
+      key,
+      Object.hasOwn(target, key) ? deepMerge(target[key], value) : value,
+    ])),
+  };
 }
 
 const handleRouteError = async (req, res, error, context = {}) => {
@@ -88,110 +89,105 @@ router.get('/site-content', requireSiteAdmin, async (req, res) => {
   }
 });
 
-router.put('/site-content', requireSiteAdmin, async (req, res) => {
-  const overrides = req.body?.overrides ?? req.body?.data;
-  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
-    return res.status(422).json({ success: false, error: 'CMS overrides object is required' });
+function collectImageIds(content) {
+  const ids = new Set();
+  const values = [content];
+  while (values.length > 0) {
+    const value = values.pop();
+    if (typeof value === 'string' && value.startsWith('dbimg:') && value.length > 6) {
+      ids.add(value.slice(6));
+    } else if (value && typeof value === 'object') {
+      for (const nested of Object.values(value)) values.push(nested);
+    }
   }
+  return ids;
+}
 
-  try {
-    await ensureSiteCmsTables(prisma);
-    const overridesJson = JSON.stringify(overrides);
-    const rows = await prisma.$queryRaw`
-      insert into site_content (id, data, updated_at)
-      values (${SITE_CONTENT_ROW_ID}, ${overridesJson}::jsonb, now())
-      on conflict (id) do update
-      set data = excluded.data,
-          updated_at = excluded.updated_at
-      returning updated_at
-    `;
-    const updatedAt = rows?.[0]?.updated_at ?? new Date().toISOString();
+async function readSiteContent(tx) {
+  const [row] = await tx.$queryRaw`
+    select data, updated_at as "updatedAt"
+    from site_content
+    where id = ${SITE_CONTENT_ROW_ID}
+    for update
+  `;
+  return row ?? null;
+}
 
-    await recordAuditLog(prisma, req, {
-      action: 'update site content',
-      after: { updatedAt },
-      before: null,
-      entity: 'SiteContent',
-      entityId: SITE_CONTENT_ROW_ID,
-    });
+function contentWriteHandler({operation, action, merge = false, reset = false}) {
+  return async (req, res) => {
+    const {expectedUpdatedAt, ...body} = req.body ?? {};
+    const overrides = reset ? {} : body.overrides ?? body.data ?? (merge ? body : null);
+    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+      return res.status(422).json({success: false, error: 'CMS overrides object is required'});
+    }
+    if (reset && expectedUpdatedAt === undefined) {
+      return res.status(428).json({success: false, error: 'Обновите данные сайта перед сбросом контента'});
+    }
 
-    res.json({ success: true, data: { updatedAt } });
-  } catch (error) {
-    await handleRouteError(req, res, error);
-  }
-});
+    try {
+      await ensureSiteCmsTables(prisma);
+      const mutate = async (tx) => {
+        const before = await readSiteContent(tx);
+        assertUpsertRecordVersion(before, expectedUpdatedAt);
+        const previousContent = before?.data ?? {};
+        const content = merge ? deepMerge(previousContent, overrides) : overrides;
+        const previousImageIds = collectImageIds(previousContent);
+        const imageIds = collectImageIds(content);
+        const added = [...imageIds].filter((id) => !previousImageIds.has(id));
+        if (added.length > 0) {
+          const images = await tx.$queryRaw`
+            select id from site_images where id = any(${added})
+          `;
+          if (images.length !== added.length) {
+            throw validationError('Некоторые изображения больше недоступны. Загрузите их заново.');
+          }
+        }
 
-router.patch('/site-content', requireSiteAdmin, async (req, res) => {
-  const patch = req.body?.overrides ?? req.body?.data ?? req.body;
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
-    return res.status(422).json({ success: false, error: 'CMS overrides patch object is required' });
-  }
+        const [saved] = await tx.$queryRaw`
+          insert into site_content (id, data, updated_at)
+          values (${SITE_CONTENT_ROW_ID}, ${JSON.stringify(content)}::jsonb, clock_timestamp())
+          on conflict (id) do update
+          set data = excluded.data,
+              updated_at = greatest(excluded.updated_at, site_content.updated_at + interval '1 millisecond')
+          returning updated_at as "updatedAt"
+        `;
+        await recordAuditLog(tx, req, {
+          action,
+          after: {updatedAt: saved.updatedAt},
+          before: before ? {updatedAt: before.updatedAt} : null,
+          entity: 'SiteContent',
+          entityId: SITE_CONTENT_ROW_ID,
+        });
+        return {
+          updatedAt: saved.updatedAt,
+          removedImageIds: [...previousImageIds].filter((id) => !imageIds.has(id)),
+          ...(merge ? {overrides: content} : {}),
+        };
+      };
+      const {replayed, result} = reset
+        ? await executeIdempotentMutation(prisma, req, operation, mutate, {runTransaction: runSerializableTransaction})
+        : {result: await runSerializableTransaction(mutate)};
 
-  try {
-    await ensureSiteCmsTables(prisma);
-    
-    // Получаем текущие данные
-    const existingRows = await prisma.$queryRaw`
-      select data from site_content
-      where id = ${SITE_CONTENT_ROW_ID}
-      limit 1
-    `;
-    const currentData = existingRows?.[0]?.data ?? {};
-    
-    // Выполняем глубокое слияние
-    const mergedData = deepMerge(currentData, patch);
-    const mergedJson = JSON.stringify(mergedData);
-    
-    const rows = await prisma.$queryRaw`
-      insert into site_content (id, data, updated_at)
-      values (${SITE_CONTENT_ROW_ID}, ${mergedJson}::jsonb, now())
-      on conflict (id) do update
-      set data = excluded.data,
-          updated_at = excluded.updated_at
-      returning updated_at
-    `;
-    const updatedAt = rows?.[0]?.updated_at ?? new Date().toISOString();
+      if (replayed) res.set('Idempotency-Replayed', 'true');
+      res.json({success: true, data: result});
+    } catch (error) {
+      await handleRouteError(req, res, error);
+    }
+  };
+}
 
-    await recordAuditLog(prisma, req, {
-      action: 'patch site content',
-      after: { updatedAt },
-      before: null,
-      entity: 'SiteContent',
-      entityId: SITE_CONTENT_ROW_ID,
-    });
-
-    res.json({ success: true, data: { updatedAt, overrides: mergedData } });
-  } catch (error) {
-    await handleRouteError(req, res, error);
-  }
-});
-
-router.delete('/site-content', requireSiteAdmin, async (req, res) => {
-  try {
-    await ensureSiteCmsTables(prisma);
-    const rows = await prisma.$queryRaw`
-      insert into site_content (id, data, updated_at)
-      values (${SITE_CONTENT_ROW_ID}, '{}'::jsonb, now())
-      on conflict (id) do update
-      set data = '{}'::jsonb,
-          updated_at = excluded.updated_at
-      returning updated_at
-    `;
-    const updatedAt = rows?.[0]?.updated_at ?? new Date().toISOString();
-
-    await recordAuditLog(prisma, req, {
-      action: 'clear site content',
-      after: { updatedAt },
-      before: null,
-      entity: 'SiteContent',
-      entityId: SITE_CONTENT_ROW_ID,
-    });
-
-    res.json({ success: true, data: { updatedAt } });
-  } catch (error) {
-    await handleRouteError(req, res, error);
-  }
-});
+router.put('/site-content', requireSiteAdmin, contentWriteHandler({
+  action: 'update site content',
+}));
+router.patch('/site-content', requireSiteAdmin, contentWriteHandler({
+  action: 'patch site content',
+  merge: true,
+}));
+router.delete(['/site-content', '/site-content/reset'], requireSiteAdmin, contentWriteHandler({
+  operation: 'clear-site-content',
+  action: 'clear site content',
+  reset: true,
+}));
 
 router.get('/site-images', requireSiteAdmin, async (req, res) => {
   const ids = String(req.query.ids ?? '')
@@ -272,7 +268,7 @@ router.put('/site-images/:id', requireSiteAdmin, async (req, res) => {
         ${id}, ${folder}, ${body.mime_type}, ${body.data_base64}, ${Number(body.size_bytes) || 0},
         ${body.thumb_mime_type ?? null}, ${body.thumb_base64 ?? null},
         ${body.thumb_size_bytes === null || body.thumb_size_bytes === undefined ? null : Number(body.thumb_size_bytes) || 0},
-        now()
+        clock_timestamp()
       )
       on conflict (id) do update
       set folder = excluded.folder,
@@ -282,7 +278,7 @@ router.put('/site-images/:id', requireSiteAdmin, async (req, res) => {
           thumb_mime_type = excluded.thumb_mime_type,
           thumb_base64 = excluded.thumb_base64,
           thumb_size_bytes = excluded.thumb_size_bytes,
-          updated_at = excluded.updated_at
+          updated_at = greatest(excluded.updated_at, site_images.updated_at + interval '1 millisecond')
       returning id, updated_at
     `;
 
@@ -302,14 +298,8 @@ router.patch('/site-images/:id', requireSiteAdmin, async (req, res) => {
 
   try {
     await ensureSiteCmsTables(prisma);
-    const existingRows = await prisma.$queryRaw`
-      select id from site_images where id = ${id} limit 1
-    `;
-    if (!existingRows?.length) {
-      throw validationError('Image not found');
-    }
-
-    await prisma.$executeRaw`
+    const expectedUpdatedAt = parseRecordVersion(body.expectedUpdatedAt);
+    const [image] = await prisma.$queryRaw`
       update site_images
       set mime_type = coalesce(${body.mime_type ?? null}, mime_type),
           data_base64 = coalesce(${body.data_base64 ?? null}, data_base64),
@@ -317,38 +307,81 @@ router.patch('/site-images/:id', requireSiteAdmin, async (req, res) => {
           thumb_mime_type = ${body.thumb_mime_type ?? null},
           thumb_base64 = ${body.thumb_base64 ?? null},
           thumb_size_bytes = ${body.thumb_size_bytes === undefined || body.thumb_size_bytes === null ? null : Number(body.thumb_size_bytes) || 0},
-          updated_at = now()
+          updated_at = greatest(clock_timestamp(), updated_at + interval '1 millisecond')
       where id = ${id}
+        and (${expectedUpdatedAt}::timestamptz is null
+          or date_trunc('milliseconds', updated_at) = ${expectedUpdatedAt}::timestamptz)
+      returning id, updated_at
     `;
 
-    res.json({ success: true, data: { id } });
+    if (!image) {
+      if (expectedUpdatedAt) throw staleWriteError();
+      throw validationError('Image not found');
+    }
+    res.json({success: true, data: image});
   } catch (error) {
     await handleRouteError(req, res, error, { id });
   }
 });
 
-router.delete('/site-images', requireSiteAdmin, async (req, res) => {
-  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
-  if (!ids.length) return res.json({ success: true, data: { removed: 0 } });
-
+router.delete(['/site-images', '/site-images/checked'], requireSiteAdmin, async (req, res) => {
   try {
+    if (!Array.isArray(req.body?.images)) {
+      throw validationError('Для удаления изображений нужны их идентификаторы и версии');
+    }
+    const reviewed = new Map();
+    for (const item of req.body.images) {
+      const id = typeof item?.id === 'string' ? item.id : '';
+      const version = parseRecordVersion(item?.updatedAt, 'updatedAt');
+      if (!id || !version || reviewed.has(id)) throw validationError('Неверные версии изображений');
+      reviewed.set(id, version);
+    }
+    if (reviewed.size === 0) return res.json({success: true, data: {removed: 0}});
+
     await ensureSiteCmsTables(prisma);
-    const result = await prisma.$executeRaw`
-      delete from site_images where id = any(${ids})
-    `;
-    res.json({ success: true, data: { removed: Number(result) || ids.length } });
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-site-images', async (tx) => {
+      const content = await readSiteContent(tx);
+      const referenced = collectImageIds(content?.data);
+      const ids = [...reviewed.keys()];
+      if (ids.some((id) => referenced.has(id))) {
+        throw Object.assign(new Error('Некоторые изображения используются на сайте'), {status: 409});
+      }
+      const images = await tx.$queryRaw`
+        select id, updated_at as "updatedAt"
+        from site_images
+        where id = any(${ids})
+        order by id
+        for update
+      `;
+      if (images.length !== reviewed.size) throw staleWriteError();
+      for (const image of images) assertRecordVersion(image, reviewed.get(image.id));
+
+      const removed = await tx.$executeRaw`
+        delete from site_images where id = any(${ids})
+      `;
+      await recordAuditLog(tx, req, {
+        action: 'delete site images',
+        before: images,
+        entity: 'SiteImage',
+      });
+      return {removed};
+    }, {runTransaction: runSerializableTransaction});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
-    await handleRouteError(req, res, error, { idsCount: ids.length });
+    await handleRouteError(req, res, error);
   }
 });
 
 router.get('/site-images/orphans', requireSiteAdmin, async (req, res) => {
   try {
     await ensureSiteCmsTables(prisma);
-    const rows = await prisma.$queryRaw`
-      select id from site_images order by updated_at desc
-    `;
-    res.json({ success: true, data: rows ?? [] });
+    const [contentRows, images] = await Promise.all([
+      prisma.$queryRaw`select data from site_content where id = ${SITE_CONTENT_ROW_ID}`,
+      prisma.$queryRaw`select id, updated_at from site_images order by id`,
+    ]);
+    const referenced = collectImageIds(contentRows[0]?.data);
+    res.json({success: true, data: images.filter(({id}) => !referenced.has(id))});
   } catch (error) {
     await handleRouteError(req, res, error);
   }

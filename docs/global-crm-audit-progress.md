@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes and loyalty deletes have been checked. Site CMS reset and image deletion remain under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes and site CMS reset/image deletion have been checked. Remaining legacy and administrative write paths remain under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -375,6 +375,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Note autosave, revision restore and checklist transfer compare the version at the write. Trashing and restoring a note advance its edit version, so a delayed autosave from before the trash action is rejected. Waitlist delete and restore check access and version inside the transaction and preserve the original status on repeated requests.
 - Loyalty card, reward and reward-template deletion use the versions displayed in the club admin. A reward template can still be deleted without removing gifts already issued from it.
 - Local PostgreSQL HTTP checks covered stale deletes, employee archival, concurrent note autosave, note and waitlist restore, checklist transfer, successful retry after deletion and issued gifts surviving template deletion. ESLint, 472 frontend tests, 191 backend tests and the production build passed. Browser verification remains open.
+
+### Site CMS reset and image deletion (2026-12-14)
+
+- The admin sends the content version shown at confirmation. Reset rejects a changed version and clears the local cache only after the backend commits. Regular CMS writes also use the loaded version and merge sections inside the transaction.
+- Image deletion checks the reviewed image versions and current content references in one transaction. Competing publication and deletion preserve a consistent result. Image optimization also checks the source version before replacing image data.
+- Automatic cleanup considers only image references removed by a committed content change. The manual cleanup still lists unused images for removal. Both destructive actions replay the original result after a request retry.
+- The site uses dedicated routes for checked reset and deletion, so the updated frontend cannot invoke an older backend's unversioned reset during rollout.
+- Verified against the real authenticated local API and isolated PostgreSQL, including simultaneous image publication/deletion, an outdated thumbnail update, stale reset, and retry receipts. Verified the stale and successful reset flows in Chrome. CRM lint, 472 frontend and 191 backend tests, both builds, and website SEO checks passed.
 
 ## Measured performance candidates
 

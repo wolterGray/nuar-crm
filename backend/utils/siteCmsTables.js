@@ -1,4 +1,6 @@
-const ensureSiteCmsTables = async (prisma) => {
+let siteCmsReady;
+
+const createSiteCmsTables = async (prisma) => {
   await prisma.$executeRaw`
     create table if not exists site_content (
       id text primary key,
@@ -20,6 +22,16 @@ const ensureSiteCmsTables = async (prisma) => {
       updated_at timestamptz not null default now()
     )
   `;
+};
+
+const ensureSiteCmsTables = (prisma) => {
+  if (!siteCmsReady) {
+    siteCmsReady = createSiteCmsTables(prisma).catch((error) => {
+      siteCmsReady = undefined;
+      throw error;
+    });
+  }
+  return siteCmsReady;
 };
 
 const ensureSiteBookingTables = async (prisma) => {
