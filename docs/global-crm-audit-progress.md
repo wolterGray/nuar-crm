@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes, site CMS and account administration have been checked. Self-service authentication and remaining legacy writes are still under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes, site CMS, account administration and self-service authentication have been checked. Remaining legacy writes are still under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -391,6 +391,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Administrative reset changes the credentials, reset tokens and sessions in one transaction. Email delivery begins only after the transaction commits. Editing access rights preserves an existing temporary-password requirement.
 - Verified with authenticated HTTP requests against a separate PostgreSQL database and a mail stub. Stale requests left account status, sessions and reset tokens intact. Concurrent password resets produced one success. Concurrent owner deactivations left one active owner.
 - ESLint, 474 frontend tests, 192 backend tests and the production build passed. Self-service login and password-reset completion are separate remaining checks.
+
+### Login and password reset concurrency (2026-12-14)
+
+- Login verifies that the account and credentials still match after password verification. Lockout counters and device-session creation commit with the account change. Concurrent failed attempts count towards the same lockout.
+- Requesting a reset serializes token issuance per account. Applying a link rechecks its validity and replaces credentials, consumes reset tokens and revokes existing sessions in one transaction. Changing a password from the account also invalidates outstanding reset links.
+- Refresh verifies that the stored session is still eligible when updating device metadata. Existing refresh tokens remain reusable across tabs. Legacy sessionless tokens from the same second as a password change are rejected.
+- Verified with authenticated HTTP requests against a separate PostgreSQL database and a mail stub. Checks covered parallel login failures, concurrent logins on one device, parallel reset requests and use of one link, and an in-flight login after a password rotation. ESLint, 474 frontend tests, 194 backend tests and the production build passed.
 
 ## Measured performance candidates
 

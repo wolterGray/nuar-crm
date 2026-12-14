@@ -52,6 +52,7 @@ const invokeRouter = (router, {method, url, body = {}, headers = {}}) =>
 const createPrisma = (user) => {
   const sessions = new Map();
   return ({
+  async $transaction(operation) { return operation(this); },
   user: {
     count: async () => (user.role === 'owner' && user.isActive ? 1 : 0),
     findUnique: async ({where}) => {
@@ -332,4 +333,35 @@ test('auth sessions: lists devices and revokes every session except the current 
     headers: {authorization: `Bearer ${first.body.token}`},
   });
   assert.equal(oldSession.statusCode, 401);
+});
+
+test('auth refresh rejects a session revoked before updating device metadata', async () => {
+  const user = {
+    id: 17,
+    email: 'refresh-review@example.test',
+    role: 'owner',
+    isActive: true,
+    passwordHash: await hashPassword('StrongPassword#2026'),
+  };
+  const prisma = createPrisma(user);
+  const originalUpdateMany = prisma.authSession.updateMany;
+  prisma.authSession.updateMany = async (args) => {
+    if (args.where.tokenHash) return {count: 0};
+    return originalUpdateMany(args);
+  };
+  const router = createAuthRouter({prismaClient: prisma});
+  const login = await invokeRouter(router, {
+    method: 'POST',
+    url: '/login',
+    body: {email: user.email, password: 'StrongPassword#2026'},
+  });
+  assert.equal(login.statusCode, 200);
+
+  const refresh = await invokeRouter(router, {
+    method: 'POST',
+    url: '/refresh',
+    body: {refreshToken: login.body.refreshToken},
+  });
+  assert.equal(refresh.statusCode, 401);
+  assert.equal(refresh.body.token, undefined);
 });

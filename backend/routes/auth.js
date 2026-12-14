@@ -10,6 +10,7 @@ const {
 const { getEffectivePermissions } = require('../constants/permissions');
 const { authLoginLimiter, passwordResetLimiter } = require('../middleware/rateLimiter');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {
   isPasswordResetSmtpConfigured,
   sendPasswordResetEmail,
@@ -26,6 +27,15 @@ const {
   verifyPassword,
 } = require('../utils/passwordAuth');
 const {getSessionMetadata, hashRefreshToken, tokensMatch} = require('../services/authSessionService');
+
+const sameCredentials = (current, reviewed) =>
+  current?.passwordHash === reviewed.passwordHash &&
+  current.email === reviewed.email &&
+  new Date(current.passwordChangedAt ?? 0).getTime() === new Date(reviewed.passwordChangedAt ?? 0).getTime();
+
+const isUsableResetToken = (token, now) =>
+  token && !token.usedAt && token.expiresAt > now && token.user?.isActive;
+
 
 function createAuthRouter({
   prismaClient = defaultPrisma,
@@ -88,11 +98,11 @@ function createAuthRouter({
     refreshToken: signRefreshToken(user, sessionId),
   });
 
-  const createPersistedTokenPair = async (user, req, existingSessionId = null) => {
+  const createPersistedTokenPair = async (user, req, tx) => {
     if (user.id === 'local-admin') return createTokenPair(user);
     const metadata = getSessionMetadata(req);
-    const existingDeviceSession = !existingSessionId && metadata.deviceId
-      ? await prisma.authSession.findUnique({
+    const existingDeviceSession = metadata.deviceId
+      ? await tx.authSession.findUnique({
           where: {
             userId_deviceId: {
               deviceId: metadata.deviceId,
@@ -101,7 +111,7 @@ function createAuthRouter({
           },
         })
       : null;
-    const sessionId = existingSessionId || existingDeviceSession?.id || crypto.randomUUID();
+    const sessionId = existingDeviceSession?.id ?? crypto.randomUUID();
     const tokens = createTokenPair(user, sessionId);
     const decodedRefresh = jwt.decode(tokens.refreshToken);
     const data = {
@@ -112,13 +122,13 @@ function createAuthRouter({
       tokenHash: hashRefreshToken(tokens.refreshToken),
       userId: Number(user.id),
     };
-    if (existingSessionId || existingDeviceSession) {
-      await prisma.authSession.update({where: {id: sessionId}, data});
+    if (existingDeviceSession) {
+      await tx.authSession.update({where: {id: sessionId}, data});
     } else {
-      await prisma.authSession.create({data: {id: sessionId, ...data}});
+      await tx.authSession.create({data: {id: sessionId, ...data}});
     }
     if (metadata.deviceId) {
-      await prisma.authSession.updateMany({
+      await tx.authSession.updateMany({
         where: {
           id: {not: sessionId},
           userId: Number(user.id),
@@ -129,6 +139,48 @@ function createAuthRouter({
       });
     }
     return tokens;
+  };
+
+  const serializeSessionUser = (user) => ({
+    id: String(user.id),
+    email: user.email,
+    name: user.name || '',
+    role: user.role,
+    employeeId: user.employeeId ?? null,
+    mustChangePassword: Boolean(user.permissions?.mustChangePassword),
+    permissions: user.permissions || {},
+    effectivePermissions: getEffectivePermissions(user.role, user.permissions),
+  });
+
+  const upgradeLegacySession = async (user, req) => {
+    if (user.id === 'local-admin') return {tokens: createTokenPair(user), user};
+
+    return runSerializableTransaction(async (tx) => {
+      const current = await tx.user.findUnique({where: {id: Number(user.id)}});
+      if (
+        !current?.isActive ||
+        (current.passwordChangedAt && (!req.auth.iat || req.auth.iat * 1000 <= new Date(current.passwordChangedAt).getTime()))
+      ) return null;
+
+      const currentUser = serializeSessionUser(current);
+      return {tokens: await createPersistedTokenPair(currentUser, req, tx), user: currentUser};
+    }, prisma);
+  };
+
+  const clearPasswordAccess = async (tx, userId, now) => {
+    await tx.passwordResetToken.updateMany({where: {userId, usedAt: null}, data: {usedAt: now}});
+    await tx.authSession.updateMany({where: {userId, revokedAt: null}, data: {revokedAt: now}});
+  };
+
+  const replacePassword = async (tx, user, passwordHash, now) => {
+    const permissions = user.permissions && typeof user.permissions === 'object'
+      ? {...user.permissions}
+      : {};
+    delete permissions.mustChangePassword;
+    await tx.user.update({
+      where: {id: user.id},
+      data: {failedLoginCount: 0, lockedUntil: null, passwordHash, passwordChangedAt: now, permissions},
+    });
   };
 
   const verifyRefreshJwt = (req, res, next) => {
@@ -278,71 +330,41 @@ function createAuthRouter({
         }
 
         const passwordMatches = await verifyPassword(password, dbUser.passwordHash);
-        if (!passwordMatches) {
-          const previousFailedLoginCount =
-            dbUser.lockedUntil && dbUser.lockedUntil <= now
-              ? 0
-              : (dbUser.failedLoginCount || 0);
-          const failedLoginCount = previousFailedLoginCount + 1;
-          const lockedUntil =
-            failedLoginCount >= 5
-              ? new Date(Date.now() + 10 * 60 * 1000)
+        const result = await runSerializableTransaction(async (tx) => {
+          const current = await tx.user.findUnique({where: {id: dbUser.id}});
+          const checkedAt = new Date();
+          if (!current?.isActive || !sameCredentials(current, dbUser)) {
+            return {reason: 'account changed'};
+          }
+          if (current.lockedUntil && current.lockedUntil > checkedAt) {
+            return {reason: 'user locked'};
+          }
+          if (!passwordMatches) {
+            const previousCount = current.lockedUntil ? 0 : (current.failedLoginCount || 0);
+            const failedLoginCount = previousCount + 1;
+            const lockedUntil = failedLoginCount >= 5
+              ? new Date(checkedAt.getTime() + 10 * 60 * 1000)
               : null;
-
-          await prisma.user.update({
-            where: { id: dbUser.id },
-            data: {
-              failedLoginCount,
-              lockedUntil,
-            },
+            await tx.user.update({where: {id: current.id}, data: {failedLoginCount, lockedUntil}});
+            return {reason: lockedUntil ? 'invalid credentials locked' : 'invalid credentials'};
+          }
+          const updated = await tx.user.update({
+            where: {id: current.id},
+            data: {failedLoginCount: 0, lastLoginAt: checkedAt, lockedUntil: null},
           });
+          const user = serializeSessionUser(updated);
+          const tokens = await createPersistedTokenPair(user, req, tx);
+          return {tokens, user};
+        }, prisma);
 
-          req.auth = { email: dbUser.email, id: String(dbUser.id), role: dbUser.role };
-          await recordLoginAudit(req, {
-            action: 'login failed',
-            reason: lockedUntil ? 'invalid credentials locked' : 'invalid credentials',
-            user: dbUser,
-          });
-          return res.status(401).json({ error: 'Invalid credentials' });
+        if (!result.tokens) {
+          req.auth = {email: dbUser.email, id: String(dbUser.id), role: dbUser.role};
+          await recordLoginAudit(req, {action: 'login failed', reason: result.reason, user: dbUser});
+          return res.status(401).json({error: 'Invalid credentials'});
         }
-
-        const updatedUser = await prisma.user.update({
-          where: { id: dbUser.id },
-          data: {
-            failedLoginCount: 0,
-            lastLoginAt: now,
-            lockedUntil: null,
-          },
-        });
-
-        const effectivePermissions = getEffectivePermissions(
-          updatedUser.role,
-          updatedUser.permissions,
-        );
-
-        const user = {
-          id: String(updatedUser.id),
-          email: updatedUser.email,
-          name: updatedUser.name || '',
-          role: updatedUser.role,
-          employeeId: updatedUser.employeeId ?? null,
-          mustChangePassword: Boolean(updatedUser.permissions?.mustChangePassword),
-          permissions: updatedUser.permissions || {},
-          effectivePermissions,
-        };
-        const tokens = await createPersistedTokenPair(user, req);
-
-        req.auth = user;
-        await recordLoginAudit(req, {
-          action: 'login success',
-          user,
-        });
-
-        return res.json({
-          success: true,
-          ...tokens,
-          user,
-        });
+        req.auth = result.user;
+        await recordLoginAudit(req, {action: 'login success', user: result.user});
+        return res.json({success: true, ...result.tokens, user: result.user});
       }
 
       const activeOwnerCount = await getActiveOwnerCount();
@@ -380,40 +402,37 @@ function createAuthRouter({
     const responsePayload = {...PASSWORD_RESET_GENERIC_RESPONSE};
 
     try {
-      const user = email
-        ? await prisma.user.findUnique({where: {email}})
-        : null;
+      const issued = email ? await runSerializableTransaction(async (tx) => {
+        const user = await tx.user.findUnique({where: {email}});
+        if (!user?.isActive) return null;
 
-      if (!user || !user.isActive) {
-        req.auth = {email: email || 'unknown'};
-        return res.json(responsePayload);
-      }
-
-      const {expiresAt, resetUrl, tokenHash} = createPasswordResetTokenPayload({
-        origin: req.headers?.origin,
-      });
-
-      await prisma.$transaction([
-        prisma.passwordResetToken.updateMany({
-          where: {
-            userId: user.id,
-            usedAt: null,
-          },
+        const now = new Date();
+        const token = createPasswordResetTokenPayload({origin: req.headers?.origin});
+        await tx.user.update({
+          where: {id: user.id},
+          data: {updatedAt: new Date(Math.max(now.getTime(), new Date(user.updatedAt ?? 0).getTime() + 1))},
+        });
+        await tx.passwordResetToken.updateMany({
+          where: {userId: user.id, usedAt: null},
+          data: {usedAt: now},
+        });
+        await tx.passwordResetToken.create({
           data: {
-            usedAt: new Date(),
-          },
-        }),
-        prisma.passwordResetToken.create({
-          data: {
-            expiresAt,
+            expiresAt: token.expiresAt,
             ip: req.ip || req.headers?.['x-forwarded-for'] || null,
-            tokenHash,
+            tokenHash: token.tokenHash,
             userAgent: req.headers?.['user-agent'] || null,
             userId: user.id,
           },
-        }),
-      ]);
+        });
+        return {user, expiresAt: token.expiresAt, resetUrl: token.resetUrl};
+      }, prisma) : null;
 
+      if (!issued) {
+        req.auth = {email: email || 'unknown'};
+        return res.json(responsePayload);
+      }
+      const {user, expiresAt, resetUrl} = issued;
       let emailResult = {sent: false, reason: 'not attempted'};
       try {
         emailResult = await sendResetEmail({email: user.email, resetUrl});
@@ -500,13 +519,7 @@ function createAuthRouter({
       });
 
       const now = new Date();
-      if (
-        !resetToken ||
-        resetToken.usedAt ||
-        resetToken.expiresAt <= now ||
-        !resetToken.user ||
-        !resetToken.user.isActive
-      ) {
+      if (!isUsableResetToken(resetToken, now)) {
         req.auth = resetToken?.user
           ? {
               email: resetToken.user.email,
@@ -556,31 +569,25 @@ function createAuthRouter({
       }
 
       const passwordHash = await hashPassword(newPassword);
-      const userPermissions = (resetToken.user.permissions && typeof resetToken.user.permissions === 'object')
-        ? { ...resetToken.user.permissions }
-        : {};
-      delete userPermissions.mustChangePassword;
+      const reset = await runSerializableTransaction(async (tx) => {
+        const current = await tx.passwordResetToken.findUnique({
+          where: {tokenHash},
+          include: {user: true},
+        });
+        const changedAt = new Date();
+        if (
+          !isUsableResetToken(current, changedAt) ||
+          !sameCredentials(current.user, resetToken.user) ||
+          current.user.role !== resetToken.user.role
+        ) return false;
 
-      await prisma.$transaction([
-        prisma.user.update({
-          where: {id: resetToken.user.id},
-          data: {
-            failedLoginCount: 0,
-            lockedUntil: null,
-            passwordChangedAt: now,
-            passwordHash,
-            permissions: userPermissions,
-          },
-        }),
-        prisma.passwordResetToken.update({
-          where: {id: resetToken.id},
-          data: {usedAt: now},
-        }),
-        prisma.authSession.updateMany({
-          where: {userId: resetToken.user.id, revokedAt: null},
-          data: {revokedAt: now},
-        }),
-      ]);
+        await replacePassword(tx, current.user, passwordHash, changedAt);
+        await clearPasswordAccess(tx, current.user.id, changedAt);
+        return true;
+      }, prisma);
+      if (!reset) {
+        return res.status(400).json({success: false, error: 'Ссылка недействительна или срок её действия истёк'});
+      }
 
       invalidateUserCache(resetToken.user.id);
 
@@ -656,26 +663,19 @@ function createAuthRouter({
       }
 
       const passwordHash = await hashPassword(newPassword);
-      const now = new Date();
-      const userPermissions = (dbUser.permissions && typeof dbUser.permissions === 'object')
-        ? { ...dbUser.permissions }
-        : {};
-      delete userPermissions.mustChangePassword;
-
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: numericId },
-          data: {
-            passwordHash,
-            passwordChangedAt: now,
-            permissions: userPermissions,
-          },
-        }),
-        prisma.authSession.updateMany({
-          where: {userId: numericId, revokedAt: null},
-          data: {revokedAt: now},
-        }),
-      ]);
+      const changed = await runSerializableTransaction(async (tx) => {
+        const current = await tx.user.findUnique({where: {id: numericId}});
+        if (!current?.isActive || current.role !== dbUser.role || !sameCredentials(current, dbUser)) {
+          return false;
+        }
+        const now = new Date();
+        await replacePassword(tx, current, passwordHash, now);
+        await clearPasswordAccess(tx, current.id, now);
+        return true;
+      }, prisma);
+      if (!changed) {
+        return res.status(409).json({success: false, error: 'Аккаунт был изменён. Войдите заново и повторите действие.'});
+      }
 
       invalidateUserCache(numericId);
 
@@ -717,14 +717,17 @@ function createAuthRouter({
       });
       if (!session) return res.status(401).json({success: false, error: 'Session expired or revoked'});
     }
-    const tokens = sessionId
-      ? {token: signAuthToken(user, sessionId)}
-      : await createPersistedTokenPair(user, req);
-    return res.json({
-      success: true,
-      ...tokens,
-      user,
-    });
+    if (!sessionId) {
+      try {
+        const upgraded = await upgradeLegacySession(user, req);
+        if (!upgraded) return res.status(401).json({success: false, error: 'Session expired or revoked'});
+        return res.json({success: true, ...upgraded.tokens, user: upgraded.user});
+      } catch (error) {
+        console.error('Session upgrade failed:', error);
+        return res.status(500).json({success: false, error: 'Authentication verification failed'});
+      }
+    }
+    res.json({success: true, token: signAuthToken(user, sessionId), user});
   });
 
   router.post('/refresh', verifyRefreshJwt, requireSessionUser, async (req, res) => {
@@ -741,33 +744,32 @@ function createAuthRouter({
       effectivePermissions: req.auth?.effectivePermissions || getEffectivePermissions(role, req.auth?.permissions),
     };
     const sessionId = req.auth?.sessionId || null;
-    if (sessionId && rawId !== 'local-admin') {
-      const session = await prisma.authSession.findFirst({
-        where: {id: sessionId, userId: Number(rawId), revokedAt: null, expiresAt: {gt: new Date()}},
-      });
+    try {
+      if (!sessionId) {
+        const upgraded = await upgradeLegacySession(user, req);
+        if (!upgraded) return res.status(401).json({success: false, error: 'Session expired or revoked'});
+        return res.json({success: true, ...upgraded.tokens, user: upgraded.user});
+      }
+
+      const where = {id: sessionId, userId: Number(rawId), revokedAt: null, expiresAt: {gt: new Date()}};
+      const session = await prisma.authSession.findFirst({where});
       if (!session || !tokensMatch(req.refreshToken, session.tokenHash)) {
         return res.status(401).json({success: false, error: 'Invalid or reused refresh token'});
       }
-    }
-    const tokens = sessionId
-      ? {token: signAuthToken(user, sessionId), refreshToken: req.refreshToken}
-      : await createPersistedTokenPair(user, req);
-    if (sessionId) {
       const metadata = getSessionMetadata(req);
       if (!metadata.deviceId) delete metadata.deviceId;
-      await prisma.authSession.update({
-        where: {id: sessionId},
-        data: {
-          ...metadata,
-          lastUsedAt: new Date(),
-        },
+      const updated = await prisma.authSession.updateMany({
+        where: {...where, expiresAt: {gt: new Date()}, tokenHash: session.tokenHash},
+        data: {...metadata, lastUsedAt: new Date()},
       });
+      if (updated.count !== 1) {
+        return res.status(401).json({success: false, error: 'Session expired or revoked'});
+      }
+      res.json({success: true, token: signAuthToken(user, sessionId), refreshToken: req.refreshToken, user});
+    } catch (error) {
+      console.error('Session refresh failed:', error);
+      return res.status(500).json({success: false, error: 'Authentication verification failed'});
     }
-    return res.json({
-      success: true,
-      ...tokens,
-      user,
-    });
   });
 
   router.post('/logout', verifyJwt, requireSessionUser, async (req, res) => {

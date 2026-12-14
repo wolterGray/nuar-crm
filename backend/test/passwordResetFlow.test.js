@@ -118,7 +118,9 @@ const createMockPrisma = () => {
         return {id: errorEvents.length, ...data};
       },
     },
-    $transaction: async (ops) => Promise.all(ops),
+    async $transaction(operation) {
+      return typeof operation === 'function' ? operation(this) : Promise.all(operation);
+    },
   };
 };
 

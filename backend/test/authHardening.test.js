@@ -269,3 +269,20 @@ test('auth hardening: invalidateUserCache purges cached users', async () => {
   await middleware(req, createResponse(), () => {});
   assert.equal(queries, 2);
 });
+
+test('auth hardening: a same-second password change invalidates a legacy token', async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const middleware = createActiveUserMiddleware({
+    user: {findUnique: async () => ({
+      id: 91,
+      role: 'staff',
+      isActive: true,
+      passwordChangedAt: new Date(nowSec * 1000 + 500),
+    })},
+  });
+  const req = {auth: {sub: '91', iat: nowSec}};
+  const res = createResponse();
+
+  await middleware(req, res, () => assert.fail('legacy token must be rejected'));
+  assert.equal(res.statusCode, 401);
+});

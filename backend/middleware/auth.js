@@ -110,6 +110,14 @@ function verifyJwt(req, res, next) {
   }
 }
 
+function isTokenOlderThanPassword(user, auth) {
+  if (!user.passwordChangedAt) return false;
+  const changedSec = Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
+  if (!Number.isInteger(auth.iat)) return true;
+  // Sessionless legacy tokens cannot prove they were issued after a same-second reset.
+  return auth.sessionId ? auth.iat < changedSec : auth.iat <= changedSec;
+}
+
 /**
  * Middleware that validates user is active in DB, checks for password rotation,
  * and enriches req.auth with current permissions and linked employeeId.
@@ -176,11 +184,8 @@ function createActiveUserMiddleware(prismaClient = null) {
       if (!cached.user.isActive) {
         return res.status(401).json({ success: false, error: 'User is inactive or disabled' });
       }
-      if (cached.user.passwordChangedAt && req.auth.iat) {
-        const changedSec = Math.floor(new Date(cached.user.passwordChangedAt).getTime() / 1000);
-        if (req.auth.iat < changedSec) {
-          return res.status(401).json({ success: false, error: 'Password changed, please log in again' });
-        }
+      if (isTokenOlderThanPassword(cached.user, req.auth)) {
+        return res.status(401).json({ success: false, error: 'Password changed, please log in again' });
       }
       req.auth = getEffectiveAuth(req.auth, cached.user);
       return next();
@@ -210,11 +215,8 @@ function createActiveUserMiddleware(prismaClient = null) {
         return res.status(401).json({ success: false, error: 'User is inactive or disabled' });
       }
 
-      if (dbUser.passwordChangedAt && req.auth.iat) {
-        const changedSec = Math.floor(new Date(dbUser.passwordChangedAt).getTime() / 1000);
-        if (req.auth.iat < changedSec) {
-          return res.status(401).json({ success: false, error: 'Password changed, please log in again' });
-        }
+      if (isTokenOlderThanPassword(dbUser, req.auth)) {
+        return res.status(401).json({ success: false, error: 'Password changed, please log in again' });
       }
 
       userCache.set(numericId, { user: dbUser, expiresAt: Date.now() + CACHE_TTL_MS });
