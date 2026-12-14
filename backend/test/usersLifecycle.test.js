@@ -110,8 +110,10 @@ const createMockPrisma = () => {
       },
       update: async ({where, data, select}) => {
         const record = users.get(Number(where.id));
-        if (!record) throw new Error('User not found');
-        Object.assign(record, data, {updatedAt: new Date()});
+        if (!record || (where.updatedAt && record.updatedAt.getTime() !== where.updatedAt.getTime())) {
+          throw Object.assign(new Error('User not found'), {code: 'P2025'});
+        }
+        Object.assign(record, data, {updatedAt: data.updatedAt ?? new Date()});
         return pickSelect(record, select);
       },
     },
@@ -172,7 +174,9 @@ const createMockPrisma = () => {
         return {id: errorEvents.length, ...data};
       },
     },
-    $transaction: async (ops) => Promise.all(ops),
+    async $transaction(operation) {
+      return typeof operation === 'function' ? operation(this) : Promise.all(operation);
+    },
   };
 };
 

@@ -95,8 +95,10 @@ const createMockPrisma = () => {
       },
       update: async ({where, data, select}) => {
         const record = users.get(Number(where.id));
-        if (!record) throw new Error('User not found');
-        Object.assign(record, data, {updatedAt: new Date()});
+        if (!record || (where.updatedAt && record.updatedAt.getTime() !== where.updatedAt.getTime())) {
+          throw Object.assign(new Error('User not found'), {code: 'P2025'});
+        }
+        Object.assign(record, data, {updatedAt: data.updatedAt ?? new Date()});
         return pickSelect(record, select);
       },
     },
@@ -157,7 +159,9 @@ const createMockPrisma = () => {
         return {id: errorEvents.length, ...data};
       },
     },
-    $transaction: async (ops) => Promise.all(ops),
+    async $transaction(operation) {
+      return typeof operation === 'function' ? operation(this) : Promise.all(operation);
+    },
   };
 };
 
@@ -232,6 +236,10 @@ test('User creation: Variant A (email invite), Variant B (generated temp passwor
     prismaClient: prisma,
     sendResetEmail,
     checkSmtpConfigured: () => true,
+  });
+
+  await prisma.user.create({
+    data: {email: 'owner@nuarr.pl', name: 'Owner', role: 'owner', passwordHash: 'hash'},
   });
 
   // 1. Variant A: deliveryMethod = 'email'
@@ -485,4 +493,46 @@ test('Owner can inspect and clear a staff login lock', async () => {
   assert.equal(prisma.users.get(staff.id).failedLoginCount, 0);
   assert.equal(prisma.users.get(staff.id).lockedUntil, null);
   assert.ok(prisma.auditLogs.some((event) => event.action === 'user login unlocked'));
+});
+
+test('stale administrative actions leave the account, sessions and reset tokens intact', async () => {
+  const prisma = createMockPrisma();
+  let emailsSent = 0;
+  const router = createUsersRouter({
+    prismaClient: prisma,
+    sendResetEmail: async () => {
+      emailsSent += 1;
+      return {sent: true};
+    },
+  });
+  const owner = await prisma.user.create({
+    data: {email: 'review-owner@example.test', role: 'owner', passwordHash: 'hash'},
+  });
+  const user = await prisma.user.create({
+    data: {
+      email: 'review-staff@example.test',
+      role: 'staff',
+      passwordHash: 'original',
+      permissions: {mustChangePassword: true},
+    },
+  });
+  prisma.authSessions.set('review-session', {id: 'review-session', userId: user.id, revokedAt: null});
+  const auth = {id: String(owner.id), role: 'owner'};
+  const url = `/users/${user.id}`;
+  const headers = {'x-expected-updated-at': user.updatedAt.toISOString()};
+
+  const changed = await invokeRouter(router, {
+    method: 'PUT', url, auth, headers, body: {name: 'Reviewed change', permissions: {}},
+  });
+  assert.equal(changed.statusCode, 200);
+  assert.equal(changed.body.user.mustChangePassword, true);
+
+  for (const command of ['disable', 'enable', 'unlock', 'reset-password', 'send-reset', 'revoke-sessions']) {
+    const stale = await invokeRouter(router, {method: 'POST', url: `${url}/${command}`, auth, headers});
+    assert.equal(stale.statusCode, 409);
+  }
+  assert.equal(prisma.users.get(user.id).isActive, true);
+  assert.equal(prisma.authSessions.get('review-session').revokedAt, null);
+  assert.equal(prisma.resetTokens.size, 0);
+  assert.equal(emailsSent, 0);
 });

@@ -218,9 +218,11 @@ test('anti-self-escalation: users cannot elevate own role, change own permission
     isActive: true,
     employeeId: null,
     permissions: {},
+    updatedAt: new Date('2026-12-14T09:00:00.000Z'),
   };
 
   const mockDb = {
+    async $transaction(operation) { return operation(this); },
     user: {
       findUnique: async ({ where }) => (where.id === 20 ? mockUser : null),
       count: async () => 2, // 2 owners, so not the last owner
@@ -254,6 +256,7 @@ test('anti-self-escalation: users cannot elevate own role, change own permission
 });
 
 test('admin can manage staff but cannot modify an owner account or assign owner', async () => {
+  const updatedAt = new Date('2026-12-14T09:00:00.000Z');
   const records = new Map([
     [1, {
       id: 1,
@@ -263,6 +266,7 @@ test('admin can manage staff but cannot modify an owner account or assign owner'
       isActive: true,
       employeeId: null,
       permissions: {},
+      updatedAt,
     }],
     [2, {
       id: 2,
@@ -272,9 +276,12 @@ test('admin can manage staff but cannot modify an owner account or assign owner'
       isActive: true,
       employeeId: 3,
       permissions: {},
+      updatedAt,
     }],
+    [9, {id: 9, role: 'admin', isActive: true, updatedAt}],
   ]);
   const mockDb = {
+    async $transaction(operation) { return operation(this); },
     user: {
       findUnique: async ({where}) => records.get(Number(where.id)) || null,
       update: async ({where, data}) => {

@@ -33,11 +33,15 @@ const handleResponse = async (response, label) => {
   return response.json();
 };
 
-const requestUsers = async (path = "", {body, method = "GET"} = {}) => {
+const requestUsers = async (path = "", {body, method = "GET", updatedAt} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/users${path}`, {
     method,
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
 
@@ -87,30 +91,35 @@ export const createUser = async (payload = {}) => {
   return res;
 };
 
-export const updateUser = (id, payload) =>
+export const updateUser = (id, payload, updatedAt) =>
   requestUsers(`/${id}`, {
     body: payload,
     method: "PUT",
+    updatedAt,
   });
 
-export const disableUser = (id) =>
+export const disableUser = (id, updatedAt) =>
   requestUsers(`/${id}/disable`, {
     method: "POST",
+    updatedAt,
   });
 
-export const enableUser = (id) =>
+export const enableUser = (id, updatedAt) =>
   requestUsers(`/${id}/enable`, {
     method: "POST",
+    updatedAt,
   });
 
-export const revokeUserSessions = (id) =>
+export const revokeUserSessions = (id, updatedAt) =>
   requestUsers(`/${id}/revoke-sessions`, {
     method: "POST",
+    updatedAt,
   });
 
-export const unlockUserLogin = (id) =>
+export const unlockUserLogin = (id, updatedAt) =>
   requestUsers(`/${id}/unlock`, {
     method: "POST",
+    updatedAt,
   });
 
 export const sendUserReset = (id) =>
@@ -118,7 +127,7 @@ export const sendUserReset = (id) =>
     method: "POST",
   });
 
-export const resetUserPassword = async (id, payload = {}) => {
+export const resetUserPassword = async (id, payload = {}, updatedAt) => {
   const method = String(
     payload.method || payload.deliveryMethod || "manual_temp",
   )
@@ -142,6 +151,7 @@ export const resetUserPassword = async (id, payload = {}) => {
         password: newPassword || undefined,
       },
       method: "POST",
+      updatedAt,
     });
 
     return {
@@ -151,7 +161,7 @@ export const resetUserPassword = async (id, payload = {}) => {
   } catch (error) {
     const is404 =
       error?.status === 404 || String(error?.message || "").includes("404");
-    if (!is404) {
+    if (!is404 || updatedAt) {
       throw error;
     }
 

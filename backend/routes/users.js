@@ -3,6 +3,9 @@ const {prisma: defaultPrisma} = require('../services/prismaClient');
 const {requireAdminOrOwner, isOwnerAuth, invalidateUserCache} = require('../middleware/auth');
 const {PERMISSION_GROUPS} = require('../constants/permissions');
 const {recordAuditLog, recordErrorEvent} = require('../services/loggingService');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {assertRecordVersion, getRequestVersion, staleWriteError} = require('../domain/optimisticConcurrency');
+const {getHttpErrorResponse} = require('../utils/httpErrors');
 const {
   isPasswordResetSmtpConfigured,
   sendPasswordResetEmail,
@@ -112,15 +115,8 @@ function createUsersRouter({
   const router = express.Router();
   const prisma = prismaClient;
 
-  const getActiveOwnerCount = () =>
-    prisma.user.count({
-      where: {
-        isActive: true,
-        role: 'owner',
-      },
-    });
-
   const ensureCanChangeOwnerStatus = async (
+    tx,
     user,
     {nextIsActive = user.isActive, nextRole = user.role} = {},
   ) => {
@@ -131,7 +127,7 @@ function createUsersRouter({
 
     if (!demotesActiveOwner) return;
 
-    const activeOwnerCount = await getActiveOwnerCount();
+    const activeOwnerCount = await tx.user.count({where: {isActive: true, role: 'owner'}});
     if (activeOwnerCount <= 1) {
       const error = new Error('Нельзя отключить или понизить единственного активного владельца');
       error.status = 409;
@@ -139,8 +135,8 @@ function createUsersRouter({
     }
   };
 
-  const auditUserAction = (req, {action, after = null, before = null, userId = null}) =>
-    recordAuditLog(prisma, req, {
+  const auditUserAction = (req, {action, after = null, before = null, userId = null}, tx = prisma) =>
+    recordAuditLog(tx, req, {
       action,
       after,
       before,
@@ -162,32 +158,28 @@ function createUsersRouter({
       source: 'users.password-reset-email',
     });
 
-  const createAndSendResetToken = async (req, user) => {
-    const {expiresAt, resetUrl, tokenHash} = createPasswordResetTokenPayload({
+  const issueResetToken = async (tx, req, userId) => {
+    const token = createPasswordResetTokenPayload({
       origin: req.headers?.origin,
     });
 
-    await prisma.$transaction([
-      prisma.passwordResetToken.updateMany({
-        where: {
-          userId: user.id,
-          usedAt: null,
-        },
-        data: {
-          usedAt: new Date(),
-        },
-      }),
-      prisma.passwordResetToken.create({
-        data: {
-          expiresAt,
-          ip: req.ip || req.headers?.['x-forwarded-for'] || null,
-          tokenHash,
-          userAgent: req.headers?.['user-agent'] || null,
-          userId: user.id,
-        },
-      }),
-    ]);
+    await tx.passwordResetToken.updateMany({
+      where: {userId, usedAt: null},
+      data: {usedAt: new Date()},
+    });
+    await tx.passwordResetToken.create({
+      data: {
+        expiresAt: token.expiresAt,
+        ip: req.ip || req.headers?.['x-forwarded-for'] || null,
+        tokenHash: token.tokenHash,
+        userAgent: req.headers?.['user-agent'] || null,
+        userId,
+      },
+    });
+    return token;
+  };
 
+  const deliverResetToken = async (req, user, {expiresAt, resetUrl}) => {
     let emailResult;
     try {
       emailResult = await sendResetEmail({email: user.email, resetUrl});
@@ -229,13 +221,14 @@ function createUsersRouter({
   };
 
   const handleRouteError = async (req, res, error, context = {}) => {
-    const status = error?.status || (error?.code === 'P2002' ? 409 : 500);
+    const response = getHttpErrorResponse(error);
+    const {status} = response;
     const message =
       error?.code === 'P2002'
         ? (error?.meta?.target?.includes?.('employeeId')
             ? 'Этот сотрудник уже привязан к другому пользователю'
             : 'Пользователь с таким email уже существует')
-        : error?.message || 'Ошибка управления доступами';
+        : status >= 500 ? 'Ошибка управления доступами' : response.message;
 
     if (status >= 500) {
       console.error('Users API error:', error);
@@ -265,6 +258,50 @@ function createUsersRouter({
       throw error;
     }
   };
+
+  const getCurrentManager = async (tx, req) => {
+    const actorId = req.auth?.id ?? req.auth?.sub;
+    let actor = null;
+    if (actorId === 'local-admin') {
+      const ownerCount = await tx.user.count({where: {role: 'owner'}});
+      if (ownerCount === 0) actor = {...req.auth, isActive: true};
+    } else if (Number.isInteger(Number(actorId)) && Number(actorId) > 0) {
+      actor = await tx.user.findUnique({where: {id: Number(actorId)}, select: {role: true, isActive: true}});
+    }
+    if (!actor?.isActive || !['admin', 'owner'].includes(actor.role)) {
+      throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+    }
+    return actor;
+  };
+
+  const withManagedUser = (req, id, callback) =>
+    runSerializableTransaction(async (tx) => {
+      const actor = await getCurrentManager(tx, req);
+      const current = await tx.user.findUnique({where: {id}, select: USER_SELECT});
+      if (!current) throw Object.assign(new Error('Пользователь не найден'), {status: 404});
+      ensureAdminDoesNotManageOwner({auth: actor}, current.role);
+      assertRecordVersion(current, getRequestVersion(req));
+      return callback(tx, current, actor);
+    }, prisma);
+
+  const updateManagedUser = async (tx, current, data) => {
+    try {
+      return await tx.user.update({
+        data: {
+          ...data,
+          updatedAt: new Date(Math.max(Date.now(), new Date(current.updatedAt).getTime() + 1)),
+        },
+        where: {id: current.id, updatedAt: current.updatedAt},
+        select: USER_SELECT,
+      });
+    } catch (error) {
+      if (error?.code === 'P2025') throw staleWriteError();
+      throw error;
+    }
+  };
+
+  const revokeSessions = (tx, userId, now = new Date()) =>
+    tx.authSession.updateMany({where: {userId, revokedAt: null}, data: {revokedAt: now}});
 
   router.get('/users', async (req, res) => {
     try {
@@ -325,17 +362,6 @@ function createUsersRouter({
         throw error;
       }
 
-      if (employeeId && prisma.user.findUnique) {
-        const existingEmployeeUser = await prisma.user.findUnique({
-          where: { employeeId },
-        });
-        if (existingEmployeeUser) {
-          const error = new Error('Этот сотрудник уже привязан к другому пользователю');
-          error.status = 409;
-          throw error;
-        }
-      }
-
       const deliveryMethod = String(req.body?.deliveryMethod || 'email').trim().toLowerCase();
       let temporaryPassword = null;
       const userPermissions = permissions && typeof permissions === 'object' ? {...permissions} : {};
@@ -366,24 +392,29 @@ function createUsersRouter({
       }
 
       const passwordHash = await hashPassword(temporaryPassword);
-      const user = await prisma.user.create({
-        data: {
-          email,
-          employeeId: employeeId || null,
-          name,
-          passwordChangedAt: null,
-          passwordHash,
-          permissions: userPermissions,
-          role,
-        },
-        select: USER_SELECT,
-      });
-
-      await auditUserAction(req, {
-        action: 'user created',
-        after: serializeUser(user),
-        userId: user.id,
-      });
+      const {user, token} = await runSerializableTransaction(async (tx) => {
+        const actor = await getCurrentManager(tx, req);
+        ensureAdminDoesNotManageOwner({auth: actor}, role);
+        const user = await tx.user.create({
+          data: {
+            email,
+            employeeId,
+            name,
+            passwordChangedAt: null,
+            passwordHash,
+            permissions: userPermissions,
+            role,
+          },
+          select: USER_SELECT,
+        });
+        await auditUserAction(req, {
+          action: 'user created',
+          after: serializeUser(user),
+          userId: user.id,
+        }, tx);
+        const usesEmail = deliveryMethod !== 'generate_temp' && deliveryMethod !== 'manual_temp';
+        return {user, token: usesEmail ? await issueResetToken(tx, req, user.id) : null};
+      }, prisma);
 
       if (deliveryMethod === 'generate_temp') {
         return res.status(201).json({
@@ -402,7 +433,7 @@ function createUsersRouter({
         });
       }
 
-      const reset = await createAndSendResetToken(req, user);
+      const reset = await deliverResetToken(req, user, token);
 
       res.status(201).json({
         success: true,
@@ -419,381 +450,184 @@ function createUsersRouter({
 
   router.put('/users/:id', async (req, res) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
     }
 
     try {
-      const current = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!current) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-
-      ensureAdminDoesNotManageOwner(req, current.role);
-
-      const {email, name, role, employeeId, permissions} = parseUserPayload({
-        email: req.body?.email ?? current.email,
-        employeeId: req.body?.employeeId !== undefined ? req.body.employeeId : current.employeeId,
-        name: req.body?.name ?? current.name,
-        permissions: req.body?.permissions !== undefined ? req.body.permissions : current.permissions,
-        role: req.body?.role ?? current.role,
-      });
-
-      const nextIsActive =
-        typeof req.body?.isActive === 'boolean' ? req.body.isActive : current.isActive;
-
-      // Anti-self-escalation: users cannot change own role, permissions, employeeId, or deactivate themselves
-      const isEditingSelf = String(req.auth?.id) === String(id);
-      if (isEditingSelf) {
-        if (role !== current.role) {
-          const error = new Error('Нельзя изменить собственную роль');
-          error.status = 403;
-          throw error;
-        }
-        if (permissions !== undefined && JSON.stringify(permissions) !== JSON.stringify(current.permissions || {})) {
-          const error = new Error('Нельзя изменить собственные права доступа');
-          error.status = 403;
-          throw error;
-        }
-        if (employeeId !== current.employeeId) {
-          const error = new Error('Нельзя изменить собственную привязку к мастеру');
-          error.status = 403;
-          throw error;
-        }
-        if (nextIsActive === false) {
-          const error = new Error('Нельзя отключить собственный аккаунт');
-          error.status = 403;
-          throw error;
-        }
-      }
-
-      // Non-owners cannot promote someone to owner
-      if (!isOwnerAuth(req.auth) && role === 'owner' && current.role !== 'owner') {
-        const error = new Error('Только владелец может назначать роль владельца');
-        error.status = 403;
-        throw error;
-      }
-
-      // Check unique employee binding
-      if (employeeId && employeeId !== current.employeeId && prisma.user.findUnique) {
-        const existingEmployeeUser = await prisma.user.findUnique({
-          where: { employeeId },
+      const updated = await withManagedUser(req, id, async (tx, current, actor) => {
+        const {email, name, role, employeeId, permissions} = parseUserPayload({
+          email: req.body?.email ?? current.email,
+          employeeId: req.body?.employeeId !== undefined ? req.body.employeeId : current.employeeId,
+          name: req.body?.name ?? current.name,
+          permissions: req.body?.permissions !== undefined ? req.body.permissions : current.permissions,
+          role: req.body?.role ?? current.role,
         });
-        if (existingEmployeeUser && existingEmployeeUser.id !== id) {
-          const error = new Error('Этот сотрудник уже привязан к другому пользователю');
-          error.status = 409;
-          throw error;
+        const isActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : current.isActive;
+        if (String(req.auth?.id) === String(id)) {
+          if (role !== current.role) {
+            throw Object.assign(new Error('Нельзя изменить собственную роль'), {status: 403});
+          }
+          if (permissions !== undefined && JSON.stringify(permissions) !== JSON.stringify(current.permissions || {})) {
+            throw Object.assign(new Error('Нельзя изменить собственные права доступа'), {status: 403});
+          }
+          if (employeeId !== current.employeeId) {
+            throw Object.assign(new Error('Нельзя изменить собственную привязку к мастеру'), {status: 403});
+          }
+          if (!isActive) {
+            throw Object.assign(new Error('Нельзя отключить собственный аккаунт'), {status: 403});
+          }
         }
-      }
+        if (!isOwnerAuth(actor) && role === 'owner') {
+          throw Object.assign(new Error('Только владелец может назначать роль владельца'), {status: 403});
+        }
+        await ensureCanChangeOwnerStatus(tx, current, {nextIsActive: isActive, nextRole: role});
 
-      await ensureCanChangeOwnerStatus(current, {nextIsActive, nextRole: role});
+        const nextPermissions = {...(permissions ?? current.permissions)};
+        if (current.permissions?.mustChangePassword) nextPermissions.mustChangePassword = true;
+        else delete nextPermissions.mustChangePassword;
 
-      const updated = await prisma.user.update({
-        data: {
-          email,
-          employeeId: employeeId !== undefined ? employeeId : current.employeeId,
-          isActive: nextIsActive,
-          name,
-          permissions: permissions !== undefined ? permissions : current.permissions,
-          role,
-        },
-        where: {id},
-        select: USER_SELECT,
+        const saved = await updateManagedUser(tx, current, {
+          email, employeeId, isActive, name, permissions: nextPermissions, role,
+        });
+        if (current.isActive && !isActive) await revokeSessions(tx, id);
+
+        await auditUserAction(req, {
+          action: 'user updated', after: serializeUser(saved), before: serializeUser(current), userId: id,
+        }, tx);
+        return saved;
       });
-
       invalidateUserCache(id);
-
-      await auditUserAction(req, {
-        action: 'user updated',
-        after: serializeUser(updated),
-        before: serializeUser(current),
-        userId: id,
-      });
-
       res.json({success: true, user: serializeUser(updated)});
     } catch (error) {
       await handleRouteError(req, res, error, {action: 'update user', userId: id});
     }
   });
 
-  router.post('/users/:id/disable', async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
-    }
-
-    try {
-      const current = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!current) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
+  for (const [command, isActive] of [['disable', false], ['enable', true]]) {
+    router.post(`/users/:id/${command}`, async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
       }
+      try {
+        const updated = await withManagedUser(req, id, async (tx, current) => {
+          await ensureCanChangeOwnerStatus(tx, current, {nextIsActive: isActive});
+          if (!isActive && String(req.auth?.id) === String(id)) {
+            throw Object.assign(new Error('Нельзя отключить собственный аккаунт'), {status: 403});
+          }
 
-
-      ensureAdminDoesNotManageOwner(req, current.role);
-
-      await ensureCanChangeOwnerStatus(current, {nextIsActive: false});
-
-      if (String(req.auth?.id) === String(id)) {
-        return res.status(403).json({success: false, error: 'Нельзя отключить собственный аккаунт'});
+          const saved = await updateManagedUser(tx, current, {isActive});
+          if (!isActive) await revokeSessions(tx, id);
+          await auditUserAction(req, {
+            action: isActive ? 'user enabled' : 'user disabled',
+            after: serializeUser(saved),
+            before: serializeUser(current),
+            userId: id,
+          }, tx);
+          return saved;
+        });
+        invalidateUserCache(id);
+        res.json({success: true, user: serializeUser(updated)});
+      } catch (error) {
+        await handleRouteError(req, res, error, {action: `${command} user`, userId: id});
       }
-
-      const [updated] = await prisma.$transaction([
-        prisma.user.update({
-          data: {isActive: false},
-          where: {id},
-          select: USER_SELECT,
-        }),
-        prisma.authSession.updateMany({
-          where: {userId: id, revokedAt: null},
-          data: {revokedAt: new Date()},
-        }),
-      ]);
-
-      invalidateUserCache(id);
-
-      await auditUserAction(req, {
-        action: 'user disabled',
-        after: serializeUser(updated),
-        before: serializeUser(current),
-        userId: id,
-      });
-
-      res.json({success: true, user: serializeUser(updated)});
-    } catch (error) {
-      await handleRouteError(req, res, error, {action: 'disable user', userId: id});
-    }
-  });
-
-  router.post('/users/:id/enable', async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
-    }
-
-    try {
-      const current = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!current) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-
-
-      ensureAdminDoesNotManageOwner(req, current.role);
-
-      const updated = await prisma.user.update({
-        data: {isActive: true},
-        where: {id},
-        select: USER_SELECT,
-      });
-
-      invalidateUserCache(id);
-
-      await auditUserAction(req, {
-        action: 'user enabled',
-        after: serializeUser(updated),
-        before: serializeUser(current),
-        userId: id,
-      });
-
-      res.json({success: true, user: serializeUser(updated)});
-    } catch (error) {
-      await handleRouteError(req, res, error, {action: 'enable user', userId: id});
-    }
-  });
+    });
+  }
 
   router.post('/users/:id/reset-password', async (req, res) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
     }
 
+    const method = String(req.body?.method || req.body?.deliveryMethod || 'email').trim().toLowerCase();
     try {
-      const user = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!user) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-
-      ensureAdminDoesNotManageOwner(req, user.role);
-
-      if (!user.isActive) {
-        return res.status(409).json({
-          success: false,
-          error: 'Нельзя сбросить пароль отключённому пользователю',
-        });
-      }
-
-      const method = String(req.body?.method || req.body?.deliveryMethod || 'email').trim().toLowerCase();
-      const now = new Date();
-
-      if (method === 'generate_temp') {
-        const temporaryPassword = createStrongTemporaryPassword({email: user.email, role: user.role});
-        const strength = validatePasswordStrength(temporaryPassword, {email: user.email, role: user.role});
-        if (!strength.ok || !strength.isValid) {
-          const error = new Error('Не удалось сгенерировать безопасный временный пароль');
-          error.status = 500;
-          throw error;
+      const result = await withManagedUser(req, id, async (tx, user) => {
+        if (!user.isActive) {
+          throw Object.assign(new Error('Нельзя сбросить пароль отключённому пользователю'), {status: 409});
         }
+        const now = new Date();
+        if (method === 'generate_temp' || method === 'manual_temp') {
+          const generated = method === 'generate_temp';
+          const password = generated
+            ? createStrongTemporaryPassword({email: user.email, role: user.role})
+            : String(req.body?.temporaryPassword || req.body?.password || req.body?.manualPassword || '');
+          const strength = validatePasswordStrength(password, {email: user.email, role: user.role});
+          if (!strength.ok || !strength.isValid) {
+            const error = new Error(generated
+              ? 'Не удалось сгенерировать безопасный временный пароль'
+              : strength.failures?.[0] || 'Пароль не соответствует требованиям безопасности');
+            error.status = generated ? 500 : 422;
+            error.failures = strength.failures;
+            throw error;
+          }
 
-        const passwordHash = await hashPassword(temporaryPassword);
-        const userPermissions = (user.permissions && typeof user.permissions === 'object')
-          ? {...user.permissions}
-          : {};
-        userPermissions.mustChangePassword = true;
-
-        const [updated] = await prisma.$transaction([
-          prisma.user.update({
-            where: {id},
-            data: {
-              failedLoginCount: 0,
-              lockedUntil: null,
-              passwordChangedAt: now,
-              passwordHash,
-              permissions: userPermissions,
-            },
-            select: USER_SELECT,
-          }),
-          prisma.passwordResetToken.updateMany({
-            where: {userId: id, usedAt: null},
-            data: {usedAt: now},
-          }),
-          prisma.authSession.updateMany({
-            where: {userId: id, revokedAt: null},
-            data: {revokedAt: now},
-          }),
-        ]);
-
-        invalidateUserCache(id);
-
-        await auditUserAction(req, {
-          action: 'user temporary password generated',
-          after: {
-            email: user.email,
-            mustChangePassword: true,
+          const saved = await updateManagedUser(tx, user, {
+            failedLoginCount: 0,
+            lockedUntil: null,
             passwordChangedAt: now,
-          },
-          userId: id,
-        });
-
-        return res.json({
-          success: true,
-          method: 'generate_temp',
-          temporaryPassword,
-          user: serializeUser(updated),
-        });
-      }
-
-      if (method === 'manual_temp') {
-        const manualPassword = String(
-          req.body?.temporaryPassword || req.body?.password || req.body?.manualPassword || '',
-        );
-        const strength = validatePasswordStrength(manualPassword, {email: user.email, role: user.role});
-        if (!strength.ok || !strength.isValid) {
-          return res.status(422).json({
-            success: false,
-            error: strength.failures?.[0] || 'Пароль не соответствует требованиям безопасности',
-            failures: strength.failures,
+            passwordHash: await hashPassword(password),
+            permissions: {...user.permissions, mustChangePassword: true},
           });
+          await tx.passwordResetToken.updateMany({where: {userId: id, usedAt: null}, data: {usedAt: now}});
+          await revokeSessions(tx, id, now);
+          await auditUserAction(req, {
+            action: generated ? 'user temporary password generated' : 'user temporary password set manually',
+            after: {email: user.email, mustChangePassword: true, passwordChangedAt: now},
+            userId: id,
+          }, tx);
+          return {user: saved, ...(generated ? {temporaryPassword: password} : {})};
         }
 
-        const passwordHash = await hashPassword(manualPassword);
-        const userPermissions = (user.permissions && typeof user.permissions === 'object')
-          ? {...user.permissions}
-          : {};
-        userPermissions.mustChangePassword = true;
-
-        const [updated] = await prisma.$transaction([
-          prisma.user.update({
-            where: {id},
-            data: {
-              failedLoginCount: 0,
-              lockedUntil: null,
-              passwordChangedAt: now,
-              passwordHash,
-              permissions: userPermissions,
-            },
-            select: USER_SELECT,
-          }),
-          prisma.passwordResetToken.updateMany({
-            where: {userId: id, usedAt: null},
-            data: {usedAt: now},
-          }),
-          prisma.authSession.updateMany({
-            where: {userId: id, revokedAt: null},
-            data: {revokedAt: now},
-          }),
-        ]);
-
-        invalidateUserCache(id);
-
-        await auditUserAction(req, {
-          action: 'user temporary password set manually',
-          after: {
-            email: user.email,
-            mustChangePassword: true,
-            passwordChangedAt: now,
-          },
-          userId: id,
-        });
-
-        return res.json({
-          success: true,
-          method: 'manual_temp',
-          user: serializeUser(updated),
-        });
-      }
-
-      // Default: method === 'email' or 'link'
-      const reset = await createAndSendResetToken(req, user);
-
-      await prisma.$transaction([
-        prisma.user.update({
-          where: {id},
-          data: {passwordChangedAt: now},
-        }),
-        prisma.authSession.updateMany({
-          where: {userId: id, revokedAt: null},
-          data: {revokedAt: now},
-        }),
-      ]);
+        const saved = await updateManagedUser(tx, user, {passwordChangedAt: now});
+        const token = await issueResetToken(tx, req, id);
+        await revokeSessions(tx, id, now);
+        return {user: saved, token};
+      });
       invalidateUserCache(id);
 
-      return res.json({
+      if (!result.token) {
+        return res.json({success: true, method, user: serializeUser(result.user), temporaryPassword: result.temporaryPassword});
+      }
+
+      const reset = await deliverResetToken(req, result.user, result.token);
+      res.json({
         success: true,
         method: method === 'link' ? 'link' : 'email',
+        user: serializeUser(result.user),
         resetEmailSent: Boolean(reset.emailResult.sent),
         smtpConfigured: Boolean(reset.smtpConfigured),
         resetUrl: (!reset.emailResult.sent || !isProduction() || method === 'link') ? reset.resetUrl : undefined,
       });
     } catch (error) {
+      if (error.status === 422 && error.failures) {
+        return res.status(422).json({success: false, error: error.message, failures: error.failures});
+      }
       await handleRouteError(req, res, error, {action: 'reset user password', userId: id});
     }
   });
 
   router.post('/users/:id/send-reset', async (req, res) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
     }
 
     try {
-      const user = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!user) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-
-
-      ensureAdminDoesNotManageOwner(req, user.role);
-
-      if (!user.isActive) {
-        return res.status(409).json({
-          success: false,
-          error: 'Нельзя отправить ссылку отключённому пользователю',
-        });
-      }
-
-      const reset = await createAndSendResetToken(req, user);
-
+      const {user, token} = await withManagedUser(req, id, async (tx, current) => {
+        if (!current.isActive) {
+          throw Object.assign(new Error('Нельзя отправить ссылку отключённому пользователю'), {status: 409});
+        }
+        const user = await updateManagedUser(tx, current, {});
+        const token = await issueResetToken(tx, req, id);
+        return {user, token};
+      });
+      invalidateUserCache(id);
+      const reset = await deliverResetToken(req, user, token);
       res.json({
         success: true,
+        user: serializeUser(user),
         resetEmailSent: Boolean(reset.emailResult.sent),
         smtpConfigured: Boolean(reset.smtpConfigured),
         resetUrl: reset.resetUrl,
@@ -805,32 +639,23 @@ function createUsersRouter({
 
   router.post('/users/:id/revoke-sessions', async (req, res) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
     }
-
     try {
-      const user = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!user) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-      ensureAdminDoesNotManageOwner(req, user.role);
-      if (String(req.auth?.id) === String(id)) {
-        return res.status(403).json({success: false, error: 'Свои устройства завершайте в блоке активных устройств'});
-      }
-
-      const result = await prisma.authSession.updateMany({
-        where: {userId: id, revokedAt: null},
-        data: {revokedAt: new Date()},
+      const result = await withManagedUser(req, id, async (tx, user) => {
+        if (String(req.auth?.id) === String(id)) {
+          throw Object.assign(new Error('Свои устройства завершайте в блоке активных устройств'), {status: 403});
+        }
+        const saved = await updateManagedUser(tx, user, {});
+        const {count} = await revokeSessions(tx, id);
+        await auditUserAction(req, {
+          action: 'user sessions revoked', after: {email: user.email, revokedCount: count}, userId: id,
+        }, tx);
+        return {user: serializeUser(saved), revokedCount: count};
       });
-
-      await auditUserAction(req, {
-        action: 'user sessions revoked',
-        after: {email: user.email, revokedCount: result.count},
-        userId: id,
-      });
-
-      return res.json({success: true, revokedCount: result.count});
+      invalidateUserCache(id);
+      res.json({success: true, ...result});
     } catch (error) {
       await handleRouteError(req, res, error, {action: 'revoke user sessions', userId: id});
     }
@@ -838,36 +663,22 @@ function createUsersRouter({
 
   router.post('/users/:id/unlock', async (req, res) => {
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
+    if (!Number.isInteger(id) || id <= 0) {
       return res.status(422).json({success: false, error: 'Некорректный ID пользователя'});
     }
-
     try {
-      const current = await prisma.user.findUnique({where: {id}, select: USER_SELECT});
-      if (!current) {
-        return res.status(404).json({success: false, error: 'Пользователь не найден'});
-      }
-      ensureAdminDoesNotManageOwner(req, current.role);
-
-      const updated = await prisma.user.update({
-        where: {id},
-        data: {failedLoginCount: 0, lockedUntil: null},
-        select: USER_SELECT,
+      const saved = await withManagedUser(req, id, async (tx, current) => {
+        const updated = await updateManagedUser(tx, current, {failedLoginCount: 0, lockedUntil: null});
+        await auditUserAction(req, {
+          action: 'user login unlocked',
+          after: {email: current.email, failedLoginCount: 0, lockedUntil: null},
+          before: {email: current.email, failedLoginCount: current.failedLoginCount || 0, lockedUntil: current.lockedUntil || null},
+          userId: id,
+        }, tx);
+        return updated;
       });
       invalidateUserCache(id);
-
-      await auditUserAction(req, {
-        action: 'user login unlocked',
-        after: {email: current.email, failedLoginCount: 0, lockedUntil: null},
-        before: {
-          email: current.email,
-          failedLoginCount: current.failedLoginCount || 0,
-          lockedUntil: current.lockedUntil || null,
-        },
-        userId: id,
-      });
-
-      return res.json({success: true, user: serializeUser(updated)});
+      res.json({success: true, user: serializeUser(saved)});
     } catch (error) {
       await handleRouteError(req, res, error, {action: 'unlock user login', userId: id});
     }

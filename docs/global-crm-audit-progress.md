@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes and site CMS reset/image deletion have been checked. Remaining legacy and administrative write paths remain under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes, site CMS and account administration have been checked. Self-service authentication and remaining legacy writes are still under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -383,6 +383,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Automatic cleanup considers only image references removed by a committed content change. The manual cleanup still lists unused images for removal. Both destructive actions replay the original result after a request retry.
 - The site uses dedicated routes for checked reset and deletion, so the updated frontend cannot invoke an older backend's unversioned reset during rollout.
 - Verified against the real authenticated local API and isolated PostgreSQL, including simultaneous image publication/deletion, an outdated thumbnail update, stale reset, and retry receipts. Verified the stale and successful reset flows in Chrome. CRM lint, 472 frontend and 191 backend tests, both builds, and website SEO checks passed.
+
+### Account administration version checks (2026-12-14)
+
+- Account editing, activation, blocking, unlock, administrative password reset and session revocation use the version the administrator reviewed. The edit drawer retains the account snapshot from when it opened.
+- The database transaction rechecks the actor's current role and protects the last active owner from concurrent demotion or deactivation. Account changes and their audit records commit together. Deactivation through general account editing also revokes sessions.
+- Administrative reset changes the credentials, reset tokens and sessions in one transaction. Email delivery begins only after the transaction commits. Editing access rights preserves an existing temporary-password requirement.
+- Verified with authenticated HTTP requests against a separate PostgreSQL database and a mail stub. Stale requests left account status, sessions and reset tokens intact. Concurrent password resets produced one success. Concurrent owner deactivations left one active owner.
+- ESLint, 474 frontend tests, 192 backend tests and the production build passed. Self-service login and password-reset completion are separate remaining checks.
 
 ## Measured performance candidates
 

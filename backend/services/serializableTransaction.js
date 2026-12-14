@@ -2,11 +2,11 @@ const {setTimeout: delay} = require('node:timers/promises');
 const {Prisma} = require('@prisma/client');
 const {prisma} = require('./prismaClient');
 
-async function runSerializableTransaction(callback) {
+async function runSerializableTransaction(callback, database = prisma) {
   const attempts = 7;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await prisma.$transaction(callback, {
+      return await database.$transaction(callback, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     } catch (error) {

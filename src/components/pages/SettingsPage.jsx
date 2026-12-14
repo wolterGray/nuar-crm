@@ -934,7 +934,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   // Action Menu & Drawer State
   const [openMenuUserId, setOpenMenuUserId] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [activeDrawer, setActiveDrawer] = useState(null); // { type: 'edit' | 'permissions' | 'reset-password', userId } | null
+  const [activeDrawer, setActiveDrawer] = useState(null);
   const [disablingUser, setDisablingUser] = useState(null);
   const [tempPasswordModalData, setTempPasswordModalData] = useState(null);
   const [resetLinkModalData, setResetLinkModalData] = useState(null);
@@ -942,10 +942,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   // Submitting States
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  const activeDrawerUser = useMemo(() => {
-    if (!activeDrawer?.userId) return null;
-    return rows.find((u) => String(u.id) === String(activeDrawer.userId)) || null;
-  }, [rows, activeDrawer]);
+  const activeDrawerUser = activeDrawer?.user ?? null;
 
   const canManageAccess = hasPermission(authUser, PERMISSIONS.USERS_MANAGE);
   const isOwner = authUser?.role === "owner" || authUser?.id === "local-admin";
@@ -1046,10 +1043,9 @@ function UserAccessPanel({authUser, pushNotification}) {
       const payload = await updateUser(user.id, {
         email: fields.email || user.email,
         employeeId: fields.employeeId,
-        isActive: user.isActive,
         name: fields.name,
         role: fields.role,
-      });
+      }, user.updatedAt);
       patchRow(user.id, payload.user);
       setActiveDrawer(null);
       pushNotification?.({
@@ -1070,7 +1066,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleResetPassword = async (user, payload) => {
     setSubmittingAction(true);
     try {
-      const res = await resetUserPassword(user.id, payload);
+      const res = await resetUserPassword(user.id, payload, user.updatedAt);
       setActiveDrawer(null);
 
       if (res.user) {
@@ -1119,14 +1115,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleSavePermissions = async (user, permsDraft) => {
     setSubmittingAction(true);
     try {
-      const payload = await updateUser(user.id, {
-        email: user.email,
-        employeeId: user.employeeId ? Number(user.employeeId) : null,
-        isActive: user.isActive,
-        name: user.name,
-        permissions: permsDraft,
-        role: user.role,
-      });
+      const payload = await updateUser(user.id, {permissions: permsDraft}, user.updatedAt);
       patchRow(user.id, payload.user);
       setActiveDrawer(null);
       pushNotification?.({
@@ -1155,7 +1144,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleEnableUser = async (user) => {
     setSubmittingAction(true);
     try {
-      const payload = await enableUser(user.id);
+      const payload = await enableUser(user.id, user.updatedAt);
       patchRow(user.id, payload.user);
       pushNotification?.({
         title: "Доступ включён",
@@ -1174,7 +1163,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleConfirmDisable = async (user) => {
     setSubmittingAction(true);
     try {
-      const payload = await disableUser(user.id);
+      const payload = await disableUser(user.id, user.updatedAt);
       patchRow(user.id, payload.user);
       setDisablingUser(null);
       pushNotification?.({
@@ -1194,8 +1183,8 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleRevokeSessions = async (user) => {
     setSubmittingAction(true);
     try {
-      const payload = await revokeUserSessions(user.id);
-      patchRow(user.id, {activeSessionCount: 0, lastSessionAt: null});
+      const payload = await revokeUserSessions(user.id, user.updatedAt);
+      patchRow(user.id, {...payload.user, activeSessionCount: 0, lastSessionAt: null});
       pushNotification?.({
         title: "Сеансы завершены",
         message: `${user.email}: отключено устройств ${payload.revokedCount || 0}`,
@@ -1215,7 +1204,7 @@ function UserAccessPanel({authUser, pushNotification}) {
   const handleUnlockLogin = async (user) => {
     setSubmittingAction(true);
     try {
-      const payload = await unlockUserLogin(user.id);
+      const payload = await unlockUserLogin(user.id, user.updatedAt);
       patchRow(user.id, payload.user);
       pushNotification?.({
         title: "Вход разблокирован",
@@ -1391,7 +1380,7 @@ function UserAccessPanel({authUser, pushNotification}) {
                         )}
                         onClick={() => {
                           if (!isOwner && user.role === "owner") return;
-                          setActiveDrawer({ type: "edit", userId: user.id });
+                          setActiveDrawer({ type: "edit", user });
                         }}
                       >
                         <div className="crm-user-card-header">
@@ -1419,9 +1408,9 @@ function UserAccessPanel({authUser, pushNotification}) {
                               authUser={authUser}
                               openMenuId={openMenuUserId}
                               setOpenMenuId={setOpenMenuUserId}
-                              onEdit={(u) => setActiveDrawer({ type: "edit", userId: u.id })}
-                              onOpenPermissions={(u) => setActiveDrawer({ type: "permissions", userId: u.id })}
-                              onResetPassword={(u) => setActiveDrawer({ type: "reset-password", userId: u.id })}
+                              onEdit={(u) => setActiveDrawer({ type: "edit", user: u })}
+                              onOpenPermissions={(u) => setActiveDrawer({ type: "permissions", user: u })}
+                              onResetPassword={(u) => setActiveDrawer({ type: "reset-password", user: u })}
                               onRevokeSessions={handleRevokeSessions}
                               onUnlockLogin={handleUnlockLogin}
                               onToggleStatus={(u) => handleToggleStatus(u)}
@@ -1489,7 +1478,7 @@ function UserAccessPanel({authUser, pushNotification}) {
                         )}
                         onClick={() => {
                           if (!isOwner && user.role === "owner") return;
-                          setActiveDrawer({ type: "edit", userId: user.id });
+                          setActiveDrawer({ type: "edit", user });
                         }}
                       >
                         {/* Identity */}
@@ -1551,9 +1540,9 @@ function UserAccessPanel({authUser, pushNotification}) {
                             authUser={authUser}
                             openMenuId={openMenuUserId}
                             setOpenMenuId={setOpenMenuUserId}
-                            onEdit={(u) => setActiveDrawer({ type: "edit", userId: u.id })}
-                            onOpenPermissions={(u) => setActiveDrawer({ type: "permissions", userId: u.id })}
-                            onResetPassword={(u) => setActiveDrawer({ type: "reset-password", userId: u.id })}
+                            onEdit={(u) => setActiveDrawer({ type: "edit", user: u })}
+                            onOpenPermissions={(u) => setActiveDrawer({ type: "permissions", user: u })}
+                            onResetPassword={(u) => setActiveDrawer({ type: "reset-password", user: u })}
                             onRevokeSessions={handleRevokeSessions}
                             onUnlockLogin={handleUnlockLogin}
                             onToggleStatus={(u) => handleToggleStatus(u)}
