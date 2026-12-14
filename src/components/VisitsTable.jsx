@@ -31,6 +31,8 @@ const getPaymentIcon = (method) => {
 };
 
 function VisitsTable({
+  canDeleteVisit = () => true,
+  canEditVisit = () => true,
   filters,
   masters = [],
   onDeleteVisit,
@@ -378,6 +380,8 @@ function VisitsTable({
           <tbody>
             {pagedVisits.map((visit) => {
               const isExpanded = expandedRowIds.has(visit.id);
+              const rowCanDelete = onDeleteVisit && canDeleteVisit(visit);
+              const rowCanEdit = onEditVisit && canEditVisit(visit);
               const debt = getVisitDebt(visit);
               const total = getVisitTransactionTotal(visit);
               const paymentIcon = getPaymentIcon(visit.payment);
@@ -440,13 +444,13 @@ function VisitsTable({
                           variant="ghost"
                           onClick={() => toggleRowExpanded(visit.id)}
                         />
-                        {!visit.readOnly ? <RowActionsMenu
+                        {!visit.readOnly && (rowCanDelete || rowCanEdit) ? <RowActionsMenu
                           className="payments-row-menu"
                           itemId={visit.id}
                           openMenuId={openActionMenuId}
                           setOpenMenuId={onToggleActionMenu}
-                          onDelete={onDeleteVisit ? () => onDeleteVisit(visit) : undefined}
-                          onEdit={onEditVisit ? () => onEditVisit(visit) : undefined}
+                          onDelete={rowCanDelete ? () => onDeleteVisit(visit) : undefined}
+                          onEdit={rowCanEdit ? () => onEditVisit(visit) : undefined}
                         /> : null}
                       </div>
                     </div>

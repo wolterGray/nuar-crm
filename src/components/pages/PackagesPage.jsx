@@ -413,6 +413,7 @@ function PackagesKpiGrid({
 
 function PackagesPage({
   canManagePackages = true,
+  canManageSales = canManagePackages,
   canViewSalonStats = true,
   packages = [],
   clientPackages = [],
@@ -631,10 +632,14 @@ function PackagesPage({
         ? "Поиск по шаблонам..."
         : "Поиск в архиве...";
 
+  const showSalesActions = packageTab === "active" && canManageSales;
+  const showTemplateActions = packageTab === "templates" && canManagePackages;
+  const showHeaderActions = showSalesActions || showTemplateActions;
+
   // Top action buttons for desktop header
-  const desktopHeaderActions = canManagePackages ? (
+  const desktopHeaderActions = showHeaderActions ? (
     <div className="packages-desktop-header-actions">
-      {packageTab === "active" && (
+      {showSalesActions && (
         <>
           <Button leftIcon="gift" variant="secondary" size="sm" onClick={onSellCertificate}>
             Продать сертификат
@@ -644,7 +649,7 @@ function PackagesPage({
           </Button>
         </>
       )}
-      {packageTab === "templates" && (
+      {showTemplateActions && (
         <Button leftIcon="plus" variant="primary" size="sm" onClick={onAdd}>
           Добавить шаблон
         </Button>
@@ -653,9 +658,9 @@ function PackagesPage({
   ) : null;
 
   // Mobile header action buttons
-  const mobileHeaderActions = canManagePackages ? (
+  const mobileHeaderActions = showHeaderActions ? (
     <div className="packages-mobile-actions-row">
-      {packageTab === "active" && (
+      {showSalesActions && (
         <div className="packages-mobile-actions-grid">
           <Button leftIcon="gift" variant="secondary" size="md" fullWidth onClick={onSellCertificate}>
             Сертификат
@@ -665,7 +670,7 @@ function PackagesPage({
           </Button>
         </div>
       )}
-      {packageTab === "templates" && (
+      {showTemplateActions && (
         <Button leftIcon="plus" variant="primary" size="md" fullWidth onClick={onAdd}>
           Добавить шаблон пакета
         </Button>
@@ -786,7 +791,7 @@ function PackagesPage({
                 <div className="packages-list">
                   {filteredActiveClientPackages.map((packageItem) => (
                     <ClientPackageCard
-                      canManage={canManagePackages}
+                      canManage={canManageSales}
                       key={packageItem.id}
                       clients={allClients}
                       packages={packages}
@@ -803,8 +808,8 @@ function PackagesPage({
                       icon="package"
                       title={search.trim() ? "Пакеты не найдены" : "Активных пакетов нет"}
                       description={search.trim() ? "Попробуйте изменить поисковый запрос" : "Клиенты пока не приобрели абонементы"}
-                      actionLabel={search.trim() ? "Очистить поиск" : canManagePackages ? "Продать пакет" : undefined}
-                      onAction={search.trim() ? () => setSearch("") : canManagePackages ? onSellPackage : undefined}
+                      actionLabel={search.trim() ? "Очистить поиск" : canManageSales ? "Продать пакет" : undefined}
+                      onAction={search.trim() ? () => setSearch("") : canManageSales ? onSellPackage : undefined}
                     />
                   )}
                 </div>
@@ -824,7 +829,7 @@ function PackagesPage({
                 <div className="packages-list">
                   {filteredActiveCertificates.map((certificate) => (
                     <CertificateCard
-                      canManage={canManagePackages}
+                      canManage={canManageSales}
                       key={certificate.id}
                       clients={allClients}
                       certificate={certificate}
@@ -840,8 +845,8 @@ function PackagesPage({
                       icon="gift"
                       title={search.trim() ? "Сертификаты не найдены" : "Активных сертификатов нет"}
                       description={search.trim() ? "Попробуйте изменить поисковый запрос" : "Оформите подарочный сертификат для клиента"}
-                      actionLabel={search.trim() ? "Очистить поиск" : canManagePackages ? "Продать сертификат" : undefined}
-                      onAction={search.trim() ? () => setSearch("") : canManagePackages ? onSellCertificate : undefined}
+                      actionLabel={search.trim() ? "Очистить поиск" : canManageSales ? "Продать сертификат" : undefined}
+                      onAction={search.trim() ? () => setSearch("") : canManageSales ? onSellCertificate : undefined}
                     />
                   )}
                 </div>
@@ -902,7 +907,7 @@ function PackagesPage({
                 <div className="packages-list">
                   {filteredArchivedClientPackages.map((packageItem) => (
                     <ClientPackageCard
-                      canManage={canManagePackages}
+                      canManage={canManageSales}
                       key={packageItem.id}
                       clients={allClients}
                       packages={packages}
@@ -938,7 +943,7 @@ function PackagesPage({
                 <div className="packages-list">
                   {filteredArchivedCertificates.map((certificate) => (
                     <CertificateCard
-                      canManage={canManagePackages}
+                      canManage={canManageSales}
                       key={certificate.id}
                       clients={allClients}
                       certificate={certificate}

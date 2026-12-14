@@ -405,6 +405,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Ordinary journal and standalone visit mutations reject package and certificate payments. The server checks active usage records even if a legacy visit payload lacks payment details. The financial workflow remains responsible for restoring or applying usage.
 - Verified with authenticated HTTP requests on isolated PostgreSQL. Legacy requests could not change canonical records, ordinary requests left package and certificate balances intact, and a competing deletion and financial edit left the visit and ledger consistent. ESLint, 474 frontend tests, 196 backend tests and the production build passed.
 
+### Financial access checks (2026-12-14)
+
+- Restricted cash operations to the existing shift-close permission, including visits written through alternate endpoints. Salon statistics grants view access. A user with assigned calendar access can edit an assigned journal visit when the persisted assignment and the replacement both include that employee.
+- Package and certificate sales and edits require client management or shift-close permission. The interface checks sales permissions and template permissions independently.
+- Applied payroll scope to the aggregated financial response and masked client and recipient contact fields when contact access is disabled. Matched payroll history scope with the dedicated payroll endpoint.
+- Verified seven permission configurations with authenticated HTTP requests on isolated PostgreSQL. Re-ran the legacy financial and calendar lifecycle checks. ESLint, 474 frontend tests, 197 backend tests and the production build passed.
+- Review of sensitive fields in individual payout and earning responses remains open.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

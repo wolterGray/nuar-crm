@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const { PERMISSIONS } = require('../constants/permissions');
 const { hasPermission } = require('../middleware/auth');
 const {canManagePackageFinance} = require('../routes/finance')._private;
+const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
+const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 
 test('RBAC Audit: Staff without CLIENTS_VIEW_CONTACTS gets masked client phone and email', () => {
   const { maskPhoneNumber, maskEmail } = require('../constants/permissions');
@@ -130,6 +132,30 @@ test('RBAC Audit: Client Packages and Certificates require authorization', () =>
     },
   };
   assert.equal(canManagePackageFinance(catalogEditor), false, 'Catalog editing alone cannot mutate sold financial assets');
+});
+
+test('Salon finance viewing does not grant cash operations, asset sales, or payroll access', () => {
+  const observer = {
+    employeeId: 7,
+    effectivePermissions: {[PERMISSIONS.FINANCE_VIEW_SALON_STATS]: true},
+  };
+  const cashier = {effectivePermissions: {[PERMISSIONS.FINANCE_DAY_CLOSE]: true}};
+  const operation = {recordType: 'operation'};
+
+  assert.equal(canManagePackageFinance(observer), false);
+  assert.equal(canManagePackageFinance(cashier), true);
+  assert.throws(() => assertCashOperationAccess(observer, null, operation), {status: 403});
+  assert.throws(() => assertCashOperationAccess(observer, {payload: operation}, {}), {status: 403});
+  assert.doesNotThrow(() => assertCashOperationAccess(cashier, operation));
+  assert.equal(getPayrollRecordScope(observer), null);
+  assert.deepEqual(getPayrollRecordScope({
+    ...observer,
+    effectivePermissions: {[PERMISSIONS.PAYOUTS_VIEW_OWN]: true},
+  }), {employeeId: 7});
+  assert.deepEqual(getPayrollRecordScope({
+    ...observer,
+    effectivePermissions: {[PERMISSIONS.PAYOUTS_VIEW_ALL]: true},
+  }), {});
 });
 
 test('RBAC Audit: Services catalog editing requires CATALOG_MANAGE', () => {

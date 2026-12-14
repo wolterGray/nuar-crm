@@ -136,6 +136,8 @@ function PaymentsPage({
   canManageDayClose = true,
   canViewSalonStats = true,
   canAddPayment = true,
+  canDeleteVisit,
+  canEditVisit,
   onAddPayment,
   onDeleteVisit,
   onEditVisit,
@@ -290,6 +292,8 @@ function PaymentsPage({
       <div className="payments-tab-content flex-1 min-h-0 h-full flex flex-col overflow-hidden">
         {effectiveTab === "journal" ? (
           <VisitsTable
+            canDeleteVisit={canDeleteVisit}
+            canEditVisit={canEditVisit}
             clientProfiles={clientProfiles}
             filters={filters}
             masters={masters}

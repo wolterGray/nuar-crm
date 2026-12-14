@@ -1,4 +1,6 @@
 const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsistency');
+const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
+const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
@@ -547,98 +549,63 @@ const buildCertificateData = (payload) => {
   };
 };
 
-const serializeClientPackage = (record, canViewContacts = true) => {
-  if (!record) return record;
-  const base = withStoredId(record);
-  const payload = base.payload && typeof base.payload === 'object' ? base.payload : {};
-  const clientName =
-    base.client ||
-    base.clientName ||
-    record.client?.name ||
-    payload.client ||
-    payload.clientName ||
-    null;
-  const packageName =
-    base.packageName ||
-    base.name ||
-    record.package?.name ||
-    payload.packageName ||
-    payload.name ||
-    null;
-  const service =
-    base.service ||
-    record.package?.service ||
-    payload.service ||
-    null;
-
-  const clientObj = record.client && typeof record.client === 'object' ? { ...record.client } : null;
-  if (clientObj && !canViewContacts) {
-    clientObj.phone = maskPhoneNumber(clientObj.phone);
-    clientObj.email = maskEmail(clientObj.email);
+const maskFinancialContacts = (record) => {
+  const masked = {...record};
+  for (const key of ['phone', 'clientPhone', 'recipientPhone']) {
+    if (key in masked) masked[key] = maskPhoneNumber(masked[key]);
   }
+  for (const key of ['email', 'clientEmail', 'recipientEmail']) {
+    if (key in masked) masked[key] = maskEmail(masked[key]);
+  }
+  for (const key of ['instagram', 'telegram', 'clientInstagram', 'clientTelegram', 'recipientInstagram', 'recipientTelegram']) {
+    if (masked[key]) masked[key] = '***';
+  }
+  return masked;
+};
 
-  const sanitizedPayload = canViewContacts
-    ? payload
-    : {
-        ...payload,
-        phone: maskPhoneNumber(payload.phone),
-        clientPhone: maskPhoneNumber(payload.clientPhone),
-        email: maskEmail(payload.email),
-      };
+const getFinancialAssetDisplayData = (record, canViewContacts) => {
+  const payload = objectPayload(record.payload);
+  if (canViewContacts) return withStoredId({...record, payload});
+
+  const maskedPayload = maskFinancialContacts(payload);
+  for (const key of ['client', 'recipient']) {
+    if (payload[key] && typeof payload[key] === 'object') {
+      maskedPayload[key] = maskFinancialContacts(objectPayload(payload[key]));
+    }
+  }
+  return withStoredId({...maskFinancialContacts(record), payload: maskedPayload});
+};
+
+const assetPersonName = (linkedPerson, storedName, legacyName) =>
+  storedName || linkedPerson?.name || (typeof legacyName === 'string' ? legacyName : legacyName?.name) || null;
+
+const serializeClientPackage = (record, canViewContacts) => {
+  if (!record) return record;
+  const base = getFinancialAssetDisplayData(record, canViewContacts);
+  const clientName = assetPersonName(record.client, base.clientName, base.client);
+  const client = record.client && !canViewContacts ? maskFinancialContacts(record.client) : record.client;
 
   return {
     ...base,
-    client: clientName,
+    client: client || clientName,
     clientName,
-    packageName,
-    service,
-    ...(clientObj ? { client: clientObj } : {}),
-    payload: sanitizedPayload,
+    packageName: base.packageName || base.name || record.package?.name || null,
+    service: base.service || record.package?.service || null,
   };
 };
 
-const serializeCertificate = (record, canViewContacts = true) => {
+const serializeCertificate = (record, canViewContacts) => {
   if (!record) return record;
-  const base = withStoredId(record);
-  const payload = base.payload && typeof base.payload === 'object' ? base.payload : {};
-  const clientName =
-    base.client ||
-    base.clientName ||
-    record.client?.name ||
-    payload.client ||
-    payload.clientName ||
-    null;
-  const recipientName =
-    base.recipient ||
-    base.recipientName ||
-    record.recipient?.name ||
-    payload.recipient ||
-    payload.recipientName ||
-    null;
+  const base = getFinancialAssetDisplayData(record, canViewContacts);
+  const clientName = assetPersonName(record.client, base.clientName, base.client);
+  const recipientName = assetPersonName(record.recipient, base.recipientName, base.recipient);
 
-  const sanitizedPayload = canViewContacts
-    ? payload
-    : {
-        ...payload,
-        phone: maskPhoneNumber(payload.phone),
-        clientPhone: maskPhoneNumber(payload.clientPhone),
-        email: maskEmail(payload.email),
-        recipientPhone: maskPhoneNumber(payload.recipientPhone),
-      };
-
-  return {
-    ...base,
-    client: clientName,
-    clientName,
-    recipient: recipientName,
-    recipientName,
-    payload: sanitizedPayload,
-  };
+  return {...base, client: clientName, clientName, recipient: recipientName, recipientName};
 };
 
 const canManagePackageFinance = (auth) =>
   hasPermission(auth, PERMISSIONS.CLIENTS_MANAGE) ||
-  hasPermission(auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  hasPermission(auth, PERMISSIONS.FINANCE_DAY_CLOSE);
 
 const requirePackageFinanceManage = (req, res, next) => {
   if (canManagePackageFinance(req.auth)) {
@@ -684,6 +651,8 @@ const validateDayCloseRecordData = (data) => {
 
 // ==================== Financial core endpoint ====================
 router.get('/financial-state', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_STATS), async (req, res) => {
+  const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
+  const payrollScope = getPayrollRecordScope(req.auth);
   try {
     const [
       packages,
@@ -702,15 +671,15 @@ router.get('/financial-state', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_
         include: { client: true, recipient: true },
       }),
       prisma.dayCloseRecord.findMany({ orderBy: { date: 'desc' } }),
-      prisma.payrollRecord.findMany({ orderBy: { paidAt: 'desc' } }),
+      payrollScope ? prisma.payrollRecord.findMany({where: payrollScope, orderBy: {paidAt: 'desc'}}) : [],
     ]);
 
     res.json({
       success: true,
       data: {
         packages: packages.map(withStoredId),
-        clientPackages: clientPackages.map(serializeClientPackage),
-        certificates: certificates.map(serializeCertificate),
+        clientPackages: clientPackages.map((record) => serializeClientPackage(record, canViewContacts)),
+        certificates: certificates.map((record) => serializeCertificate(record, canViewContacts)),
         dayCloseRecords: dayCloseRecords.map(withStoredId),
         payrollRecords: payrollRecords.map(withStoredId),
       },
@@ -1208,12 +1177,40 @@ router.get('/day-close-records', requirePermission(PERMISSIONS.FINANCE_VIEW_SALO
   respond(res, prisma.dayCloseRecord.findMany({ orderBy: { date: 'desc' } }).then((records) => records.map(withStoredId)));
 });
 
+const canManageAllJournalVisits = (auth) =>
+  hasPermission(auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
+  hasPermission(auth, PERMISSIONS.FINANCE_DAY_CLOSE);
+
+const hasJournalAssignment = (visit, employee) => {
+  const {employeeId, masterId, staffId, ...assignment} = objectPayload(visit.payload);
+  return recordBelongsToEmployee({
+    employeeId: visit.employeeId || employeeId || masterId || staffId,
+    payload: assignment,
+  }, employee);
+};
+
+const assertJournalWriteAccess = async (db, auth, payload, current = null) => {
+  const target = buildVisitData(payload);
+  assertCashOperationAccess(auth, current, target);
+  if (canManageAllJournalVisits(auth)) return;
+
+  const employee = await resolveScopedEmployee(db, auth);
+  if (
+    !employee ||
+    (current && !hasJournalAssignment(current, employee)) ||
+    !hasJournalAssignment(target, employee)
+  ) {
+    throw Object.assign(new Error('Доступ запрещён: можно изменять только назначенные на себя визиты'), {status: 403});
+  }
+
+  if (!payload.employeeId && !payload.masterId) {
+    payload.employeeId = employee.id;
+  }
+};
+
 // ==================== Financial Visit Journal ====================
 router.post('/visits/journal/financial', async (req, res) => {
-  const canManageAll =
-    hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAll = canManageAllJournalVisits(req.auth);
   const canManageAssigned = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED);
 
   if (!canManageAll && !canManageAssigned) {
@@ -1221,18 +1218,6 @@ router.post('/visits/journal/financial', async (req, res) => {
   }
 
   const visitPayload = { ...(req.body?.visit ?? req.body ?? {}) };
-  if (!canManageAll) {
-    if (visitPayload.recordType === 'operation') {
-      return res.status(403).json({ success: false, error: 'Создание кассовых операций недоступно для роли сотрудника' });
-    }
-    const scopedEmployee = await resolveScopedEmployee(prisma, req.auth);
-    if (!scopedEmployee || !recordBelongsToEmployee({ payload: visitPayload }, scopedEmployee)) {
-      return res.status(403).json({ success: false, error: 'Доступ запрещён: можно добавлять визиты только для себя' });
-    }
-    if (!visitPayload.employeeId && !visitPayload.masterId) {
-      visitPayload.employeeId = scopedEmployee.id;
-    }
-  }
 
   const usesPackage = isPackageCompletePayment(visitPayload);
   const usesCertificate = isCertificateCompletePayment(visitPayload);
@@ -1245,6 +1230,7 @@ router.post('/visits/journal/financial', async (req, res) => {
 
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-journal-financial-visit', async (tx) => {
+      await assertJournalWriteAccess(tx, req.auth, visitPayload);
       const visit = await tx.visit.create({ data: buildVisitData(visitPayload) });
       let clientPackage = null;
       let clientPackageUsage = null;
@@ -1312,10 +1298,7 @@ router.post('/visits/journal/financial', async (req, res) => {
 });
 
 router.put('/visits/journal/:id/financial', async (req, res) => {
-  const canManageAll =
-    hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAll = canManageAllJournalVisits(req.auth);
   const canManageAssigned = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED);
 
   if (!canManageAll && !canManageAssigned) {
@@ -1347,25 +1330,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
         throw error;
       }
 
-      if (!canManageAll) {
-        const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
-        const targetRecord = {
-          ...visit,
-          payload: { ...(visit.payload || {}), ...visitPayload },
-        };
-        if (
-          !scopedEmployee ||
-          !recordBelongsToEmployee(visit, scopedEmployee) ||
-          !recordBelongsToEmployee(targetRecord, scopedEmployee)
-        ) {
-          const error = new Error('Доступ запрещён: нельзя изменять визиты других мастеров');
-          error.status = 403;
-          throw error;
-        }
-        if (!visitPayload.employeeId && !visitPayload.masterId) {
-          visitPayload.employeeId = scopedEmployee.id;
-        }
-      }
+      await assertJournalWriteAccess(tx, req.auth, visitPayload, visit);
 
       await assertStandaloneVisitMutation(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
@@ -1586,10 +1551,7 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
 });
 
 router.post('/visits/journal', async (req, res) => {
-  const canManageAll =
-    hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAll = canManageAllJournalVisits(req.auth);
   const canManageAssigned = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED);
 
   if (!canManageAll && !canManageAssigned) {
@@ -1597,18 +1559,6 @@ router.post('/visits/journal', async (req, res) => {
   }
 
   const payload = { ...(req.body ?? {}) };
-  if (!canManageAll) {
-    if (payload.recordType === 'operation') {
-      return res.status(403).json({ success: false, error: 'Создание кассовых операций недоступно для роли сотрудника' });
-    }
-    const scopedEmployee = await resolveScopedEmployee(prisma, req.auth);
-    if (!scopedEmployee || !recordBelongsToEmployee({ payload }, scopedEmployee)) {
-      return res.status(403).json({ success: false, error: 'Доступ запрещён: можно добавлять визиты только для себя' });
-    }
-    if (!payload.employeeId && !payload.masterId) {
-      payload.employeeId = scopedEmployee.id;
-    }
-  }
 
   try {
     validateVisitPayload(payload);
@@ -1618,6 +1568,7 @@ router.post('/visits/journal', async (req, res) => {
   }
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-journal-visit', async (tx) => {
+      await assertJournalWriteAccess(tx, req.auth, payload);
       const visit = await tx.visit.create({ data: buildVisitData(payload) });
       if (payload.status === 'completed') {
         await syncEmployeeEarningForCompletedVisit(tx, req, visit);
@@ -1646,10 +1597,7 @@ router.post('/visits/journal', async (req, res) => {
 });
 
 router.put('/visits/journal/:id', async (req, res) => {
-  const canManageAll =
-    hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE) ||
-    hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
+  const canManageAll = canManageAllJournalVisits(req.auth);
   const canManageAssigned = hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED);
 
   if (!canManageAll && !canManageAssigned) {
@@ -1671,25 +1619,7 @@ router.put('/visits/journal/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
-      if (!canManageAll) {
-        const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
-        const targetRecord = {
-          ...before,
-          payload: { ...(before.payload || {}), ...payload },
-        };
-        if (
-          !scopedEmployee ||
-          !recordBelongsToEmployee(before, scopedEmployee) ||
-          !recordBelongsToEmployee(targetRecord, scopedEmployee)
-        ) {
-          const error = new Error('Доступ запрещён: нельзя изменять визиты других мастеров');
-          error.status = 403;
-          throw error;
-        }
-        if (!payload.employeeId && !payload.masterId) {
-          payload.employeeId = scopedEmployee.id;
-        }
-      }
+      await assertJournalWriteAccess(tx, req.auth, payload, before);
       await assertStandaloneVisitMutation(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       assertNoAssetPayment(payload);

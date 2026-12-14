@@ -174,6 +174,7 @@ export function canViewPage(page, user) {
       // Salon-wide revenue and all payroll or assigned employee's visit payments
       return (
         hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS) ||
+        hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE) ||
         hasPermission(user, PERMISSIONS.PAYOUTS_VIEW_ALL) ||
         hasPermission(user, PERMISSIONS.PAYOUTS_VIEW_OWN)
       );
@@ -198,7 +199,9 @@ export function canViewPage(page, user) {
       return (
         role === "staff" ||
         hasPermission(user, PERMISSIONS.CATALOG_MANAGE) ||
-        hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)
+        hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS) ||
+        hasPermission(user, PERMISSIONS.CLIENTS_MANAGE) ||
+        hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)
       );
 
     case "masters":

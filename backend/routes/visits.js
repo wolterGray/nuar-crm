@@ -48,6 +48,7 @@ const {
 } = require('../utils/crudHelpers');
 
 const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
+const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
@@ -1405,6 +1406,7 @@ router.post('/visits/complete', async (req, res) => {
       }
 
       const existingVisit = await findLinkedCalendarVisit(tx, calendarEntry);
+      assertCashOperationAccess(req.auth, existingVisit, visitPayload);
       if (calendarEntry.status === 'completed' && existingVisit) {
         const [visitWithEarning, clientPackageUsage, certificateUsage] = await Promise.all([
           tx.visit.findUnique({
@@ -1802,6 +1804,7 @@ router.post('/visits/update-completed', async (req, res) => {
 
       previousCalendarEntry = calendarEntry;
       await findLinkedCalendarVisit(tx, calendarEntry, visitId);
+      assertCashOperationAccess(req.auth, visit, visitPayload);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
       assertRecordVersion(
         calendarEntry,
@@ -2146,6 +2149,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       }
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
+      assertCashOperationAccess(req.auth, visit);
       assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
       const calendarEntryPatch = body.calendarEntryPatch;
@@ -2492,6 +2496,7 @@ router.put('/visits/:id', async (req, res) => {
         }
       }
       before = current;
+      assertCashOperationAccess(req.auth, current);
       await assertStandaloneVisitMutation(tx, current);
       await assertNoActiveAssetUsage(tx, current);
       const saved = await updateWithVersion(tx.visit, {
@@ -2522,6 +2527,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
         error.status = 404;
         throw error;
       }
+      assertCashOperationAccess(req.auth, before);
       await assertStandaloneVisitMutation(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);

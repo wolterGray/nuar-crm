@@ -139,7 +139,8 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
         </PageSuspense>
       );
 
-    case "payments":
+    case "payments": {
+      const canManageCash = hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE);
       return (
         <PageSuspense>
           <PaymentsPage
@@ -156,15 +157,20 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             reopenDayClose={props.reopenDayClose}
             removeDayClose={props.removeDayClose}
             visits={props.filteredPaymentRows}
-            canManageDayClose={hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)}
+            canManageDayClose={canManageCash}
             canViewSalonStats={hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
-            canAddPayment={
-              hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE) ||
-              hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)
-            }
+            canAddPayment={canManageCash}
+            canEditVisit={(visit) => {
+              if (visit.recordType === "operation") return canManageCash;
+              if (!visit.calendarEntryId && canManageCash) return true;
+              return canPerform("edit", "calendar_entry", visit, user);
+            }}
+            canDeleteVisit={(visit) => canManageCash && (
+              !visit.calendarEntryId || hasPermission(user, PERMISSIONS.CALENDAR_DELETE)
+            )}
             onAddPayment={props.openCreatePayment}
-            onDeleteVisit={canPerform("delete", "visit", null, user) ? props.deletePaymentRow : null}
-            onEditVisit={canPerform("edit", "visit", null, user) ? props.editPaymentRow : null}
+            onDeleteVisit={props.deletePaymentRow}
+            onEditVisit={props.editPaymentRow}
             onFilterChange={props.onPaymentFilterChange}
             onOpenCalendarIssue={props.openCalendarIssue}
             onResetFilters={props.onPaymentFiltersReset}
@@ -172,6 +178,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
           />
         </PageSuspense>
       );
+    }
 
     case "my-earnings":
       return (
@@ -254,6 +261,10 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
         <PageSuspense>
           <PackagesPage
             canManagePackages={hasPermission(user, PERMISSIONS.CATALOG_MANAGE)}
+            canManageSales={
+              hasPermission(user, PERMISSIONS.CLIENTS_MANAGE) ||
+              hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)
+            }
             canViewSalonStats={hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
             packages={props.packagesCatalog}
             clientPackages={props.clientPackages}

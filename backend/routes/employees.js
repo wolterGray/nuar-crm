@@ -4,6 +4,7 @@ const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
+const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const { recordErrorEvent, recordAuditLog } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {
@@ -335,17 +336,10 @@ router.delete('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANA
 
 router.get('/payroll-records', async (req, res) => {
   try {
-    const canViewAll = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL);
-    const canViewOwn = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_OWN);
-
-    if (!canViewAll && !canViewOwn) {
+    const where = getPayrollRecordScope(req.auth);
+    if (!where) {
       return res.status(403).json({ success: false, error: 'Доступ к выплатам запрещён' });
     }
-
-    const userEmpId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
-    const where = (!canViewAll && canViewOwn)
-      ? { employeeId: userEmpId ?? -1 }
-      : {};
 
     const records = await prisma.payrollRecord.findMany({
       where,
