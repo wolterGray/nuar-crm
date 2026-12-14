@@ -13,7 +13,7 @@ const {
 const {getScopedClientIds} = require('../utils/employeeScope');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {recordAuditLog} = require('../services/loggingService');
-const {deleteWithVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
+const {assertRecordVersion, deleteWithVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
 const {getHttpErrorResponse} = require('../utils/httpErrors');
 
 const buildClientData = (body) => ({
@@ -55,10 +55,10 @@ const sanitizeClientRecord = (client, canViewContacts) => {
   };
 };
 
-const canAccessClient = async (req, clientId) => {
+const canAccessClient = async (req, clientId, db = prisma) => {
   if (hasPermission(req.auth, PERMISSIONS.CALENDAR_VIEW_ALL)) return true;
   if (!clientId) return false;
-  const clientIds = await getScopedClientIds(prisma, req.auth);
+  const clientIds = await getScopedClientIds(db, req.auth);
   return clientIds.includes(Number(clientId));
 };
 
@@ -195,12 +195,11 @@ router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), asy
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-client', async (tx) => {
       const expectedUpdatedAt = getRequestVersion(req);
-      const before = await tx.client.findUnique({where: {id}});
       const record = await deleteWithVersion(tx.client, {expectedUpdatedAt, id});
       await recordAuditLog(tx, req, {
         action: 'delete/archive client',
         after: null,
-        before,
+        before: record,
         entity: 'Client',
         entityId: id,
       });
@@ -287,13 +286,17 @@ router.put('/communication-log/:id', requirePermission(PERMISSIONS.CLIENTS_MANAG
 });
 
 router.delete('/communication-log/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), async (req, res) => {
-  const id = Number(req.params.id);
-  const existing = await prisma.communicationLog.findUnique({where: {id}});
-  if (!existing) return res.status(404).json({success: false, error: 'Communication log not found'});
-  if (existing.clientId && !(await canAccessClient(req, existing.clientId))) return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
+  const id = getRouteId(req, res);
+  if (id === null) return;
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-communication-log', async (tx) => {
-      const deleted = await deleteWithVersion(tx.communicationLog, {expectedUpdatedAt: getRequestVersion(req), id});
+      const existing = await tx.communicationLog.findUnique({where: {id}});
+      if (!existing) throw Object.assign(new Error('Communication log not found'), {status: 404});
+      if (existing.clientId && !(await canAccessClient(req, existing.clientId, tx))) {
+        throw Object.assign(new Error('Доступ к клиенту запрещён'), {status: 403});
+      }
+      assertRecordVersion(existing, getRequestVersion(req));
+      const deleted = await deleteWithVersion(tx.communicationLog, {id, expectedUpdatedAt: existing.updatedAt});
       await recordAuditLog(tx, req, {action: 'delete communication log', before: deleted, entity: 'CommunicationLog', entityId: id});
       return withStoredId(deleted);
     });

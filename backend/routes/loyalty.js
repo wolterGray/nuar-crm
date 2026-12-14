@@ -33,6 +33,7 @@ const {
 } = require('../services/loyaltyService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {assertRecordVersion, deleteWithVersion, getRequestVersion} = require('../domain/optimisticConcurrency');
 
 const {getScopedClientIds} = require('../utils/employeeScope');
 const router = express.Router();
@@ -435,7 +436,10 @@ router.delete('/loyalty/reward-templates/:templateId', requireLoyaltyAdmin, asyn
   try {
     const templateId = parseId(req.params.templateId, 'templateId');
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-loyalty-reward-template', async (tx) => {
-      const template = await tx.loyaltyRewardTemplate.delete({where: {id: templateId}});
+      const template = await deleteWithVersion(tx.loyaltyRewardTemplate, {
+        id: templateId,
+        expectedUpdatedAt: getRequestVersion(req),
+      });
       const serialized = serializeRewardTemplate(template);
       await recordLoyaltyAudit(tx, req, {action: 'delete loyalty reward template', before: serialized, entityId: templateId});
       return serialized;
@@ -676,7 +680,10 @@ router.delete('/loyalty/rewards/:rewardId', requireLoyaltyAdmin, async (req, res
   try {
     const rewardId = parseId(req.params.rewardId, 'rewardId');
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-loyalty-gift', async (tx) => {
-      const reward = await tx.loyaltyReward.delete({where: {id: rewardId}});
+      const reward = await deleteWithVersion(tx.loyaltyReward, {
+        id: rewardId,
+        expectedUpdatedAt: getRequestVersion(req),
+      });
       const serialized = serializeReward(reward);
       await recordLoyaltyAudit(tx, req, {action: 'delete loyalty gift', before: serialized, entityId: rewardId});
       return serialized;
@@ -830,7 +837,8 @@ router.delete('/loyalty/cards/:cardId', requireLoyaltyAdmin, async (req, res) =>
         },
       });
       if (!before) throw validationError('Loyalty card not found', 404);
-      await tx.loyaltyCard.delete({ where: { id: cardId } });
+      assertRecordVersion(before, getRequestVersion(req));
+      await deleteWithVersion(tx.loyaltyCard, {id: cardId, expectedUpdatedAt: before.updatedAt});
       await recordLoyaltyAudit(tx, req, {
         action: 'delete loyalty card',
         before: serializeAdminCard(before),

@@ -156,6 +156,7 @@ const serializeReward = (reward) => ({
   status: normalizeStatus(reward.status) || 'available',
   tier: normalizeTier(reward.snapshotTier),
   type: reward.snapshotType,
+  updatedAt: reward.updatedAt,
   value: reward.snapshotValue === null || reward.snapshotValue === undefined
     ? null
     : Number(reward.snapshotValue),
@@ -171,6 +172,7 @@ const serializeRewardTemplate = (template) => ({
   requiresOwnerApproval: Boolean(template.requiresOwnerApproval),
   rewardType: template.rewardType,
   tier: normalizeTier(template.tier),
+  updatedAt: template.updatedAt,
   value: template.value === null || template.value === undefined ? null : Number(template.value),
   weight: template.weight,
 });

@@ -30,16 +30,21 @@ const handleResponse = async (response, label) => {
 
 const jsonRequest = async (
   path,
-  {body, idempotent = false, label, method = "GET", publicRequest = false} = {},
+  {body, idempotent = false, label, method = "GET", publicRequest = false, updatedAt} = {},
 ) => {
   const headers = publicRequest ? {} : await authHeaders();
   const requestHeaders = idempotent
-    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body ?? {})}
+    ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, {body, updatedAt})}
     : {};
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     cache: "no-store",
     method,
-    headers: {"Content-Type": "application/json", ...headers, ...requestHeaders},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...requestHeaders,
+      ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -116,11 +121,12 @@ export const updateLoyaltyRewardTemplate = (templateId, body) =>
     method: "PATCH",
   });
 
-export const deleteLoyaltyRewardTemplate = (templateId) =>
+export const deleteLoyaltyRewardTemplate = (templateId, updatedAt) =>
   jsonRequest(`/api/loyalty/reward-templates/${templateId}`, {
     idempotent: true,
     label: "Delete loyalty reward template",
     method: "DELETE",
+    updatedAt,
   });
 
 export const redeemIssuedLoyaltyReward = (rewardId, body = {}) =>
@@ -178,11 +184,12 @@ export const updateLoyaltyCardStatus = (cardId, body) =>
     method: "PATCH",
   });
 
-export const deleteLoyaltyCard = (cardId) =>
+export const deleteLoyaltyCard = (cardId, updatedAt) =>
   jsonRequest(`/api/loyalty/cards/${cardId}`, {
     idempotent: true,
     label: "Delete loyalty card",
     method: "DELETE",
+    updatedAt,
   });
 
 export const awardLoyaltyGift = (cardId, body) =>
@@ -193,9 +200,10 @@ export const awardLoyaltyGift = (cardId, body) =>
     method: "POST",
   });
 
-export const deleteLoyaltyGift = (rewardId) =>
+export const deleteLoyaltyGift = (rewardId, updatedAt) =>
   jsonRequest(`/api/loyalty/rewards/${rewardId}`, {
     idempotent: true,
     label: "Delete loyalty gift",
     method: "DELETE",
+    updatedAt,
   });

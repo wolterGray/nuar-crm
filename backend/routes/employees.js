@@ -250,8 +250,9 @@ router.delete('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE),
       const existingPayload = existing.payload && typeof existing.payload === 'object'
         ? existing.payload
         : {};
-      const saved = await tx.employee.update({
-        where: {id},
+      const saved = await updateWithVersion(tx.employee, {
+        id,
+        payload: {expectedUpdatedAt: existing.updatedAt},
         data: {
           status: 'Удален',
           siteVisible: false,

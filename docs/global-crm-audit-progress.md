@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, day-close, payroll and employee payouts have been checked. Other destructive routes remain under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes and loyalty deletes have been checked. Site CMS reset and image deletion remain under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -368,6 +368,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Single and batch payout deletions check record versions at the write. Batch history confirmation holds the same set of records throughout the dialog. Request keys now distinguish retries for different reviewed versions.
 - Local PostgreSQL checks covered concurrent close and mark-paid requests, stale edits and reopen attempts, payout creation after an earning changed, concurrent attempts to pay the same earning, and atomic history deletion. A competing payout also blocked deletion of its earning. Re-ran the calendar and financial journal scenarios.
 - ESLint, 469 frontend tests, 191 backend tests and the production build passed. Browser verification remains open.
+
+### Operational and loyalty deletion checks (2026-12-14)
+
+- Task, note, supply, message-template, communication-log and employee archive writes compare the reviewed version in the mutation. Note restore and permanent deletion check current access and trash state inside the transaction. Completed permanent deletes and communication-log deletes can replay their stored result after the row is gone.
+- Note autosave, revision restore and checklist transfer compare the version at the write. Trashing and restoring a note advance its edit version, so a delayed autosave from before the trash action is rejected. Waitlist delete and restore check access and version inside the transaction and preserve the original status on repeated requests.
+- Loyalty card, reward and reward-template deletion use the versions displayed in the club admin. A reward template can still be deleted without removing gifts already issued from it.
+- Local PostgreSQL HTTP checks covered stale deletes, employee archival, concurrent note autosave, note and waitlist restore, checklist transfer, successful retry after deletion and issued gifts surviving template deletion. ESLint, 472 frontend tests, 191 backend tests and the production build passed. Browser verification remains open.
 
 ## Measured performance candidates
 

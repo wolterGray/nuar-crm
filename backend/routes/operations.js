@@ -9,11 +9,19 @@ const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingCl
 const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {recordAuditLog} = require('../services/loggingService');
-const {assertRecordVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
+const {
+  assertRecordVersion,
+  deleteWithVersion,
+  getRequestVersion,
+  parseRecordVersion,
+  staleWriteError,
+  updateWithVersion,
+} = require('../domain/optimisticConcurrency');
 const {ensureNoteTables} = require('../utils/noteTables');
 const {
   respond,
   cleanOptionalString,
+  getRouteId,
   withStoredId,
 } = require('../utils/crudHelpers');
 
@@ -444,7 +452,8 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
         error.status = 403;
         throw error;
       }
-      assertRecordVersion(existing, sourceUpdatedAt || getRequestVersion(req));
+      const sourceVersion = parseRecordVersion(sourceUpdatedAt, 'sourceUpdatedAt') ?? getRequestVersion(req);
+      assertRecordVersion(existing, sourceVersion);
 
       const rawPayload = objectPayload(existing.payload);
       const nestedPayload = objectPayload(rawPayload.payload);
@@ -539,9 +548,10 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
       if (updatedStatus) updateData.status = updatedStatus;
       if (updatedCompleted !== undefined) updateData.completed = updatedCompleted;
 
-      const updatedSourceTask = await tx.task.update({
-        where: { id: existing.id },
+      const updatedSourceTask = await updateWithVersion(tx.task, {
+        id: existing.id,
         data: updateData,
+        payload: {expectedUpdatedAt: existing.updatedAt},
       });
 
       // 2. Create target standalone task
@@ -644,31 +654,44 @@ router.put('/tasks/:id', async (req, res) => {
 });
 
 router.delete('/tasks/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  const existing = await prisma.task.findUnique({where: {id}});
-  if (isNote(existing)) {
-    if (!canAccessNote(req.auth, existing)) return denyAccess(res);
-    const payload = {...notePayload(existing), deletedAt: new Date().toISOString()};
-    try {
-      const {replayed, result} = await executeIdempotentMutation(prisma, req, 'trash-note', async (tx) => {
-        assertRecordVersion(existing, getRequestVersion(req));
-        const saved = await tx.task.update({data: {payload, status: 'deleted'}, where: {id}});
+  const id = getRouteId(req, res);
+  if (id === null) return;
+
+  try {
+    const target = await prisma.task.findUnique({where: {id}, select: {type: true}});
+    const trash = isNote(target);
+    if (!trash && !isOwnerAuth(req.auth)) return denyAccess(res);
+
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, trash ? 'trash-note' : 'delete-task', async (tx) => {
+      const existing = await tx.task.findUnique({where: {id}});
+      if (!existing) throw Object.assign(new Error('Task not found'), {status: 404});
+      if (isNote(existing) !== trash) throw staleWriteError();
+      if (trash && !canAccessNote(req.auth, existing)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
+      assertRecordVersion(existing, getRequestVersion(req));
+
+      if (trash) {
+        const payload = notePayload(existing);
+        if (payload.deletedAt) return withStoredId(existing);
+        const saved = await updateWithVersion(tx.task, {
+          id,
+          payload: {expectedUpdatedAt: existing.updatedAt},
+          data: {
+            payload: {
+              ...payload,
+              deletedAt: new Date().toISOString(),
+              noteVersion: (Number(payload.noteVersion) || 0) + 1,
+            },
+            status: 'deleted',
+          },
+        });
         await recordAuditLog(tx, req, {action: 'move note to trash', after: saved, before: existing, entity: 'Task', entityId: id});
         return withStoredId(saved);
-      });
-      if (replayed) res.set('Idempotency-Replayed', 'true');
-      return res.json({success: true, data: result});
-    } catch (error) {
-      const response = getHttpErrorResponse(error);
-      return res.status(response.status).json({success: false, error: response.message});
-    }
-  }
-  if (!isOwnerAuth(req.auth)) return denyAccess(res);
-  try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-task', async (tx) => {
-      assertRecordVersion(existing, getRequestVersion(req));
-      const deleted = await tx.task.delete({where: {id}});
-      await recordAuditLog(tx, req, {action: 'delete task', before: existing, entity: 'Task', entityId: id});
+      }
+
+      const deleted = await deleteWithVersion(tx.task, {id, expectedUpdatedAt: existing.updatedAt});
+      await recordAuditLog(tx, req, {action: 'delete task', before: deleted, entity: 'Task', entityId: id});
       return withStoredId(deleted);
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -719,6 +742,7 @@ router.patch('/notes/:id', async (req, res) => {
         throw error;
       }
 
+      if (notePayload(existing).deletedAt) throw staleWriteError();
       await saveRevisionIfDue(tx, existing);
       const incomingPayload = objectPayload(req.body?.payload);
       const requestedVisibility = String(incomingPayload.visibility || currentPayload.visibility || '').toLowerCase();
@@ -734,8 +758,9 @@ router.patch('/notes/:id', async (req, res) => {
         noteVersion: currentVersion + 1,
       };
       const content = req.body?.note ?? req.body?.description ?? existing.note ?? existing.description;
-      const saved = await tx.task.update({
-        where: {id},
+      const saved = await updateWithVersion(tx.task, {
+        id,
+        payload: {expectedUpdatedAt: existing.updatedAt},
         data: {
           description: content,
           note: content,
@@ -771,16 +796,26 @@ router.get('/notes-trash', async (req, res) => {
 });
 
 router.post('/notes/:id/restore', async (req, res) => {
-  const id = Number(req.params.id);
+  const id = getRouteId(req, res);
+  if (id === null) return;
+
   try {
-    const existing = await prisma.task.findUnique({where: {id}});
-    if (!existing || !isNote(existing)) return res.status(404).json({success: false, error: 'Note not found'});
-    if (!canAccessNote(req.auth, existing)) return denyAccess(res);
-    const payload = {...notePayload(existing)};
-    delete payload.deletedAt;
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'restore-note', async (tx) => {
+      const existing = await tx.task.findUnique({where: {id}});
+      if (!isNote(existing)) throw Object.assign(new Error('Note not found'), {status: 404});
+      if (!canAccessNote(req.auth, existing)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
       assertRecordVersion(existing, getRequestVersion(req));
-      const saved = await tx.task.update({where: {id}, data: {payload, status: 'active'}});
+      const payload = {...notePayload(existing)};
+      if (!payload.deletedAt) return withStoredId(existing);
+      delete payload.deletedAt;
+      payload.noteVersion = (Number(payload.noteVersion) || 0) + 1;
+      const saved = await updateWithVersion(tx.task, {
+        id,
+        payload: {expectedUpdatedAt: existing.updatedAt},
+        data: {payload, status: 'active'},
+      });
       await recordAuditLog(tx, req, {action: 'restore note', after: saved, before: existing, entity: 'Task', entityId: id});
       return withStoredId(saved);
     });
@@ -793,17 +828,22 @@ router.post('/notes/:id/restore', async (req, res) => {
 });
 
 router.delete('/notes/:id/permanent', async (req, res) => {
-  const id = Number(req.params.id);
+  const id = getRouteId(req, res);
+  if (id === null) return;
+
   try {
-    const existing = await prisma.task.findUnique({where: {id}});
-    if (!existing || !isNote(existing) || !notePayload(existing).deletedAt) {
-      return res.status(404).json({success: false, error: 'Deleted note not found'});
-    }
-    if (!canAccessNote(req.auth, existing)) return denyAccess(res);
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-note-permanently', async (tx) => {
+      const existing = await tx.task.findUnique({where: {id}});
+      if (!isNote(existing)) throw Object.assign(new Error('Deleted note not found'), {status: 404});
+      if (!canAccessNote(req.auth, existing)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
       assertRecordVersion(existing, getRequestVersion(req));
-      await tx.task.delete({where: {id}});
-      await recordAuditLog(tx, req, {action: 'delete note permanently', before: existing, entity: 'Task', entityId: id});
+      if (!notePayload(existing).deletedAt) {
+        throw Object.assign(new Error('Deleted note not found'), {status: 404});
+      }
+      const deleted = await deleteWithVersion(tx.task, {id, expectedUpdatedAt: existing.updatedAt});
+      await recordAuditLog(tx, req, {action: 'delete note permanently', before: deleted, entity: 'Task', entityId: id});
       return {id};
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -878,9 +918,11 @@ router.post('/notes/:id/revisions/:revisionId/restore', async (req, res) => {
         error.status = 404;
         throw error;
       }
+      if (notePayload(existing).deletedAt) throw staleWriteError();
       await saveRevisionIfDue(tx, existing);
-      const saved = await tx.task.update({
-        where: {id},
+      const saved = await updateWithVersion(tx.task, {
+        id,
+        payload: {expectedUpdatedAt: existing.updatedAt},
         data: {
           description: revision.content,
           note: revision.content,
@@ -1107,12 +1149,6 @@ router.delete('/waitlist/:id', async (req, res) => {
   if (!Number.isFinite(id)) {
     return res.status(400).json({ success: false, error: 'Invalid ID' });
   }
-  const existing = await prisma.waitlistEntry.findUnique({ where: { id } });
-  if (!existing) {
-    return res.status(404).json({ success: false, error: 'Запись не найдена' });
-  }
-  if (!canAccessWaitlistEntry(req.auth, existing)) return denyAccess(res);
-
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-waitlist-entry', async (tx) => {
       const before = await tx.waitlistEntry.findUnique({where: {id}});
@@ -1121,12 +1157,16 @@ router.delete('/waitlist/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
+      if (!canAccessWaitlistEntry(req.auth, before)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       const existingPayload = before.payload && typeof before.payload === 'object' ? before.payload : {};
+      if (before.status === 'deleted' || existingPayload.deletedAt) return withStoredId(before);
       const updated = await updateWithVersion(tx.waitlistEntry, {
         id,
-        payload: {expectedUpdatedAt},
+        payload: {expectedUpdatedAt: before.updatedAt},
         data: {
           payload: {
             ...existingPayload,
@@ -1160,12 +1200,6 @@ router.post('/waitlist/:id/restore', async (req, res) => {
   if (!Number.isFinite(id)) {
     return res.status(400).json({ success: false, error: 'Invalid ID' });
   }
-  const existing = await prisma.waitlistEntry.findUnique({ where: { id } });
-  if (!existing) {
-    return res.status(404).json({ success: false, error: 'Запись не найдена' });
-  }
-  if (!canAccessWaitlistEntry(req.auth, existing)) return denyAccess(res);
-
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'restore-waitlist-entry', async (tx) => {
       const before = await tx.waitlistEntry.findUnique({where: {id}});
@@ -1174,15 +1208,19 @@ router.post('/waitlist/:id/restore', async (req, res) => {
         error.status = 404;
         throw error;
       }
+      if (!canAccessWaitlistEntry(req.auth, before)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       const existingPayload = before.payload && typeof before.payload === 'object' ? {...before.payload} : {};
+      if (before.status !== 'deleted' && !existingPayload.deletedAt) return withStoredId(before);
       const targetStatus = existingPayload.previousStatus || 'active';
       delete existingPayload.deletedAt;
       delete existingPayload.previousStatus;
       const updated = await updateWithVersion(tx.waitlistEntry, {
         id,
-        payload: {expectedUpdatedAt},
+        payload: {expectedUpdatedAt: before.updatedAt},
         data: {payload: existingPayload, status: targetStatus},
       });
       await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: false});
@@ -1289,15 +1327,8 @@ router.delete('/supplies/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), asyn
   const id = Number(req.params.id);
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-supply', async (tx) => {
-      const existing = await tx.supply.findUnique({where: {id}});
-      if (!existing) {
-        const error = new Error('Supply not found');
-        error.status = 404;
-        throw error;
-      }
-      assertRecordVersion(existing, getRequestVersion(req));
-      const deleted = await tx.supply.delete({where: {id}});
-      await recordAuditLog(tx, req, {action: 'delete supply', before: existing, entity: 'Supply', entityId: id});
+      const deleted = await deleteWithVersion(tx.supply, {id, expectedUpdatedAt: getRequestVersion(req)});
+      await recordAuditLog(tx, req, {action: 'delete supply', before: deleted, entity: 'Supply', entityId: id});
       return withStoredId(deleted);
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
@@ -1368,10 +1399,8 @@ router.delete('/message-templates/:id', requirePermission(PERMISSIONS.TASKS_MANA
   const id = Number(req.params.id);
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-message-template', async (tx) => {
-      const before = await tx.messageTemplate.findUnique({where: {id}});
-      assertRecordVersion(before, getRequestVersion(req));
-      const deleted = await tx.messageTemplate.delete({where: {id}});
-      await recordAuditLog(tx, req, {action: 'delete message template', before, entity: 'MessageTemplate', entityId: id});
+      const deleted = await deleteWithVersion(tx.messageTemplate, {id, expectedUpdatedAt: getRequestVersion(req)});
+      await recordAuditLog(tx, req, {action: 'delete message template', before: deleted, entity: 'MessageTemplate', entityId: id});
       return withStoredId(deleted);
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');

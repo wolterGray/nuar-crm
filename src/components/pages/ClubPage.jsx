@@ -626,7 +626,7 @@ export default function ClubPage({clients = [], pushNotification}) {
       return;
     }
     try {
-      await deleteLoyaltyCard(card.id);
+      await deleteLoyaltyCard(card.id, card.updatedAt);
       setCreatedPublicUrls((current) => {
         const next = {...current};
         delete next[card.id];
@@ -666,7 +666,7 @@ export default function ClubPage({clients = [], pushNotification}) {
       return;
     }
     try {
-      await deleteLoyaltyRewardTemplate(template.id);
+      await deleteLoyaltyRewardTemplate(template.id, template.updatedAt);
       if (editingRewardTemplateId === template.id) {
         resetRewardTemplateForm();
       }
@@ -1725,7 +1725,7 @@ export default function ClubPage({clients = [], pushNotification}) {
                                   if (!window.confirm(`Аннулировать/удалить подарок "${reward.name}"?`)) return;
                                   setManualAdjustmentSaving(true);
                                   try {
-                                    await deleteLoyaltyGift(reward.id);
+                                    await deleteLoyaltyGift(reward.id, reward.updatedAt);
                                     notify("Подарок аннулирован");
                                     await refreshClientRewards(manualAdjustmentCard.id);
                                     await loadCards();

@@ -49,4 +49,26 @@ describe("loyalty mutation retries", () => {
 
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
   });
+
+  it.each([deleteLoyaltyRewardTemplate, deleteLoyaltyGift, deleteLoyaltyCard])(
+    "sends the reviewed version and distinguishes it in the retry key",
+    async (remove) => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        json: async () => ({success: true}),
+        ok: true,
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const original = "2026-12-14T10:00:00.000Z";
+      const refreshed = "2026-12-14T10:01:00.000Z";
+      await remove(7, original);
+      await remove(7, original);
+      await remove(7, refreshed);
+
+      const [first, retry, fresh] = fetchMock.mock.calls.map(([, options]) => options.headers);
+      expect(first["X-Expected-Updated-At"]).toBe(original);
+      expect(retry["Idempotency-Key"]).toBe(first["Idempotency-Key"]);
+      expect(fresh["X-Expected-Updated-At"]).toBe(refreshed);
+      expect(fresh["Idempotency-Key"]).not.toBe(first["Idempotency-Key"]);
+    },
+  );
 });
