@@ -48,11 +48,22 @@ test('keeps backward compatibility when a client sends no version', async () => 
   assert.deepEqual(await updateWithVersion(model, { data: {}, id: 7, payload: {} }), { id: 7 });
 });
 
+test('rejects a malformed version instead of performing an unversioned update', async () => {
+  const model = {update: async () => assert.fail('must not update')};
+  await assert.rejects(
+    updateWithVersion(model, {data: {}, id: 7, payload: {expectedUpdatedAt: 'bad version'}}),
+    {status: 400},
+  );
+});
+
 test('deletes only the version that the user reviewed', async () => {
-  let deletedId = null;
+  let condition = null;
   const updatedAt = new Date('2026-11-02T10:00:00.000Z');
   const model = {
-    delete: async ({ where }) => { deletedId = where.id; },
+    deleteMany: async ({where}) => {
+      condition = where;
+      return {count: 1};
+    },
     findUnique: async () => ({ id: 9, updatedAt }),
   };
 
@@ -61,7 +72,19 @@ test('deletes only the version that the user reviewed', async () => {
     id: 9,
   });
   assert.equal(deleted.id, 9);
-  assert.equal(deletedId, 9);
+  assert.deepEqual(condition, {id: 9, updatedAt});
+});
+
+test('refuses deletion when the version changes between reading and deleting', async () => {
+  const updatedAt = new Date('2026-11-02T10:00:00.000Z');
+  const model = {
+    findUnique: async () => ({id: 9, updatedAt}),
+    deleteMany: async () => ({count: 0}),
+  };
+  await assert.rejects(
+    deleteWithVersion(model, {expectedUpdatedAt: updatedAt, id: 9}),
+    {code: 'STALE_WRITE', status: 409},
+  );
 });
 
 test('refuses to delete a record changed after confirmation', async () => {

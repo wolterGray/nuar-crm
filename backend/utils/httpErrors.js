@@ -20,6 +20,13 @@ function getHttpErrorResponse(error) {
     };
   }
 
+  if (error?.code === 'P2034') {
+    return {
+      message: 'Запись одновременно изменяется другим запросом. Повторите действие.',
+      status: 409,
+    };
+  }
+
   if (
     error?.name === 'ZodError' ||
     error?.name === 'ValidationError' ||

@@ -21,15 +21,19 @@ const assertRecordVersion = (record, expectedUpdatedAt) => {
   }
 };
 
-const getRequestVersion = (req, header = 'x-expected-updated-at') => {
-  const raw = req?.headers?.[header];
-  if (!raw) return null;
-  const version = getExpectedUpdatedAt({ expectedUpdatedAt: raw });
+const parseRecordVersion = (value, fieldName = 'expectedUpdatedAt') => {
+  if (value === null || value === undefined || value === '') return null;
+  const version = (typeof value === 'string' || value instanceof Date)
+    ? getExpectedUpdatedAt({expectedUpdatedAt: value})
+    : null;
   if (version) return version;
-  const error = new Error(`Invalid ${header} header`);
+  const error = new Error(`Invalid ${fieldName}`);
   error.status = 400;
   throw error;
 };
+
+const getRequestVersion = (req, header = 'x-expected-updated-at') =>
+  parseRecordVersion(req?.headers?.[header], `${header} header`);
 
 async function deleteWithVersion(model, { expectedUpdatedAt, id }) {
   const before = await model.findUnique({ where: { id } });
@@ -39,12 +43,15 @@ async function deleteWithVersion(model, { expectedUpdatedAt, id }) {
     throw error;
   }
   assertRecordVersion(before, expectedUpdatedAt);
-  await model.delete({ where: { id } });
+  if (!expectedUpdatedAt) return model.delete({where: {id}});
+
+  const deleted = await model.deleteMany({where: {id, updatedAt: expectedUpdatedAt}});
+  if (deleted.count !== 1) throw staleWriteError();
   return before;
 }
 
 async function updateWithVersion(model, { data, id, payload }) {
-  const expectedUpdatedAt = getExpectedUpdatedAt(payload);
+  const expectedUpdatedAt = parseRecordVersion(payload?.expectedUpdatedAt ?? payload?.updatedAt);
   if (!expectedUpdatedAt) return model.update({ where: { id }, data });
 
   const updated = await model.updateMany({
@@ -60,6 +67,7 @@ module.exports = {
   deleteWithVersion,
   getExpectedUpdatedAt,
   getRequestVersion,
+  parseRecordVersion,
   staleWriteError,
   updateWithVersion,
 };

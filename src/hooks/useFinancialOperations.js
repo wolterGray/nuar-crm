@@ -48,7 +48,11 @@ export function useFinancialOperations({
       });
 
       if (editingFinancialOperation) {
-        const nextOperation = {...editingFinancialOperation, ...operation};
+        const nextOperation = {
+          ...editingFinancialOperation,
+          ...operation,
+          expectedUpdatedAt: editingFinancialOperation.updatedAt,
+        };
         let savedOperation = nextOperation;
         try {
           const response = await updateVisit(editingFinancialOperation.id, nextOperation);

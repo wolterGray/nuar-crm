@@ -81,6 +81,7 @@ async function recordAuditLog(prisma, req, {
       },
     });
   } catch (error) {
+    if (error?.code === 'P2034') throw error;
     await recordErrorEvent(prisma, {
       context: {action, entity, entityId},
       error,

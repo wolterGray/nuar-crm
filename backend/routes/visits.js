@@ -11,6 +11,7 @@ const {
   assertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
+  parseRecordVersion,
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 const { upsertNotificationEvent } = require('../services/notificationEventsService');
@@ -58,7 +59,7 @@ const {
   resolveCertificateStatus,
   resolveClientPackageStatus,
 } = require('../domain/financialAssetLifecycle');
-const {findCalendarConflicts, getCalendarLockKeys} = require('../domain/calendarScheduling');
+const {findCalendarConflicts, getCalendarLockKeys, getEntryInterval} = require('../domain/calendarScheduling');
 
 const resolveEmployeeIdForRecord = async (record) => {
   const payload = record?.payload && typeof record.payload === 'object' ? record.payload : {};
@@ -249,6 +250,8 @@ const handleVisitChange = async (before, after) => {
 const buildCalendarEntryData = (payload) => {
   const storedPayload = {...(payload ?? {})};
   delete storedPayload.allowConflict;
+  delete storedPayload.expectedUpdatedAt;
+  delete storedPayload.updatedAt;
   const kind = cleanOptionalString(payload?.kind);
   const status = kind === 'visit'
     ? normalizeAppointmentStatus(payload?.status)
@@ -295,7 +298,7 @@ const toDateTime = (date, time) => {
   return Number.isNaN(value.getTime()) ? null : value;
 };
 
-const buildVisitData = (payload) => ({
+const buildVisitData = ({expectedUpdatedAt: _expectedUpdatedAt, updatedAt: _updatedAt, ...payload}) => ({
   clientId: payload?.clientId ? Number(payload.clientId) : null,
   serviceId: payload?.serviceId ? Number(payload.serviceId) : null,
   employeeId: payload?.employeeId ? Number(payload.employeeId) : null,
@@ -1078,6 +1081,9 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
         where: { id: calendarEntryId },
       });
 
+      assertRecordVersion(
+        calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
+      );
       if (!calendarEntry) {
         return {
           deletedCalendarEntryId: calendarEntryId,
@@ -1095,6 +1101,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
       }
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
+      assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
       let restoredClientPackages = [];
       let restoredPackageUsages = [];
@@ -1457,6 +1464,9 @@ router.post('/visits/complete', async (req, res) => {
         };
       }
 
+      assertRecordVersion(
+        calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
+      );
       let visit = existingVisit;
       if (!visit) {
         [visit] = await tx.visit.createManyAndReturn({
@@ -1763,6 +1773,7 @@ router.post('/visits/update-completed', async (req, res) => {
     return sendValidationError(res, err);
   }
 
+  let previousCalendarEntry;
   try {
     const {replayed, result} = await executeIdempotentMutation(
       prisma,
@@ -1809,7 +1820,35 @@ router.post('/visits/update-completed', async (req, res) => {
         throw validationError('Visit does not belong to calendar entry');
       }
 
+      previousCalendarEntry = calendarEntry;
       await findLinkedCalendarVisit(tx, calendarEntry, visitId);
+      assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
+      assertRecordVersion(
+        calendarEntry,
+        parseRecordVersion(calendarEntryPatch.expectedUpdatedAt ?? calendarEntryPatch.updatedAt),
+      );
+
+      const calendarPayload = {
+        ...calendarEntry.payload,
+        kind: calendarEntry.kind,
+        date: calendarEntry.date,
+        time: calendarEntry.time,
+      };
+      const nextCalendarPayload = {
+        ...calendarPayload,
+        ...calendarEntryPatch,
+        kind: calendarEntry.kind,
+        status: 'completed',
+        visitId,
+      };
+      if (
+        JSON.stringify(getCalendarLockKeys(calendarPayload)) !== JSON.stringify(getCalendarLockKeys(nextCalendarPayload)) ||
+        JSON.stringify(getEntryInterval(calendarPayload)) !== JSON.stringify(getEntryInterval(nextCalendarPayload))
+      ) {
+        await assertCalendarEntryAvailable(tx, nextCalendarPayload, calendarEntryId);
+      }
+      visitPayload.inputDate = nextCalendarPayload.date;
+      visitPayload.time = nextCalendarPayload.time;
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
@@ -2025,10 +2064,6 @@ router.post('/visits/update-completed', async (req, res) => {
         });
       }
 
-      const calendarPayload =
-        calendarEntry.payload && typeof calendarEntry.payload === 'object'
-          ? calendarEntry.payload
-          : {};
       const updatedVisit = await updateWithVersion(tx.visit, {
         id: visitId,
         payload: visitPayload,
@@ -2042,12 +2077,7 @@ router.post('/visits/update-completed', async (req, res) => {
       const updatedCalendarEntry = await updateWithVersion(tx.calendarEntry, {
         id: calendarEntryId,
         payload: calendarEntryPatch,
-        data: buildCalendarEntryData({
-          ...calendarPayload,
-          ...calendarEntryPatch,
-          status: 'completed',
-          visitId,
-        }),
+        data: buildCalendarEntryData(nextCalendarPayload),
       });
       const data = {
         calendarEntry: withStoredId(updatedCalendarEntry),
@@ -2078,6 +2108,7 @@ router.post('/visits/update-completed', async (req, res) => {
       {runTransaction: runSerializableTransaction},
     );
 
+    if (!replayed) await handleCalendarEntryChange(previousCalendarEntry, result.calendarEntry, 'update', req);
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
   } catch (err) {
@@ -2106,12 +2137,16 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
     return sendValidationError(res, validationError('calendarEntryId is required'));
   }
 
+  let previousCalendarEntry;
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'revert-completed-visit', async (tx) => {
       const calendarEntry = await tx.calendarEntry.findUnique({
         where: { id: calendarEntryId },
       });
 
+      assertRecordVersion(
+        calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
+      );
       if (!calendarEntry) {
         const error = new Error('Calendar entry not found');
         error.status = 404;
@@ -2131,6 +2166,23 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       }
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
+      assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
+
+      const calendarEntryPatch = body.calendarEntryPatch;
+      previousCalendarEntry = calendarEntry;
+      const nextCalendarPayload = {
+        ...calendarEntry.payload,
+        date: calendarEntry.date,
+        time: calendarEntry.time,
+        ...calendarEntryPatch,
+        kind: calendarEntry.kind,
+        completedAt: '',
+        status: 'scheduled',
+        visitId: '',
+      };
+      if (calendarEntryPatch) {
+        await assertCalendarEntryAvailable(tx, nextCalendarPayload, calendarEntryId);
+      }
 
       let restoredClientPackages = [];
       let restoredPackageUsages = [];
@@ -2302,18 +2354,9 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
         await tx.visit.delete({ where: { id: visit.id } });
       }
 
-      const calendarPayload =
-        calendarEntry.payload && typeof calendarEntry.payload === 'object'
-          ? calendarEntry.payload
-          : {};
       const updatedCalendarEntry = await tx.calendarEntry.update({
-        where: { id: calendarEntryId },
-        data: buildCalendarEntryData({
-          ...calendarPayload,
-          completedAt: '',
-          status: 'scheduled',
-          visitId: '',
-        }),
+        where: {id: calendarEntryId},
+        data: buildCalendarEntryData(nextCalendarPayload),
       });
       const data = {
         calendarEntry: withStoredId(updatedCalendarEntry),
@@ -2336,6 +2379,9 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       return data;
     }, {runTransaction: runSerializableTransaction});
 
+    if (!replayed && body.calendarEntryPatch && previousCalendarEntry) {
+      await handleCalendarEntryChange(previousCalendarEntry, result.calendarEntry, 'update', req);
+    }
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
   } catch (err) {

@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates (legacy visit bypass closed; remaining routes under review).
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar and financial journal paths have been checked. Day-close, payroll and other destructive routes remain under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -352,6 +352,14 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Calendar edit and delete use transactional receipts and have stable frontend retry keys. A repeated edit does not write another audit entry or send another notification. Journal update keys include the target visit ID.
 - Local PostgreSQL HTTP verification covered simultaneous mixed payments and reversals, a failed mixed payment, financial edits, concurrent same-key package and certificate sales, calendar edit/delete replays and rejection of changed requests. Re-ran the visit/calendar lifecycle from the previous audit step.
 - ESLint, 468 frontend tests, 187 backend tests and the production build passed. The browser's in-memory retry keys still use the existing 30-second window. Browser workflows and production data were outside this verification.
+
+### Visit and journal version checks (2026-12-14)
+
+- Versioned deletion now includes the reviewed timestamp in the SQL delete condition. A record changed after the initial read stays intact. A malformed supplied version returns 400.
+- The calendar retains reviewed versions through edit, move and delete confirmations. Completion checks the calendar version. Edits, reopening and deletion of completed visits check the reviewed calendar and visit versions before touching financial records.
+- Completed-visit edits now write the calendar and financial records together. Moving a completed visit back to the schedule checks the new slot and restores payment usage in the same transaction. A conflicting slot leaves the original visit and payment intact.
+- Serialization conflicts in audit-log writes now reach the transaction retry loop. Exhausted retries return a conflict response.
+- Local PostgreSQL checks covered a competing update between read and delete, stale calendar and visit versions, unchanged package and certificate balances on conflict, and successful versioned retries. Re-ran the visit and finance integration scenarios. Browser verification remains open.
 
 ## Measured performance candidates
 

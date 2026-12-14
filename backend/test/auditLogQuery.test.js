@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {buildAuditLogWhere, parseAuditLogQuery} = require('../domain/auditLogQuery');
-const {redactSensitiveData} = require('../services/loggingService');
+const {recordAuditLog, redactSensitiveData} = require('../services/loggingService');
 
 test('audit log query clamps pagination and rejects invalid cursors', () => {
   assert.equal(parseAuditLogQuery({limit: '500', cursor: '-1'}).limit, 100);
@@ -43,4 +43,13 @@ test('error logging redacts nested credentials and personal contacts', () => {
   assert.equal(result.body.nested.password, '[REDACTED]');
   assert.equal(result.body.nested.service, 'Massage');
   assert.equal(result.note, 'Authorization: Bearer [REDACTED]');
+});
+
+test('allows the transaction runner to retry an audit log write conflict', async () => {
+  const conflict = Object.assign(new Error('Write conflict'), {code: 'P2034'});
+  const tx = {
+    auditLog: {create: async () => { throw conflict; }},
+    errorEvent: {create: async () => assert.fail('the transaction has already aborted')},
+  };
+  await assert.rejects(recordAuditLog(tx, {}, {action: 'edit', entity: 'Visit'}), conflict);
 });

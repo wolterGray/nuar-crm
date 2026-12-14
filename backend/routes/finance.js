@@ -46,6 +46,7 @@ const {
   assertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
+  parseRecordVersion,
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 
@@ -97,7 +98,12 @@ const toDateTime = (date, time) => {
   return Number.isNaN(value.getTime()) ? null : value;
 };
 
-const buildVisitData = ({calendarEntryId: _calendarEntryId, ...payload}) => ({
+const buildVisitData = ({
+  calendarEntryId: _calendarEntryId,
+  expectedUpdatedAt: _expectedUpdatedAt,
+  updatedAt: _updatedAt,
+  ...payload
+}) => ({
   clientId: payload?.clientId ? Number(payload.clientId) : null,
   serviceId: payload?.serviceId ? Number(payload.serviceId) : null,
   employeeId: payload?.employeeId ? Number(payload.employeeId) : null,
@@ -1457,6 +1463,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       }
 
       await assertStandaloneVisitMutation(tx, visit);
+      assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),

@@ -21,7 +21,6 @@ import {
   createCalendarEntry,
   deleteCompletedCalendarEntry,
   deleteCalendarEntry as deleteBackendCalendarEntry,
-  deleteVisit,
   revertCompletedVisit,
   updateCalendarEntry,
   updateCompletedVisit,
@@ -94,9 +93,14 @@ export function useCalendarActions({
     [pushNotification],
   );
 
+  const withReviewedVisitVersion = useCallback((entry) => {
+    const visit = visits.find((item) => String(item.calendarEntryId) === String(entry.id));
+    return {...entry, expectedVisitUpdatedAt: visit?.updatedAt};
+  }, [visits]);
+
   const openEditCalendarEntry = useCallback((entry) => {
     setEditingJournalVisit(null);
-    setEditingCalendarEntry(entry);
+    setEditingCalendarEntry(withReviewedVisitVersion(entry));
     setCalendarEntryDefaults({});
     setCalendarEntryModalOpen(true);
   }, [
@@ -104,6 +108,7 @@ export function useCalendarActions({
     setCalendarEntryModalOpen,
     setEditingCalendarEntry,
     setEditingJournalVisit,
+    withReviewedVisitVersion,
   ]);
 
   const openCreateCalendarEntry = useCallback((defaults = {}) => {
@@ -118,351 +123,100 @@ export function useCalendarActions({
     setEditingJournalVisit,
   ]);
 
-  const syncCompletedCalendarVisit = useCallback(
-    async (entry) => {
-      if (entry.kind !== "visit" || !entry.visitId) {
-        return;
+  const saveExistingCalendarEntry = useCallback(
+    async (entry, previousEntry, {allowConflict = false} = {}) => {
+      const expectedUpdatedAt = previousEntry?.updatedAt;
+      const requestEntry = {
+        ...entry,
+        ...(expectedUpdatedAt ? {expectedUpdatedAt} : {}),
+        ...(allowConflict ? {allowConflict: true} : {}),
+      };
+      if (previousEntry?.status !== "completed" || entry.kind !== "visit") {
+        const response = await updateCalendarEntry(entry.id, requestEntry);
+        return response?.data ?? entry;
       }
 
       const previousVisit = visits.find(
         (visit) =>
-          String(visit.id) === String(entry.visitId) ||
+          String(visit.id) === String(previousEntry.visitId) ||
           String(visit.calendarEntryId) === String(entry.id),
       );
-      if (!previousVisit) {
-        return;
-      }
-
-      const nextVisit = attachClientLink(clientProfiles, {
-        ...previousVisit,
-        date: toDisplayDate(entry.date),
-        client: entry.client,
-        clientId: entry.clientId,
-        master: entry.master,
-        service: entry.service,
-        amount: toVisitNumber(entry.amount),
-        payment: entry.payment || "Не указано",
-        packageUsageId: entry.packageUsageId || "",
-        packageName: entry.packageName || "",
-        packageSessionsUsed: entry.packageSessionsUsed || 0,
-        certificateUsageId: entry.certificateUsageId || "",
-        certificateCode: entry.certificateCode || "",
-        certificateAmountUsed: entry.certificateAmountUsed || 0,
-        tip: toVisitNumber(entry.tip),
-        commissionType: entry.commissionType || "Без комиссии",
-        extra: toVisitNumber(entry.extra),
-        debt: toVisitNumber(entry.debt),
-        discount: toVisitNumber(entry.discount),
-        paidAmount: entry.paidAmount ?? "",
-        note: entry.note || "",
-      });
-
-      let savedVisit = nextVisit;
-      let savedEntry = null;
-      let savedClientPackage = null;
-      let savedCertificate = null;
-      let restoredClientPackages = [];
-      let restoredCertificates = [];
-      const canUseCompletedVisitEndpoint = entry.status === "completed";
-
-      try {
-        const response = canUseCompletedVisitEndpoint
-          ? await updateCompletedVisit({
-              calendarEntry: {
-                ...entry,
-                status: "completed",
-                visitId: previousVisit.id,
-              },
-              calendarEntryId: entry.id,
-              visit: nextVisit,
-              visitId: previousVisit.id,
-            })
-          : await updateVisit(previousVisit.id, nextVisit);
-        savedVisit = response?.data ?? nextVisit;
-        if (canUseCompletedVisitEndpoint) {
-          savedVisit = response?.data?.visit ?? nextVisit;
-          savedEntry = response?.data?.calendarEntry ?? null;
-          savedClientPackage = response?.data?.clientPackage ?? null;
-          restoredClientPackages = Array.isArray(response?.data?.restoredClientPackages)
-            ? response.data.restoredClientPackages
-            : [];
-          savedCertificate = response?.data?.certificate ?? null;
-          restoredCertificates = Array.isArray(response?.data?.restoredCertificates)
-            ? response.data.restoredCertificates
-            : [];
-        }
-      } catch (error) {
-        pushNotification({
-          title: "Визит не синхронизирован",
-          message: error?.message || "Не удалось обновить визит в backend",
-          persist: false,
-        });
-        return;
-      }
-
-      setVisits((current) =>
-        current.map((visit) =>
-          String(visit.id) === String(previousVisit.id) ||
-          String(visit.calendarEntryId) === String(entry.id)
-            ? savedVisit
-            : visit,
-        ),
-      );
-      if (savedEntry) {
-        setCalendarEntries((current) =>
-          current.map((calendarEntry) =>
-            String(calendarEntry.id) === String(savedEntry.id) ? savedEntry : calendarEntry,
-          ),
-        );
-      }
-      const clientPackagesToApply = [
-        ...restoredClientPackages,
-        ...(savedClientPackage ? [savedClientPackage] : []),
-      ];
-      if (clientPackagesToApply.length > 0) {
-        setClientPackages((current) =>
-          clientPackagesToApply.reduce(
-            (nextPackages, packageItem) =>
-              nextPackages.some((item) => item.id === packageItem.id)
-                ? nextPackages.map((item) =>
-                    item.id === packageItem.id ? packageItem : item,
-                  )
-                : [packageItem, ...nextPackages],
-            current,
-          ),
-        );
-      }
-      const certificatesToApply = [
-        ...restoredCertificates,
-        ...(savedCertificate ? [savedCertificate] : []),
-      ];
-      if (certificatesToApply.length > 0) {
-        setCertificates((current) =>
-          certificatesToApply.reduce(
-            (nextCertificates, certificateItem) =>
-              nextCertificates.some((item) => item.id === certificateItem.id)
-                ? nextCertificates.map((item) =>
-                    item.id === certificateItem.id ? certificateItem : item,
-                  )
-                : [certificateItem, ...nextCertificates],
-            current,
-          ),
-        );
-      }
-    },
-    [
-      clientProfiles,
-      pushNotification,
-      setCalendarEntries,
-      setCertificates,
-      setClientPackages,
-      setVisits,
-      visits,
-    ],
-  );
-
-  const removeCompletedVisitLink = useCallback(
-    async (previousEntry, nextEntry) => {
-      if (!shouldReopenCompletedCalendarEntry(nextEntry, previousEntry)) {
-        return;
-      }
-
-      const completedVisit = visits.find(
-        (visit) =>
-          visit.id === previousEntry?.visitId ||
-          visit.calendarEntryId === previousEntry?.id,
-      );
-
-      if (completedVisit) {
-        const paymentName = String(completedVisit.payment ?? "").trim().toLowerCase();
-        const usesPackage =
-          Boolean(completedVisit.packageUsageId) ||
-          Number(completedVisit.packageSessionsUsed) > 0 ||
-          paymentName.includes("пакет") ||
-          paymentName.includes("pakiet") ||
-          paymentName.includes("package");
-        const usesCertificate =
-          Boolean(completedVisit.certificateUsageId) ||
-          Number(completedVisit.certificateAmountUsed) > 0 ||
-          paymentName.includes("сертификат") ||
-          paymentName.includes("certyfikat") ||
-          paymentName.includes("certificate");
-
-        if (usesPackage) {
-          let response;
-
-          try {
-            response = await revertCompletedVisit({
-              calendarEntryId: previousEntry.id,
-              visitId: completedVisit.id,
-            });
-          } catch (error) {
-            pushNotification({
-              title: "Визит не удален",
-              message: error?.message || "Не удалось откатить пакетный визит",
-              persist: false,
-            });
-            return false;
-          }
-
-          const restoredEntry = response?.data?.calendarEntry;
-          const deletedVisitId = response?.data?.deletedVisitId ?? completedVisit.id;
-          const restoredClientPackages = Array.isArray(response?.data?.restoredClientPackages)
-            ? response.data.restoredClientPackages
-            : [];
-          const restoredCertificates = Array.isArray(response?.data?.restoredCertificates)
-            ? response.data.restoredCertificates
-            : [];
-
-          setVisits((current) =>
-            current.filter(
-              (visit) =>
-                visit.id !== deletedVisitId &&
-                visit.id !== completedVisit.id &&
-                visit.calendarEntryId !== previousEntry?.id,
-            ),
-          );
-          if (restoredEntry) {
-            setCalendarEntries((current) =>
-              current.map((entry) => (entry.id === restoredEntry.id ? restoredEntry : entry)),
-            );
-          }
-          if (restoredClientPackages.length > 0) {
-            setClientPackages((current) =>
-              restoredClientPackages.reduce(
-                (nextPackages, restoredPackage) =>
-                  nextPackages.some((item) => item.id === restoredPackage.id)
-                    ? nextPackages.map((item) =>
-                        item.id === restoredPackage.id ? restoredPackage : item,
-                      )
-                    : [restoredPackage, ...nextPackages],
-                current,
-              ),
-            );
-          }
-          if (restoredCertificates.length > 0) {
-            setCertificates((current) =>
-              restoredCertificates.reduce(
-                (nextCertificates, restoredCertificate) =>
-                  nextCertificates.some((item) => item.id === restoredCertificate.id)
-                    ? nextCertificates.map((item) =>
-                        item.id === restoredCertificate.id ? restoredCertificate : item,
-                      )
-                    : [restoredCertificate, ...nextCertificates],
-                current,
-              ),
-            );
-          }
-          return restoredEntry;
-        }
-
-        if (usesCertificate && !usesPackage) {
-          let response;
-
-          try {
-            response = await revertCompletedVisit({
-              calendarEntryId: previousEntry.id,
-              visitId: completedVisit.id,
-            });
-          } catch (error) {
-            pushNotification({
-              title: "Визит не удален",
-              message: error?.message || "Не удалось откатить сертификатный визит",
-              persist: false,
-            });
-            return false;
-          }
-
-          const restoredEntry = response?.data?.calendarEntry;
-          const deletedVisitId = response?.data?.deletedVisitId ?? completedVisit.id;
-          const restoredCertificates = Array.isArray(response?.data?.restoredCertificates)
-            ? response.data.restoredCertificates
-            : [];
-
-          setVisits((current) =>
-            current.filter(
-              (visit) =>
-                visit.id !== deletedVisitId &&
-                visit.id !== completedVisit.id &&
-                visit.calendarEntryId !== previousEntry?.id,
-            ),
-          );
-          if (restoredEntry) {
-            setCalendarEntries((current) =>
-              current.map((entry) => (entry.id === restoredEntry.id ? restoredEntry : entry)),
-            );
-          }
-          if (restoredCertificates.length > 0) {
-            setCertificates((current) =>
-              restoredCertificates.reduce(
-                (nextCertificates, restoredCertificate) =>
-                  nextCertificates.some((item) => item.id === restoredCertificate.id)
-                    ? nextCertificates.map((item) =>
-                        item.id === restoredCertificate.id ? restoredCertificate : item,
-                      )
-                    : [restoredCertificate, ...nextCertificates],
-                current,
-              ),
-            );
-          }
-          return restoredEntry;
-        }
-
-        try {
-          await deleteVisit(completedVisit.id, completedVisit.updatedAt);
-        } catch (error) {
-          pushNotification({
-            title: "Визит не удален",
-            message: error?.message || "Не удалось удалить завершенный визит",
-            persist: false,
+      const expectedVisitUpdatedAt = previousEntry.expectedVisitUpdatedAt ?? previousVisit?.updatedAt;
+      const shouldReopen = shouldReopenCompletedCalendarEntry(entry, previousEntry);
+      const response = shouldReopen
+        ? await revertCompletedVisit({
+            calendarEntryId: entry.id,
+            calendarEntryPatch: requestEntry,
+            expectedCalendarUpdatedAt: expectedUpdatedAt,
+            expectedVisitUpdatedAt,
+            visitId: previousVisit?.id ?? previousEntry.visitId,
+          })
+        : await updateCompletedVisit({
+            calendarEntryId: entry.id,
+            calendarEntry: requestEntry,
+            visit: {
+              ...buildJournalVisitUpdateFromEntry(previousVisit, entry, clientProfiles),
+              expectedUpdatedAt: expectedVisitUpdatedAt,
+            },
+            visitId: previousVisit?.id ?? previousEntry.visitId,
           });
-          return false;
-        }
-        setVisits((current) =>
-          current.filter(
-            (visit) =>
-              visit.id !== completedVisit.id &&
-              visit.calendarEntryId !== previousEntry?.id,
-          ),
-        );
+      const {
+        calendarEntry,
+        certificate,
+        clientPackage,
+        deletedVisitId,
+        restoredCertificates = [],
+        restoredClientPackages = [],
+        visit,
+      } = response.data;
+
+      setVisits((current) => shouldReopen
+        ? current.filter((item) => item.id !== deletedVisitId && item.calendarEntryId !== entry.id)
+        : current.map((item) => item.id === visit.id ? visit : item),
+      );
+      const packagesToApply = clientPackage
+        ? [...restoredClientPackages, clientPackage]
+        : restoredClientPackages;
+      const certificatesToApply = certificate
+        ? [...restoredCertificates, certificate]
+        : restoredCertificates;
+      if (packagesToApply.length > 0) {
+        setClientPackages((current) => packagesToApply.reduce(
+          (next, saved) => next.some((item) => item.id === saved.id)
+            ? next.map((item) => item.id === saved.id ? saved : item)
+            : [saved, ...next],
+          current,
+        ));
       }
+      if (certificatesToApply.length > 0) {
+        setCertificates((current) => certificatesToApply.reduce(
+          (next, saved) => next.some((item) => item.id === saved.id)
+            ? next.map((item) => item.id === saved.id ? saved : item)
+            : [saved, ...next],
+          current,
+        ));
+      }
+      return calendarEntry;
     },
-    [
-      pushNotification,
-      setCalendarEntries,
-      setCertificates,
-      setClientPackages,
-      setVisits,
-      visits,
-    ],
+    [clientProfiles, setCertificates, setClientPackages, setVisits, visits],
   );
 
   const saveCalendarEntry = useCallback(
     async (entry, isEditing, {allowConflict = false} = {}) => {
-      const previousEntry = isEditing
-        ? calendarEntries.find((item) => item.id === entry.id)
-        : null;
       let savedEntry = entry;
-
-      const restoredEntry = await removeCompletedVisitLink(previousEntry, entry);
-      if (restoredEntry === false) return;
-      const expectedEntry = restoredEntry ?? previousEntry;
-
       try {
-        const requestEntry = {
-          ...entry,
-          ...(!isEditing && calendarEntryDefaults?.waitlistEntryId
-            ? {waitlistEntryId: calendarEntryDefaults.waitlistEntryId}
-            : {}),
-          ...(expectedEntry?.updatedAt
-            ? {expectedUpdatedAt: expectedEntry.updatedAt}
-            : {}),
-          ...(allowConflict ? {allowConflict: true} : {}),
-        };
-        const response = isEditing
-          ? await updateCalendarEntry(entry.id, requestEntry)
-          : await createCalendarEntry(requestEntry);
-        savedEntry = response?.data ?? entry;
+        if (isEditing) {
+          savedEntry = await saveExistingCalendarEntry(entry, editingCalendarEntry, {allowConflict});
+        } else {
+          const response = await createCalendarEntry({
+            ...entry,
+            ...(calendarEntryDefaults?.waitlistEntryId
+              ? {waitlistEntryId: calendarEntryDefaults.waitlistEntryId}
+              : {}),
+            ...(allowConflict ? {allowConflict: true} : {}),
+          });
+          savedEntry = response?.data ?? entry;
+        }
       } catch (error) {
         pushNotification({
           title: isEditing ? "Календарь не обновлен" : "Запись не добавлена",
@@ -477,7 +231,6 @@ export function useCalendarActions({
           ? current.map((item) => (item.id === savedEntry.id ? savedEntry : item))
           : [...current, savedEntry],
       );
-      await syncCompletedCalendarVisit(savedEntry);
       const bookedWaitlistId = calendarEntryDefaults?.waitlistEntryId;
       if (bookedWaitlistId && !isEditing) {
         onWaitlistEntryBooked?.(bookedWaitlistId, savedEntry);
@@ -494,16 +247,15 @@ export function useCalendarActions({
       });
     },
     [
-      calendarEntries,
+      editingCalendarEntry,
       calendarEntryDefaults,
       onWaitlistEntryBooked,
       pushNotification,
-      removeCompletedVisitLink,
+      saveExistingCalendarEntry,
       setCalendarEntries,
       setCalendarEntryDefaults,
       setCalendarEntryModalOpen,
       setEditingCalendarEntry,
-      syncCompletedCalendarVisit,
     ],
   );
 
@@ -580,6 +332,7 @@ export function useCalendarActions({
           completeResponse = await completeVisit({
             calendarEntryId: entry.id,
             completedAt,
+            expectedCalendarUpdatedAt: entry.updatedAt,
             visit,
           });
           savedVisit = completeResponse?.data?.visit ?? savedVisit;
@@ -901,6 +654,8 @@ export function useCalendarActions({
           response = await deleteCompletedCalendarEntry({
             calendarEntryId: entry.id,
             visitId: linkedVisit.id,
+            expectedCalendarUpdatedAt: entry.updatedAt,
+            expectedVisitUpdatedAt: entry.expectedVisitUpdatedAt ?? linkedVisit.updatedAt,
           });
         } catch (error) {
           pushNotification({
@@ -970,7 +725,7 @@ export function useCalendarActions({
         await deleteBackendCalendarEntry(
           entry.id,
           entry.updatedAt,
-          linkedVisit?.updatedAt,
+          entry.expectedVisitUpdatedAt ?? linkedVisit?.updatedAt,
         );
       } catch (error) {
         pushNotification({
@@ -1004,21 +759,9 @@ export function useCalendarActions({
 
   const performMoveCalendarEntry = useCallback(
     async (entryId, previousEntry, movedEntry, {allowConflict = false} = {}) => {
-      const restoredEntry = await removeCompletedVisitLink(previousEntry, movedEntry);
-      if (restoredEntry === false) return;
-      const expectedEntry = restoredEntry ?? previousEntry;
-
-      let savedEntry = movedEntry;
+      let savedEntry;
       try {
-        const requestEntry = {
-          ...movedEntry,
-          ...(expectedEntry?.updatedAt
-            ? {expectedUpdatedAt: expectedEntry.updatedAt}
-            : {}),
-          ...(allowConflict ? {allowConflict: true} : {}),
-        };
-        const response = await updateCalendarEntry(entryId, requestEntry);
-        savedEntry = response?.data ?? movedEntry;
+        savedEntry = await saveExistingCalendarEntry(movedEntry, previousEntry, {allowConflict});
       } catch (error) {
         pushNotification({
           title: "Запись не перенесена",
@@ -1031,9 +774,8 @@ export function useCalendarActions({
       setCalendarEntries((current) =>
         current.map((entry) => (entry.id === entryId ? savedEntry : entry)),
       );
-      await syncCompletedCalendarVisit(savedEntry);
     },
-    [removeCompletedVisitLink, setCalendarEntries, syncCompletedCalendarVisit, pushNotification],
+    [saveExistingCalendarEntry, setCalendarEntries, pushNotification],
   );
 
   const moveCalendarEntry = useCallback(
@@ -1067,6 +809,7 @@ export function useCalendarActions({
           isEditing: true,
           conflicts,
           shiftWarning,
+          previousEntry: withReviewedVisitVersion(currentEntry),
           type: "move",
         });
         return;
@@ -1079,6 +822,7 @@ export function useCalendarActions({
       setPendingCalendarAction({
         type: "move",
         entry: currentEntry,
+        previousEntry: withReviewedVisitVersion(currentEntry),
         nextPosition: { ...nextPosition, masterName },
         allowConflict: !appSettings.calendarConflictWarnings,
       });
@@ -1089,6 +833,7 @@ export function useCalendarActions({
       employees,
       notifyCalendarConflict,
       setPendingCalendarAction,
+      withReviewedVisitVersion,
     ],
   );
 
@@ -1097,10 +842,9 @@ export function useCalendarActions({
       return;
     }
 
-    const {entry, isEditing, type} = pendingCalendarConflict;
+    const {entry, isEditing, previousEntry, type} = pendingCalendarConflict;
 
     if (type === "move") {
-      const previousEntry = calendarEntries.find((item) => item.id === entry.id);
       await performMoveCalendarEntry(entry.id, previousEntry, entry, {allowConflict: true});
     } else {
       await saveCalendarEntry(entry, isEditing, {allowConflict: true});
@@ -1108,7 +852,6 @@ export function useCalendarActions({
 
     setPendingCalendarConflict(null);
   }, [
-    calendarEntries,
     pendingCalendarConflict,
     saveCalendarEntry,
     performMoveCalendarEntry,
@@ -1116,11 +859,7 @@ export function useCalendarActions({
 
   const performUpdateCalendarEntryStatus = useCallback(
     async (entry, status) => {
-      if (status === "cancelled") {
-        onCalendarSlotFreed?.(entry);
-      }
-
-      const nextEntry = {...entry, status};
+      const nextEntry = {...entry, status, expectedUpdatedAt: entry.updatedAt};
       let savedEntry = nextEntry;
       try {
         const response = await updateCalendarEntry(entry.id, nextEntry);
@@ -1134,6 +873,7 @@ export function useCalendarActions({
         return;
       }
 
+      if (status === "cancelled") onCalendarSlotFreed?.(entry);
       setCalendarEntries((current) =>
         current.map((item) => (item.id === entry.id ? savedEntry : item)),
       );
@@ -1213,8 +953,8 @@ export function useCalendarActions({
   );
 
   const requestCalendarAction = useCallback((type, entry) => {
-    setPendingCalendarAction({type, entry});
-  }, []);
+    setPendingCalendarAction({type, entry: withReviewedVisitVersion(entry)});
+  }, [withReviewedVisitVersion]);
 
   const confirmCalendarAction = useCallback(() => {
     if (!pendingCalendarAction) {
@@ -1228,14 +968,9 @@ export function useCalendarActions({
     } else if (type === "delete") {
       deleteCalendarEntry(entry);
     } else if (type === "move") {
-      const {allowConflict, nextPosition} = pendingCalendarAction;
-      const previousEntry = calendarEntries.find((item) => item.id === entry.id);
-      const movedEntry = previousEntry
-        ? normalizeCalendarEntryTiming({...previousEntry, ...nextPosition}, previousEntry)
-        : null;
-      if (movedEntry) {
-        performMoveCalendarEntry(entry.id, previousEntry, movedEntry, {allowConflict});
-      }
+      const {allowConflict, nextPosition, previousEntry} = pendingCalendarAction;
+      const movedEntry = normalizeCalendarEntryTiming({...entry, ...nextPosition}, previousEntry);
+      performMoveCalendarEntry(entry.id, previousEntry, movedEntry, {allowConflict});
     } else if (type === "cancel_status") {
       const {status} = pendingCalendarAction;
       performUpdateCalendarEntryStatus(entry, status);
@@ -1246,7 +981,6 @@ export function useCalendarActions({
     deleteCalendarEntry,
     openEditCalendarEntry,
     pendingCalendarAction,
-    calendarEntries,
     performMoveCalendarEntry,
     performUpdateCalendarEntryStatus,
   ]);

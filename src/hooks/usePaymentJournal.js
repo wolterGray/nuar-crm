@@ -78,10 +78,14 @@ export function usePaymentJournal({
 
   const deletePaymentRow = useCallback(
     (visit) => {
-      setPendingPaymentDelete(visit);
+      const calendarEntry = calendarEntries.find((entry) => entry.id === visit.calendarEntryId);
+      setPendingPaymentDelete({
+        ...visit,
+        expectedCalendarUpdatedAt: calendarEntry?.updatedAt,
+      });
       setOpenPaymentActionMenuId(null);
     },
-    [setOpenPaymentActionMenuId],
+    [calendarEntries, setOpenPaymentActionMenuId],
   );
 
   const cancelPaymentDelete = useCallback(() => {
@@ -117,6 +121,8 @@ export function usePaymentJournal({
         try {
           response = await revertCompletedVisit({
             calendarEntryId: pendingPaymentDelete.calendarEntryId,
+            expectedCalendarUpdatedAt: pendingPaymentDelete.expectedCalendarUpdatedAt,
+            expectedVisitUpdatedAt: pendingPaymentDelete.updatedAt,
             visitId: pendingPaymentDelete.id,
           });
         } catch (error) {
@@ -171,12 +177,9 @@ export function usePaymentJournal({
       }
 
       try {
-        const calendarEntry = calendarEntries.find(
-          (item) => item.id === pendingPaymentDelete.calendarEntryId,
-        );
         await deleteCalendarEntry(
           pendingPaymentDelete.calendarEntryId,
-          calendarEntry?.updatedAt,
+          pendingPaymentDelete.expectedCalendarUpdatedAt,
           pendingPaymentDelete.updatedAt,
         );
       } catch (error) {
@@ -290,7 +293,6 @@ export function usePaymentJournal({
     });
     setPendingPaymentDelete(null);
   }, [
-    calendarEntries,
     pendingPaymentDelete,
     pushNotification,
     setCalendarEntries,

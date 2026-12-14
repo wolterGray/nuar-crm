@@ -163,6 +163,7 @@ export const buildJournalVisitUpdateFromEntry = (
 ) =>
   attachClientLink(clientProfiles, {
     ...previousVisit,
+    expectedUpdatedAt: previousVisit?.updatedAt,
     date: toDisplayDate(entry.date),
     client: entry.client,
     clientId: entry.clientId,
