@@ -21,7 +21,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 
 - [x] Verify visit/calendar one-to-one consistency and duplicate prevention through the HTTP API and an isolated PostgreSQL database.
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
-- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal, payouts, operational deletes, loyalty deletes, site CMS, account administration and self-service authentication have been checked. Remaining legacy writes are still under review.
+- [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal (including legacy routes), payouts, operational deletes, loyalty deletes, site CMS, account administration and self-service authentication have been checked. Coverage outside these workflows remains under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
 - [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
 
@@ -398,6 +398,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Requesting a reset serializes token issuance per account. Applying a link rechecks its validity and replaces credentials, consumes reset tokens and revokes existing sessions in one transaction. Changing a password from the account also invalidates outstanding reset links.
 - Refresh verifies that the stored session is still eligible when updating device metadata. Existing refresh tokens remain reusable across tabs. Legacy sessionless tokens from the same second as a password change are rejected.
 - Verified with authenticated HTTP requests against a separate PostgreSQL database and a mail stub. Checks covered parallel login failures, concurrent logins on one device, parallel reset requests and use of one link, and an in-flight login after a password rotation. ESLint, 474 frontend tests, 194 backend tests and the production build passed.
+
+### Legacy financial write checks (2026-12-14)
+
+- Removed the request-controlled opt-in on the four retired day-close and payroll write routes. They return the existing guidance to use the canonical server-calculated endpoints. Repository callers already use those endpoints.
+- Ordinary journal and standalone visit mutations reject package and certificate payments. The server checks active usage records even if a legacy visit payload lacks payment details. The financial workflow remains responsible for restoring or applying usage.
+- Verified with authenticated HTTP requests on isolated PostgreSQL. Legacy requests could not change canonical records, ordinary requests left package and certificate balances intact, and a competing deletion and financial edit left the visit and ledger consistent. ESLint, 474 frontend tests, 196 backend tests and the production build passed.
 
 ## Measured performance candidates
 

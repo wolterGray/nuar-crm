@@ -2,6 +2,11 @@ const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {
+  assertNoActiveAssetUsage,
+  isCertificateCompletePayment,
+  isPackageCompletePayment,
+} = require('../services/visitAssetPayments');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -317,31 +322,6 @@ const validateVisitPayload = (payload) => {
   assertNonNegative(payload?.tip, 'tip');
   assertNonNegative(payload?.extra, 'extra');
   assertNonNegative(payload?.certificateAmountUsed, 'certificateAmountUsed');
-};
-
-const normalizedPaymentName = (payload) =>
-  String(payload?.payment ?? '').trim().toLowerCase();
-
-const isPackageCompletePayment = (payload) => {
-  const payment = normalizedPaymentName(payload);
-  return (
-    Boolean(payload?.packageUsageId) ||
-    Number(payload?.packageSessionsUsed) > 0 ||
-    payment.includes('пакет') ||
-    payment.includes('pakiet') ||
-    payment.includes('package')
-  );
-};
-
-const isCertificateCompletePayment = (payload) => {
-  const payment = normalizedPaymentName(payload);
-  return (
-    Boolean(payload?.certificateUsageId) ||
-    Number(payload?.certificateAmountUsed) > 0 ||
-    payment.includes('сертификат') ||
-    payment.includes('certyfikat') ||
-    payment.includes('certificate')
-  );
 };
 
 const restorePackageUsageForVisit = async (tx, req, visit, usage) => {
@@ -2491,29 +2471,7 @@ router.put('/visits/:id', async (req, res) => {
   if (id === null) return;
   const { clientId, serviceId, employeeId, scheduledAt, notes } = req.body;
   const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
-  const before = await prisma.visit.findUnique({where: {id}});
-
-  if (!before) {
-    return res.status(404).json({ success: false, error: 'Visit not found' });
-  }
-
-  try {
-    await assertStandaloneVisitMutation(prisma, before);
-  } catch (err) {
-    const response = getHttpErrorResponse(err);
-    return res.status(response.status).json({success: false, error: response.message});
-  }
-
-  if (!canManageAll && canManageAssigned) {
-    const scopedEmployee = await resolveScopedEmployee(prisma, req.auth);
-    if (
-      !scopedEmployee ||
-      !recordBelongsToEmployee(before, scopedEmployee) ||
-      (employeeId && Number(employeeId) !== userEmployeeId)
-    ) {
-      return res.status(403).json({ success: false, error: 'Доступ запрещён: можно изменять только свои визиты' });
-    }
-  }
+  let before;
 
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-standalone-visit', async (tx) => {
@@ -2523,7 +2481,19 @@ router.put('/visits/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
+      if (!canManageAll && canManageAssigned) {
+        const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
+        if (
+          !scopedEmployee ||
+          !recordBelongsToEmployee(current, scopedEmployee) ||
+          (employeeId && Number(employeeId) !== userEmployeeId)
+        ) {
+          throw Object.assign(new Error('Доступ запрещён: можно изменять только свои визиты'), {status: 403});
+        }
+      }
+      before = current;
       await assertStandaloneVisitMutation(tx, current);
+      await assertNoActiveAssetUsage(tx, current);
       const saved = await updateWithVersion(tx.visit, {
         id,
         payload: req.body,
@@ -2531,7 +2501,7 @@ router.put('/visits/:id', async (req, res) => {
       });
       await recordAuditLog(tx, req, {action: 'update visit', after: withStoredId(saved), before: withStoredId(current), entity: 'Visit', entityId: id});
       return saved;
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     if (!replayed) await handleVisitChange(before, result);
     res.json({success: true, data: result});
@@ -2553,6 +2523,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
         throw error;
       }
       await assertStandaloneVisitMutation(tx, before);
+      await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       await assertVisitCanBeRemoved(tx, id);
@@ -2566,7 +2537,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
         entityId: id,
       });
       return deleted;
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     if (!replayed) await handleVisitChange(result, null);
     res.json({ success: true, data: result });

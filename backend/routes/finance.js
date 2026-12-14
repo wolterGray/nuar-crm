@@ -3,6 +3,12 @@ const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {
+  assertNoActiveAssetUsage,
+  assertNoAssetPayment,
+  isCertificateCompletePayment,
+  isPackageCompletePayment,
+} = require('../services/visitAssetPayments');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -25,7 +31,7 @@ const {
   validationError,
   sendValidationError,
   assertNonNegative,
-  requireLegacyFinancialWriteFlag,
+  rejectLegacyFinancialWrite,
 } = require('../utils/crudHelpers');
 const {
   normalizeDayCloseDate,
@@ -56,32 +62,6 @@ const {
   recordBelongsToEmployee,
   resolveScopedEmployee,
 } = require('../utils/employeeScope');
-
-// ----- Local helpers for visits payment state check -----
-const normalizedPaymentName = (payload) =>
-  String(payload?.payment ?? '').trim().toLowerCase();
-
-const isPackageCompletePayment = (payload) => {
-  const payment = normalizedPaymentName(payload);
-  return (
-    Boolean(payload?.packageUsageId) ||
-    Number(payload?.packageSessionsUsed) > 0 ||
-    payment.includes('пакет') ||
-    payment.includes('pakiet') ||
-    payment.includes('package')
-  );
-};
-
-const isCertificateCompletePayment = (payload) => {
-  const payment = normalizedPaymentName(payload);
-  return (
-    Boolean(payload?.certificateUsageId) ||
-    Number(payload?.certificateAmountUsed) > 0 ||
-    payment.includes('сертификат') ||
-    payment.includes('certyfikat') ||
-    payment.includes('certificate')
-  );
-};
 
 const validateVisitPayload = (payload) => {
   assertNonNegative(payload?.amount, 'amount');
@@ -683,23 +663,6 @@ const getScopedClientWhere = async (req) => {
   return {id: {in: clientIds}};
 };
 
-const buildDayCloseRecordData = (payload) => {
-  const payments = payload?.journal?.paymentsByMethod ?? {};
-
-  return {
-    date: String(payload?.date ?? '').trim(),
-    cash: Number(payments.cash ?? payments['Наличные'] ?? payload?.cash ?? payload?.journal?.cashReceived) || 0,
-    card: Number(payments.card ?? payments['Карта'] ?? payload?.card ?? payload?.journal?.cardReceived) || 0,
-    blik: Number(payments.blik ?? payments['BLIK'] ?? payload?.blik) || 0,
-    certificates: Number(payload?.certificates ?? payments.certificate ?? payments['Сертификат']) || 0,
-    packages: Number(payload?.packages ?? payments.package ?? payments['Пакет']) || 0,
-    total: Number(payload?.journal?.receivedRevenue ?? payload?.total) || 0,
-    status: cleanOptionalString(payload?.status),
-    note: cleanOptionalString(payload?.note),
-    payload,
-  };
-};
-
 const validateClientPackageData = (data) => {
   assertNonNegative(data.remainingVisits, 'remainingVisits');
   assertNonNegative(data.price, 'price');
@@ -1210,80 +1173,19 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
   }
 });
 
-router.post('/day-close-records', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
-  const allowed = await requireLegacyFinancialWriteFlag(prisma, req, res, {
+router.post('/day-close-records', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE),
+  rejectLegacyFinancialWrite(prisma, {
     action: 'create day close',
     entity: 'DayCloseRecord',
     sourceOfTruth: 'POST /api/day-close-records/close',
-  });
-  if (allowed !== true) {
-    return;
-  }
+  }));
 
-  const data = buildDayCloseRecordData(req.body ?? {});
-  try {
-    validateDayCloseRecordData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
-  if (!data.date) {
-    return res.status(400).json({ success: false, error: 'Day close date is required' });
-  }
-
-  try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-legacy-day-close', async (tx) => {
-      const saved = withStoredId(await tx.dayCloseRecord.create({data}));
-      await recordAuditLog(tx, req, {action: 'create day close', after: saved, before: null, entity: 'DayCloseRecord', entityId: saved.id});
-      return saved;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
-  } catch (err) {
-    const response = getHttpErrorResponse(err);
-    res.status(response.status).json({success: false, error: response.message});
-  }
-});
-
-router.put('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
-  const allowed = await requireLegacyFinancialWriteFlag(prisma, req, res, {
+router.put('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE),
+  rejectLegacyFinancialWrite(prisma, {
     action: 'update day close',
     entity: 'DayCloseRecord',
     sourceOfTruth: 'POST /api/day-close-records/close',
-  });
-  if (allowed !== true) {
-    return;
-  }
-
-  const id = Number(req.params.id);
-  const data = buildDayCloseRecordData({ ...(req.body ?? {}), id });
-  try {
-    validateDayCloseRecordData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
-  if (!data.date) {
-    return res.status(400).json({ success: false, error: 'Day close date is required' });
-  }
-
-  try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-legacy-day-close', async (tx) => {
-      const before = await tx.dayCloseRecord.findUnique({where: {id}});
-      if (!before) {
-        const error = new Error('Day close record not found');
-        error.status = 404;
-        throw error;
-      }
-      const saved = withStoredId(await updateWithVersion(tx.dayCloseRecord, {data, id, payload: req.body}));
-      await recordAuditLog(tx, req, {action: 'update day close', after: saved, before: withStoredId(before), entity: 'DayCloseRecord', entityId: id});
-      return saved;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
-  } catch (err) {
-    const response = getHttpErrorResponse(err);
-    res.status(response.status).json({success: false, error: response.message});
-  }
-});
+  }));
 
 router.delete('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
   const id = getRouteId(req, res);
@@ -1710,6 +1612,7 @@ router.post('/visits/journal', async (req, res) => {
 
   try {
     validateVisitPayload(payload);
+    assertNoAssetPayment(payload);
   } catch (err) {
     return sendValidationError(res, err);
   }
@@ -1788,6 +1691,8 @@ router.put('/visits/journal/:id', async (req, res) => {
         }
       }
       await assertStandaloneVisitMutation(tx, before);
+      await assertNoActiveAssetUsage(tx, before);
+      assertNoAssetPayment(payload);
       const updated = await updateWithVersion(tx.visit, {
         data: buildVisitData(payload),
         id,
@@ -1809,7 +1714,7 @@ router.put('/visits/journal/:id', async (req, res) => {
         entityId: id,
       });
       return data;
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {
@@ -1826,6 +1731,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-journal-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
       await assertStandaloneVisitMutation(tx, before);
+      await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
       await assertVisitCanBeRemoved(tx, id);
@@ -1839,7 +1745,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
         entityId: id,
       });
       return withStoredId(deleted);
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: result });
   } catch (err) {

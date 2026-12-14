@@ -18,7 +18,7 @@ const {
   getRouteId,
   withStoredId,
   sendValidationError,
-  requireLegacyFinancialWriteFlag,
+  rejectLegacyFinancialWrite,
   validationError,
   assertNonNegative,
 } = require('../utils/crudHelpers');
@@ -67,24 +67,6 @@ const buildEmployeeData = (payload) => ({
   shifts: payload?.dailyShifts ?? payload?.shifts ?? null,
   payload,
 });
-
-const buildPayrollRecordData = (payload) => ({
-  employeeId: payload?.employeeId ? Number(payload.employeeId) : null,
-  employeeName: cleanOptionalString(payload?.employeeName),
-  startDate: cleanOptionalString(payload?.startDate),
-  endDate: cleanOptionalString(payload?.endDate),
-  periodKey: String(payload?.periodKey ?? '').trim(),
-  amount: Number(payload?.amount ?? payload?.report?.totals?.totalPayout) || 0,
-  status: cleanOptionalString(payload?.status),
-  paidAt: payload?.paidAt ? new Date(payload.paidAt) : null,
-  note: cleanOptionalString(payload?.note),
-  payload,
-});
-
-const validatePayrollRecordData = (data) => {
-  assertNonNegative(data.amount, 'amount');
-  assertNonNegative(data.payload?.report?.totals?.totalPayout, 'report.totals.totalPayout');
-};
 
 const validateEmployeeData = (data) => {
   if (data.commissionRate !== null) {
@@ -320,80 +302,19 @@ router.get('/employees', async (req, res) => {
 });
 
 // ==================== Payroll Record ====================
-router.post('/payroll-records', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
-  const allowed = await requireLegacyFinancialWriteFlag(prisma, req, res, {
+router.post('/payroll-records', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
+  rejectLegacyFinancialWrite(prisma, {
     action: 'create payroll record',
     entity: 'PayrollRecord',
     sourceOfTruth: 'POST /api/payroll/mark-paid',
-  });
-  if (allowed !== true) {
-    return;
-  }
+  }));
 
-  const data = buildPayrollRecordData(req.body ?? {});
-  try {
-    validatePayrollRecordData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
-  if (!data.periodKey) {
-    return res.status(400).json({ success: false, error: 'Payroll period is required' });
-  }
-
-  try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-legacy-payroll-record', async (tx) => {
-      const saved = withStoredId(await tx.payrollRecord.create({data}));
-      await recordAuditLog(tx, req, {action: 'create payroll record', after: saved, before: null, entity: 'PayrollRecord', entityId: saved.id});
-      return saved;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
-  } catch (err) {
-    const response = getHttpErrorResponse(err);
-    res.status(response.status).json({success: false, error: response.message});
-  }
-});
-
-router.put('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
-  const allowed = await requireLegacyFinancialWriteFlag(prisma, req, res, {
+router.put('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
+  rejectLegacyFinancialWrite(prisma, {
     action: 'update payroll record',
     entity: 'PayrollRecord',
     sourceOfTruth: 'POST /api/payroll/mark-paid',
-  });
-  if (allowed !== true) {
-    return;
-  }
-
-  const id = Number(req.params.id);
-  const data = buildPayrollRecordData({ ...(req.body ?? {}), id });
-  try {
-    validatePayrollRecordData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
-  if (!data.periodKey) {
-    return res.status(400).json({ success: false, error: 'Payroll period is required' });
-  }
-
-  try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-legacy-payroll-record', async (tx) => {
-      const before = await tx.payrollRecord.findUnique({where: {id}});
-      if (!before) {
-        const error = new Error('Payroll record not found');
-        error.status = 404;
-        throw error;
-      }
-      const saved = withStoredId(await updateWithVersion(tx.payrollRecord, {data, id, payload: req.body}));
-      await recordAuditLog(tx, req, {action: 'update payroll record', after: saved, before: withStoredId(before), entity: 'PayrollRecord', entityId: id});
-      return saved;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
-  } catch (err) {
-    const response = getHttpErrorResponse(err);
-    res.status(response.status).json({success: false, error: response.message});
-  }
-});
+  }));
 
 router.delete('/payroll-records/:id', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), async (req, res) => {
   const id = getRouteId(req, res);

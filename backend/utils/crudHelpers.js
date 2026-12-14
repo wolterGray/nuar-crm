@@ -145,38 +145,15 @@ const withStoredId = (record) => {
   };
 };
 
-const LEGACY_FINANCIAL_WRITE_FLAG = 'allowLegacyFinancialWrite';
-
-const warnLegacyFinancialWrite = async (prisma, req, { action, entity, sourceOfTruth }) => {
-  const allowed = req.body?.[LEGACY_FINANCIAL_WRITE_FLAG] === true;
-  const warning = `Legacy financial endpoint called: ${req.method} ${req.originalUrl}. Use ${sourceOfTruth}.`;
-
-  console.warn(warning, { allowed, action });
+const rejectLegacyFinancialWrite = (prisma, {action, entity, sourceOfTruth}) => async (req, res) => {
   await recordAuditLog(prisma, req, {
     action: 'legacy financial write attempted',
-    after: {
-      action,
-      allowed,
-      method: req.method,
-      path: req.originalUrl,
-      sourceOfTruth,
-    },
-    before: null,
+    after: {action, allowed: false, method: req.method, path: req.originalUrl, sourceOfTruth},
     entity,
-    entityId: null,
   });
-};
-
-const requireLegacyFinancialWriteFlag = async (prisma, req, res, options) => {
-  await warnLegacyFinancialWrite(prisma, req, options);
-
-  if (req.body?.[LEGACY_FINANCIAL_WRITE_FLAG] === true) {
-    return true;
-  }
-
   return res.status(422).json({
     success: false,
-    error: `Legacy financial write is disabled. Use ${options.sourceOfTruth}.`,
+    error: `Legacy financial write is disabled. Use ${sourceOfTruth}.`,
   });
 };
 
@@ -195,5 +172,5 @@ module.exports = {
   parsePositiveInt,
   getRouteId,
   withStoredId,
-  requireLegacyFinancialWriteFlag,
+  rejectLegacyFinancialWrite,
 };
