@@ -8,7 +8,10 @@ const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {
+  assertAssetClient,
   assertNoActiveAssetUsage,
+  getClientReference,
+  resolveClientReferenceId,
   assertNoAssetPayment,
   isCertificateCompletePayment,
   isPackageCompletePayment,
@@ -278,6 +281,8 @@ const applyClientPackageUsage = async (tx, req, visitId, visitPayload, reason) =
     throw validationError('Client package not found');
   }
 
+  await assertAssetClient(tx, visitPayload, clientPackageBefore, 'package');
+
   if (existingUsage && !existingUsage.revertedAt) {
     const activeSessionsUsed = Number(existingUsage.sessionsUsed) || 1;
 
@@ -397,6 +402,8 @@ const applyCertificateUsage = async (tx, req, visitId, visitPayload, reason) => 
   if (!certificateBefore) {
     throw validationError('Certificate not found');
   }
+
+  await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
 
   const certificatePayload = objectPayload(certificateBefore.payload);
   const currentBalance = Number(certificateBefore.remainingBalance) || 0;
@@ -1192,6 +1199,16 @@ const assertJournalWriteAccess = async (db, auth, payload, current = null) => {
   Object.assign(payload, await assertAssignedVisitPayload(db, employee, current, payload));
 };
 
+const assertJournalPaymentClientAccess = async (tx, auth, payload) => {
+  if (canManageAllJournalVisits(auth) || hasPermission(auth, PERMISSIONS.CALENDAR_VIEW_ALL)) return;
+  const reference = getClientReference(payload);
+  if (!reference.id && !reference.name) return;
+  const clientId = await resolveClientReferenceId(tx, reference);
+  if (!clientId || !(await getScopedClientIds(tx, auth)).includes(clientId)) {
+    throw Object.assign(new Error('Доступ к оплате этого клиента запрещён'), {status: 403});
+  }
+};
+
 // ==================== Financial Visit Journal ====================
 router.post('/visits/journal/financial', async (req, res) => {
   const canManageAll = canManageAllJournalVisits(req.auth);
@@ -1215,6 +1232,7 @@ router.post('/visits/journal/financial', async (req, res) => {
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-journal-financial-visit', async (tx) => {
       await assertJournalWriteAccess(tx, req.auth, visitPayload);
+      await assertJournalPaymentClientAccess(tx, req.auth, visitPayload);
       const visit = await tx.visit.create({ data: buildVisitData(visitPayload) });
       let clientPackage = null;
       let clientPackageUsage = null;
@@ -1315,6 +1333,12 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       }
 
       await assertJournalWriteAccess(tx, req.auth, visitPayload, visit);
+      if (!Object.hasOwn(visitPayload, 'clientId') && !Object.hasOwn(visitPayload, 'client') && !Object.hasOwn(visitPayload, 'clientName')) {
+        const previousClient = getClientReference(visit);
+        if (previousClient.id) visitPayload.clientId = previousClient.id;
+        if (previousClient.name) visitPayload.client = previousClient.name;
+      }
+      if (newUsesPackage || newUsesCertificate) await assertJournalPaymentClientAccess(tx, req.auth, visitPayload);
 
       await assertStandaloneVisitMutation(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));

@@ -3,7 +3,11 @@ const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {
+  assertAssetClient,
   assertNoActiveAssetUsage,
+  getClientReference,
+  matchesVisitClient,
+  syncVisitPaymentClient,
   isCertificateCompletePayment,
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
@@ -705,10 +709,11 @@ router.put('/calendar-entries/:id', async (req, res) => {
       });
 
       if (calendarEntry.kind === 'visit' && linkedVisit) {
-        await tx.visit.update({
-          where: {id: linkedVisit.id},
-          data: buildLinkedVisitCalendarUpdate(linkedVisit, calendarEntry),
-        });
+        const data = buildLinkedVisitCalendarUpdate(linkedVisit, calendarEntry);
+        if (!(await matchesVisitClient(tx, getClientReference(linkedVisit), getClientReference(data)))) {
+          await assertNoActiveAssetUsage(tx, linkedVisit);
+        }
+        await tx.visit.update({where: {id: linkedVisit.id}, data});
       }
 
       await recordAuditLog(tx, req, {
@@ -1373,6 +1378,7 @@ router.post('/visits/complete', async (req, res) => {
       assertRecordVersion(
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
+      if (usesPackage || usesCertificate) await syncVisitPaymentClient(tx, calendarEntry, visitPayload);
       let visit = existingVisit;
       if (!visit) {
         [visit] = await tx.visit.createManyAndReturn({
@@ -1455,6 +1461,7 @@ router.post('/visits/complete', async (req, res) => {
             throw validationError('Certificate not found');
           }
 
+          await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
           const certificatePayload =
             certificateBefore.payload && typeof certificateBefore.payload === 'object'
               ? certificateBefore.payload
@@ -1742,6 +1749,9 @@ router.post('/visits/update-completed', async (req, res) => {
         status: 'completed',
         visitId,
       };
+      if (newUsesPackage || newUsesCertificate) {
+        await syncVisitPaymentClient(tx, {payload: nextCalendarPayload}, visitPayload);
+      }
       if (
         JSON.stringify(getCalendarLockKeys(calendarPayload)) !== JSON.stringify(getCalendarLockKeys(nextCalendarPayload)) ||
         JSON.stringify(getEntryInterval(calendarPayload)) !== JSON.stringify(getEntryInterval(nextCalendarPayload))
@@ -1883,6 +1893,7 @@ router.post('/visits/update-completed', async (req, res) => {
           throw validationError('Certificate not found');
         }
 
+        await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
         const certificatePayload =
           certificateBefore.payload && typeof certificateBefore.payload === 'object'
             ? certificateBefore.payload

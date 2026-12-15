@@ -462,6 +462,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Completed visit writes use the calendar assignment and carry forward omitted participant data. Canonical employee IDs take precedence over conflicting legacy aliases, and named legacy pairs remain supported.
 - Authenticated checks on isolated PostgreSQL covered self-scheduling, blocked reassignment, completion by a secondary master, earnings for both booked masters, and reassignment with full access. The PostgreSQL calendar lifecycle, ESLint, 475 frontend tests, 204 backend tests, and the production build passed.
 
+### Client binding for package and certificate payments (2026-12-15)
+
+- Visit completion and both financial edit workflows validate package ownership and certificate buyer or recipient before committing a charge. Explicit client IDs take precedence over names. Unambiguously named legacy records and imported assets without client details remain usable.
+- Asset payments use the booking's client. Ordinary calendar edits cannot move an already charged visit to another client. Assigned journal writers can charge assets for clients within their scope.
+- Authenticated checks on isolated PostgreSQL covered wrong-client and same-name rejection, gift redemption, rollback of mixed payments, and scoped journal access. The earlier calendar lifecycle and legacy financial checks also passed. ESLint, 475 frontend tests, 206 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

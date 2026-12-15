@@ -1,3 +1,76 @@
+const {objectPayload} = require('../utils/financeHelpers');
+
+const positiveId = (value) => {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+const getClientReference = (record, role = 'client') => {
+  const payload = objectPayload(record?.payload);
+  const related = record?.[role];
+  const names = [record?.[`${role}Name`], related?.name, related, payload[`${role}Name`], payload[role]?.name, payload[role]];
+  return {
+    id: positiveId(record?.[`${role}Id`]) ?? positiveId(payload[`${role}Id`]),
+    name: names.find((name) => typeof name === 'string' && name.trim())?.trim() ?? '',
+  };
+};
+
+const clientByName = (tx, name) => tx.client.findMany({
+  where: {name: {equals: name, mode: 'insensitive'}},
+  select: {id: true},
+  take: 2,
+});
+
+const resolveClientReferenceId = async (tx, reference) => {
+  if (reference.id || !reference.name) return reference.id;
+  const matches = await clientByName(tx, reference.name);
+  return matches.length === 1 ? matches[0].id : null;
+};
+
+const hasIdentity = (reference) => Boolean(reference.id || reference.name);
+
+async function matchesVisitClient(tx, first, second) {
+  if (first.id && second.id) return first.id === second.id;
+  if (!hasIdentity(first) || !hasIdentity(second)) return !hasIdentity(first) && !hasIdentity(second);
+  if (!first.id && !second.id) {
+    if (first.name.toLowerCase() !== second.name.toLowerCase()) return false;
+    return (await clientByName(tx, first.name)).length < 2;
+  }
+  const [firstId, secondId] = await Promise.all([
+    resolveClientReferenceId(tx, first),
+    resolveClientReferenceId(tx, second),
+  ]);
+  return Boolean(firstId && firstId === secondId);
+}
+
+async function assertAssetClient(tx, visit, asset, kind) {
+  const client = getClientReference(visit);
+  const owners = [getClientReference(asset)];
+  if (kind === 'certificate') owners.push(getClientReference(asset, 'recipient'));
+  const identifiedOwners = owners.filter(hasIdentity);
+  // Older imported assets without client details remain usable.
+  if (!identifiedOwners.length) return;
+  for (const owner of identifiedOwners) {
+    if (await matchesVisitClient(tx, client, owner)) return;
+  }
+  const message = kind === 'certificate'
+    ? 'Сертификат закреплён за другим покупателем или получателем'
+    : 'Абонемент принадлежит другому клиенту';
+  throw Object.assign(new Error(message), {code: 'VISIT_ASSET_CLIENT_MISMATCH', status: 409});
+}
+
+async function syncVisitPaymentClient(tx, booking, visitPayload) {
+  const bookedClient = getClientReference(booking);
+  const requestedClient = getClientReference(visitPayload);
+  if (!hasIdentity(bookedClient)) return;
+  if (hasIdentity(requestedClient) && !(await matchesVisitClient(tx, bookedClient, requestedClient))) {
+    throw Object.assign(new Error('Клиент оплаты должен совпадать с клиентом в календаре'),
+      {code: 'VISIT_ASSET_CLIENT_MISMATCH', status: 409});
+  }
+  if (bookedClient.id) visitPayload.clientId = bookedClient.id;
+  if (!requestedClient.name && bookedClient.name) visitPayload.client = bookedClient.name;
+}
+
 const normalizedPaymentName = (payload) =>
   String(payload?.payment ?? '').trim().toLowerCase();
 
@@ -52,8 +125,13 @@ async function assertNoActiveAssetUsage(tx, visit) {
 }
 
 module.exports = {
+  assertAssetClient,
   assertNoActiveAssetUsage,
   assertNoAssetPayment,
   isCertificateCompletePayment,
   isPackageCompletePayment,
+  getClientReference,
+  matchesVisitClient,
+  resolveClientReferenceId,
+  syncVisitPaymentClient,
 };

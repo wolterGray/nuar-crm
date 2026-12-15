@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {assertNoActiveAssetUsage, assertNoAssetPayment} = require('../services/visitAssetPayments');
+const {assertAssetClient, assertNoActiveAssetUsage, assertNoAssetPayment, syncVisitPaymentClient} = require('../services/visitAssetPayments');
 
 const assetPaymentConflict = {code: 'VISIT_ASSET_PAYMENT', status: 409};
 
@@ -38,4 +38,26 @@ test('recorded usage protects a visit even if its old payload has no payment det
 
   tx.certificateUsage.findFirst = async () => null;
   await assert.doesNotReject(assertNoActiveAssetUsage(tx, visit));
+});
+
+test('package ownership uses linked IDs and allows unambiguous legacy names', async () => {
+  const tx = {client: {findMany: async () => [{id: 5}]}};
+  const mismatch = {code: 'VISIT_ASSET_CLIENT_MISMATCH', status: 409};
+  await assert.rejects(assertAssetClient(tx, {clientId: 5, client: 'Same Name'},
+    {clientId: 6, clientName: 'Same Name'}, 'package'), mismatch);
+  await assert.doesNotReject(assertAssetClient(tx, {clientId: 5}, {clientName: 'Legacy name'}, 'package'));
+  await assert.doesNotReject(assertAssetClient(tx, {}, {}, 'package'));
+  tx.client.findMany = async () => [{id: 5}, {id: 6}];
+  await assert.rejects(assertAssetClient(tx, {clientId: 5}, {clientName: 'Same Name'}, 'package'), mismatch);
+});
+
+test('gift certificates can be used by their buyer or recipient and the booking preserves its client ID', async () => {
+  const certificate = {clientId: 5, recipientId: 6};
+  await assert.doesNotReject(assertAssetClient({}, {clientId: 5}, certificate, 'certificate'));
+  await assert.doesNotReject(assertAssetClient({}, {clientId: 6}, certificate, 'certificate'));
+  await assert.rejects(assertAssetClient({}, {clientId: 7}, certificate, 'certificate'), {status: 409});
+  const payload = {};
+  await syncVisitPaymentClient({}, {payload: {clientId: 6, client: 'Recipient'}}, payload);
+  assert.deepEqual(payload, {clientId: 6, client: 'Recipient'});
+  await assert.rejects(syncVisitPaymentClient({}, {payload: {clientId: 6}}, {clientId: 5}), {status: 409});
 });

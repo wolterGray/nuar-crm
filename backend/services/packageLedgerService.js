@@ -1,3 +1,4 @@
+const {assertAssetClient} = require('./visitAssetPayments');
 const { recordAuditLog } = require('./loggingService');
 const { validationError, withStoredId } = require('../utils/crudHelpers');
 const { objectPayload } = require('../utils/financeHelpers');
@@ -124,6 +125,8 @@ const applyClientPackageUsage = async (tx, req, visitId, visitPayload, context =
   if (!clientPackageBefore) {
     throw validationError('Client package not found');
   }
+
+  await assertAssetClient(tx, visitPayload, clientPackageBefore, 'package');
 
   if (existingUsage && !existingUsage.revertedAt) {
     const activeSessionsUsed = Number(existingUsage.sessionsUsed) || 1;
