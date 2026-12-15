@@ -46,7 +46,7 @@ const {
   assertNonNegative,
 } = require('../utils/crudHelpers');
 
-const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
+const {assertAssignedVisitPayload, recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {protectVisitContacts, visitResponse} = require('../utils/visitResponse');
 const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
@@ -609,15 +609,12 @@ router.post('/calendar-entries', async (req, res) => {
   } catch (err) {
     return sendValidationError(res, err);
   }
-  if (!canManageAll && canManageAssigned) {
-    const employee = await resolveScopedEmployee(prisma, req.auth);
-    if (!employee || !recordBelongsToEmployee({payload}, employee)) {
-      return res.status(403).json({ success: false, error: 'Доступ запрещён: можно создавать записи только для себя' });
-    }
-  }
-
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-calendar-entry', async (tx) => {
+      if (!canManageAll) {
+        const employee = await resolveScopedEmployee(tx, req.auth);
+        await assertAssignedVisitPayload(tx, employee, null, payload);
+      }
       await assertCalendarEntryAvailable(tx, payload);
       const waitlistEntryId = Number(payload.waitlistEntryId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
@@ -675,7 +672,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
   const entry = stripCalendarVisitLink(req.body ?? {});
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-calendar-entry', async (tx) => {
-      const payload = {...entry, id};
+      let payload = {...entry, id};
       const before = await tx.calendarEntry.findUnique({where: {id}});
       if (!before) {
         const error = new Error('Calendar entry not found');
@@ -685,13 +682,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
 
       if (!canManageAll) {
         const employee = await resolveScopedEmployee(tx, req.auth);
-        const target = {...before, payload: {...(before.payload || {}), ...payload}};
-        if (!employee || !recordBelongsToEmployee(before, employee) || !recordBelongsToEmployee(target, employee)) {
-          throw Object.assign(
-            new Error('Доступ запрещён: можно изменять записи только для себя'),
-            {status: 403},
-          );
-        }
+        payload = await assertAssignedVisitPayload(tx, employee, before, payload);
       }
 
       if (before.kind === 'visit' || payload.kind === 'visit') {
@@ -1331,15 +1322,7 @@ router.post('/visits/complete', async (req, res) => {
 
       if (!canManageAll && canManageAssigned) {
         const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
-        const belongsToCalendar = recordBelongsToEmployee(calendarEntry, scopedEmployee);
-        if (!scopedEmployee || !belongsToCalendar) {
-          const error = new Error('Доступ запрещён: нельзя завершать визиты других мастеров');
-          error.status = 403;
-          throw error;
-        }
-        if (!visitPayload.employeeId && !visitPayload.masterId) {
-          visitPayload.employeeId = scopedEmployee.id;
-        }
+        Object.assign(visitPayload, await assertAssignedVisitPayload(tx, scopedEmployee, calendarEntry, visitPayload));
       }
 
       if (calendarEntry.kind !== 'visit') {
@@ -1630,7 +1613,7 @@ router.post('/visits/update-completed', async (req, res) => {
   const body = req.body ?? {};
   const visitId = Number(body.visitId ?? body.visit?.id);
   const calendarEntryId = Number(body.calendarEntryId ?? body.visit?.calendarEntryId);
-  const calendarEntryPatch = body.calendarEntry ?? body.calendarEntryPatch ?? {};
+  let calendarEntryPatch = {...(body.calendarEntry ?? body.calendarEntryPatch ?? {})};
   const visitPayload = {
     ...(body.visit ?? body),
     calendarEntryId,
@@ -1717,21 +1700,6 @@ router.post('/visits/update-completed', async (req, res) => {
         throw error;
       }
 
-      if (!canManageAll && canManageAssigned) {
-        const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
-        const belongsToVisit =
-          recordBelongsToEmployee(visit, scopedEmployee) ||
-          recordBelongsToEmployee(calendarEntry, scopedEmployee);
-        if (!scopedEmployee || !belongsToVisit) {
-          const error = new Error('Доступ запрещён: нельзя изменять визиты других мастеров');
-          error.status = 403;
-          throw error;
-        }
-        if (!visitPayload.employeeId && !visitPayload.masterId) {
-          visitPayload.employeeId = scopedEmployee.id;
-        }
-      }
-
       if (!calendarEntry) {
         const error = new Error('Calendar entry not found');
         error.status = 404;
@@ -1744,6 +1712,12 @@ router.post('/visits/update-completed', async (req, res) => {
 
       if (Number(visit.calendarEntryId) !== calendarEntryId) {
         throw validationError('Visit does not belong to calendar entry');
+      }
+
+      if (!canManageAll) {
+        const employee = await resolveScopedEmployee(tx, req.auth);
+        Object.assign(visitPayload, await assertAssignedVisitPayload(tx, employee, calendarEntry, visitPayload));
+        calendarEntryPatch = await assertAssignedVisitPayload(tx, employee, calendarEntry, calendarEntryPatch);
       }
 
       previousCalendarEntry = calendarEntry;
@@ -2100,7 +2074,9 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       assertCashOperationAccess(req.auth, visit);
       assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
-      const calendarEntryPatch = body.calendarEntryPatch;
+      const calendarEntryPatch = employee && body.calendarEntryPatch
+        ? await assertAssignedVisitPayload(tx, employee, calendarEntry, body.calendarEntryPatch)
+        : body.calendarEntryPatch;
       previousCalendarEntry = calendarEntry;
       const nextCalendarPayload = {
         ...calendarEntry.payload,
@@ -2112,9 +2088,6 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
         status: 'scheduled',
         visitId: '',
       };
-      if (employee && !recordBelongsToEmployee({payload: nextCalendarPayload}, employee)) {
-        throw Object.assign(new Error('Доступ запрещён: запись должна остаться назначена на вас'), {status: 403});
-      }
       if (calendarEntryPatch) {
         await assertCalendarEntryAvailable(tx, nextCalendarPayload, calendarEntryId);
       }
@@ -2416,7 +2389,6 @@ router.put('/visits/:id', async (req, res) => {
   const id = getRouteId(req, res);
   if (id === null) return;
   const { clientId, serviceId, employeeId, scheduledAt, notes } = req.body;
-  const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
   let before;
 
   try {
@@ -2429,13 +2401,7 @@ router.put('/visits/:id', async (req, res) => {
       }
       if (!canManageAll && canManageAssigned) {
         const scopedEmployee = await resolveScopedEmployee(tx, req.auth);
-        if (
-          !scopedEmployee ||
-          !recordBelongsToEmployee(current, scopedEmployee) ||
-          (employeeId && Number(employeeId) !== userEmployeeId)
-        ) {
-          throw Object.assign(new Error('Доступ запрещён: можно изменять только свои визиты'), {status: 403});
-        }
+        await assertAssignedVisitPayload(tx, scopedEmployee, current, employeeId === undefined ? {} : {employeeId});
       }
       before = current;
       assertCashOperationAccess(req.auth, current);

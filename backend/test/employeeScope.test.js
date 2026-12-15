@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {
+  assertAssignedVisitPayload,
   findScopedClientIds,
   recordBelongsToEmployee,
   serviceIsAssignedToEmployee,
@@ -66,4 +67,36 @@ test('newly created clients by staff user are included in scoped client ids via 
 
   const clientIds = await findScopedClientIds(prisma, max, {id: 5, sub: '5', email: 'max@nuarr.pl'});
   assert.deepEqual(clientIds, [55]);
+});
+
+test('explicit assignment IDs take precedence over conflicting legacy aliases', () => {
+  assert.equal(recordBelongsToEmployee({employeeId: 99, payload: {masterId: max.id}}, max), false);
+  assert.equal(recordBelongsToEmployee({payload: {secondaryEmployeeId: 99, secondaryMaster: max.name}}, max), false);
+  assert.equal(recordBelongsToEmployee({payload: {parallelEmployees: [{employeeId: max.id}]}}, max), true);
+});
+
+test('scoped edits preserve the primary master and the existing team', async () => {
+  const colleague = {id: 8, name: 'Olha'};
+  const outsider = {id: 9, name: 'Gosha'};
+  const tx = {employee: {findMany: async () => [max, colleague, outsider]}};
+  const appointment = {payload: {
+    master: colleague.name,
+    secondaryMaster: max.name,
+    parallelEmployees: [{name: colleague.name}, {name: max.name}],
+  }};
+
+  const changed = await assertAssignedVisitPayload(tx, max, appointment, {master: colleague.name, note: 'updated'});
+  assert.equal(changed.note, 'updated');
+  assert.equal(changed.secondaryMaster, max.name);
+  assert.deepEqual(changed.parallelEmployees, appointment.payload.parallelEmployees);
+  await assert.rejects(assertAssignedVisitPayload(tx, max, appointment, {master: max.name}), {status: 403});
+  await assert.rejects(assertAssignedVisitPayload(tx, max, appointment, {
+    parallelEmployees: [{name: colleague.name}, {name: max.name}, {name: outsider.name}],
+  }), {status: 403});
+  await assert.rejects(assertAssignedVisitPayload(tx, max, null, {
+    employeeId: max.id, master: colleague.name,
+  }), {status: 403});
+  await assert.rejects(assertAssignedVisitPayload(tx, max, appointment, {
+    parallelParticipants: 3,
+  }), {status: 403});
 });

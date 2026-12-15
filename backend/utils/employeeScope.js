@@ -20,63 +20,128 @@ const getEmployeeNames = (employee) => {
   );
 };
 
+const primaryIdFields = ['employeeId', 'masterId', 'staffId'];
+const primaryNameFields = ['master', 'masterName', 'employeeName'];
+const secondaryIdFields = ['secondaryEmployeeId', 'secondMasterId'];
+const secondaryNameFields = ['secondaryMaster', 'secondMaster', 'parallelMaster'];
+const participantFields = ['parallelEmployees', 'employees', 'parallelMasters'];
+const assignmentFields = [
+  ...primaryIdFields, ...primaryNameFields, ...secondaryIdFields, ...secondaryNameFields,
+  ...participantFields, 'parallelParticipants', 'isParallel',
+];
+
+const employeeIdOf = (value) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const getAssignment = (source, idFields, nameFields) => ({
+  id: idFields.map((field) => employeeIdOf(source[field])).find(Boolean) ?? null,
+  name: nameFields.map((field) => normalizeEmployeeName(source[field])).find(Boolean) ?? '',
+});
+
+const getParticipantAssignments = (source) =>
+  participantFields.flatMap((field) => (Array.isArray(source[field]) ? source[field] : []).map((participant) =>
+    typeof participant === 'string'
+      ? {id: null, name: normalizeEmployeeName(participant)}
+      : {id: employeeIdOf(participant?.employeeId ?? participant?.id), name: normalizeEmployeeName(participant?.name ?? participant?.master)},
+  ));
+
+const getRecordAssignments = (record) => {
+  const source = {...objectPayload(record), ...Object.fromEntries(
+    assignmentFields
+      .filter((field) => record?.[field] != null)
+      .map((field) => [field, record[field]]),
+  )};
+  const primary = getAssignment(source, primaryIdFields, primaryNameFields);
+  const secondary = getAssignment(source, secondaryIdFields, secondaryNameFields);
+  return {primary, secondary, participants: getParticipantAssignments(source), source};
+};
+
+const recordBelongsToPrimaryEmployee = (record, employee) => {
+  if (!record || !employee) return false;
+  const {primary} = getRecordAssignments(record);
+  return primary.id ? primary.id === Number(employee.id) : getEmployeeNames(employee).has(primary.name);
+};
+
 const recordBelongsToEmployee = (record, employee) => {
   if (!record || !employee) return false;
-  const payload = objectPayload(record);
-  const employeeId = Number(employee.id);
-  const assignedIds = [
-    record.employeeId,
-    record.masterId,
-    payload.employeeId,
-    payload.masterId,
-    payload.staffId,
-  ]
-    .map(Number)
-    .filter((id) => Number.isInteger(id) && id > 0);
-
-  const secondaryIds = [
-    record.secondaryEmployeeId,
-    record.secondMasterId,
-    payload.secondaryEmployeeId,
-    payload.secondMasterId,
-    ...(Array.isArray(payload.parallelMasters)
-      ? payload.parallelMasters.map((m) => m?.employeeId ?? m?.id)
-      : []),
-  ]
-    .map(Number)
-    .filter((id) => Number.isInteger(id) && id > 0);
-
-  if (assignedIds.includes(employeeId) || secondaryIds.includes(employeeId)) return true;
-
+  const {primary, secondary, participants} = getRecordAssignments(record);
   const names = getEmployeeNames(employee);
-  const secondaryNames = [
-    record.secondaryMaster,
-    record.secondMaster,
-    payload.secondaryMaster,
-    payload.secondMaster,
-    ...(Array.isArray(payload.parallelMasters)
-      ? payload.parallelMasters.map((m) => (typeof m === 'string' ? m : m?.name ?? m?.master))
-      : []),
-  ]
-    .map(normalizeEmployeeName)
-    .filter(Boolean);
+  return [primary, secondary, ...participants].some(({id, name}) =>
+    id ? id === Number(employee.id) : name && names.has(name),
+  );
+};
 
-  if (secondaryNames.some((name) => names.has(name))) return true;
+const assertAssignedVisitPayload = async (tx, employee, record, changes) => {
+  const forbidden = () => Object.assign(
+    new Error('Для изменения состава мастеров нужно право управления всеми записями'),
+    {status: 403},
+  );
+  const current = record ?? {payload: changes};
+  const canWrite = record
+    ? recordBelongsToEmployee(current, employee)
+    : recordBelongsToPrimaryEmployee(current, employee);
+  if (!canWrite) throw forbidden();
 
-  // If an explicit primary employeeId is present and did not match, do not fall back to primary name matching
-  if (assignedIds.length > 0) return false;
+  const before = getRecordAssignments(current);
+  const assignment = Object.fromEntries(
+    assignmentFields.filter((field) => Object.hasOwn(before.source, field))
+      .map((field) => [field, before.source[field]]),
+  );
+  const target = {...assignment, ...changes};
+  const after = getRecordAssignments({payload: target});
+  const employees = await tx.employee.findMany({select: {id: true, name: true, payload: true}});
+  const idsByName = new Map();
+  for (const item of employees) {
+    for (const name of getEmployeeNames(item)) {
+      idsByName.set(name, idsByName.has(name) ? null : item.id);
+    }
+  }
+  const keyOf = ({id, name}) => {
+    const employeeId = id || idsByName.get(name);
+    return employeeId ? `id:${employeeId}` : name ? `name:${name}` : '';
+  };
+  const keysOf = (snapshot) => new Set(
+    [snapshot.primary, snapshot.secondary, ...snapshot.participants].map(keyOf).filter(Boolean),
+  );
+  const previous = keysOf(before);
+  const next = keysOf(after);
+  if (
+    !recordBelongsToEmployee({payload: target}, employee) ||
+    keyOf(before.primary) !== keyOf(after.primary) ||
+    previous.size !== next.size ||
+    [...next].some((key) => !previous.has(key))
+  ) throw forbidden();
 
-  return [
-    record.master,
-    record.masterName,
-    record.employeeName,
-    payload.master,
-    payload.masterName,
-    payload.employeeName,
-  ]
-    .map(normalizeEmployeeName)
-    .filter(Boolean)
-    .some((name) => names.has(name));
+  const requestedCount = Number(changes.parallelParticipants);
+  const storedCount = Number(before.source.parallelParticipants);
+  if (record && (
+    (requestedCount > next.size && requestedCount !== storedCount) ||
+    (changes.isParallel === true && next.size < 2 && before.source.isParallel !== true)
+  )) throw forbidden();
+
+  // An inherited ID must not hide a changed name or a conflicting alias in the request.
+  for (const [ids, names, expected] of [
+    [primaryIdFields, primaryNameFields, after.primary],
+    [secondaryIdFields, secondaryNameFields, after.secondary],
+  ]) {
+    const references = [
+      ...ids.filter((field) => !record || changes[field] !== before.source[field])
+        .map((field) => ({id: employeeIdOf(changes[field]), name: ''})),
+      ...names.filter((field) => !record || changes[field] !== before.source[field])
+        .map((field) => ({id: null, name: normalizeEmployeeName(changes[field])})),
+    ].map(keyOf).filter(Boolean);
+    if (references.some((key) => key !== keyOf(expected))) throw forbidden();
+  }
+
+  const payrollParticipants = Array.isArray(target.parallelEmployees) ? target.parallelEmployees : target.employees;
+  if (Array.isArray(payrollParticipants) && payrollParticipants.length > 0) {
+    const payroll = getParticipantAssignments({employees: payrollParticipants}).map(keyOf).filter(Boolean);
+    if (!payroll.includes(keyOf(after.primary))) throw forbidden();
+  }
+
+  return target;
 };
 
 const resolveScopedEmployee = async (prisma, auth) => {
@@ -149,6 +214,7 @@ const serviceIsAssignedToEmployee = (service, employee) => {
 };
 
 module.exports = {
+  assertAssignedVisitPayload,
   findScopedClientIds,
   getScopedClientIds,
   normalizeEmployeeName,

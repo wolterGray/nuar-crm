@@ -63,7 +63,7 @@ const {
 
 const {
   getScopedClientIds,
-  recordBelongsToEmployee,
+  assertAssignedVisitPayload,
   resolveScopedEmployee,
 } = require('../utils/employeeScope');
 
@@ -1183,31 +1183,13 @@ const canManageAllJournalVisits = (auth) =>
   hasPermission(auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ||
   hasPermission(auth, PERMISSIONS.FINANCE_DAY_CLOSE);
 
-const hasJournalAssignment = (visit, employee) => {
-  const {employeeId, masterId, staffId, ...assignment} = objectPayload(visit.payload);
-  return recordBelongsToEmployee({
-    employeeId: visit.employeeId || employeeId || masterId || staffId,
-    payload: assignment,
-  }, employee);
-};
-
 const assertJournalWriteAccess = async (db, auth, payload, current = null) => {
   const target = buildVisitData(payload);
   assertCashOperationAccess(auth, current, target);
   if (canManageAllJournalVisits(auth)) return;
 
   const employee = await resolveScopedEmployee(db, auth);
-  if (
-    !employee ||
-    (current && !hasJournalAssignment(current, employee)) ||
-    !hasJournalAssignment(target, employee)
-  ) {
-    throw Object.assign(new Error('Доступ запрещён: можно изменять только назначенные на себя визиты'), {status: 403});
-  }
-
-  if (!payload.employeeId && !payload.masterId) {
-    payload.employeeId = employee.id;
-  }
+  Object.assign(payload, await assertAssignedVisitPayload(db, employee, current, payload));
 };
 
 // ==================== Financial Visit Journal ====================

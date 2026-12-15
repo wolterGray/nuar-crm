@@ -456,6 +456,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Completed visit deletion and reopening, and standalone visit deletion, now check employee assignment using the same scope as calendar deletion. Reopening also checks the assignment in the resulting calendar entry.
 - Authenticated checks on isolated PostgreSQL covered scoped reads, contact visibility, unrelated visit deletion and reopening, and responses from authorized writes and retries. The existing PostgreSQL visit lifecycle, ESLint, 475 frontend tests, 202 backend tests, and the production build passed.
 
+### Scoped visit assignment changes (2026-12-15)
+
+- Appointment and journal creation require the linked employee to be the primary master when they have only assigned-write access. On existing records, assigned editors can change visit details while preserving the primary master and assigned participants.
+- Completed visit writes use the calendar assignment and carry forward omitted participant data. Canonical employee IDs take precedence over conflicting legacy aliases, and named legacy pairs remain supported.
+- Authenticated checks on isolated PostgreSQL covered self-scheduling, blocked reassignment, completion by a secondary master, earnings for both booked masters, and reassignment with full access. The PostgreSQL calendar lifecycle, ESLint, 475 frontend tests, 204 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
