@@ -66,6 +66,7 @@ function BackupImportPreview({backup}) {
 
 export default function AppModals({
   canManageEmployeeCompensation,
+  canViewClientContacts,
   employeeModalOpen,
   clientModalOpen,
   serviceModalOpen,
@@ -194,6 +195,7 @@ export default function AppModals({
         title={editingClient ? "Редактировать клиента" : "Добавить клиента"}
         onClose={onCloseClientModal}>
         <NewClientForm
+          canViewClientContacts={canViewClientContacts}
           client={editingClient}
           clients={clientProfiles}
           employees={activeEmployees}

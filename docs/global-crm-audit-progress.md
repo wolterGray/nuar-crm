@@ -438,6 +438,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The CRM sends reviewed service versions for reorder requests. The server validates changes in one transaction and accepts legacy order requests that omit versions. Category changes use the same transaction protection and reject stale versions supplied by the CRM.
 - Authenticated checks on isolated PostgreSQL covered category field preservation, complete rollback of a stale batch, two competing order requests, replay, and compatibility with older callers. ESLint, 474 frontend tests, 201 backend tests, and the production build passed.
 
+### Client card edits and access (2026-12-15)
+
+- The client form sends the record version it opened. Notes save only the note and show success after the server confirms the write. Concurrent edits compare versions before saving.
+- Editing with restricted contact access preserves existing contact fields. Client mutation responses apply the same contact masking as reads. Deletion checks employee scope inside the transaction and keeps scoped retries free of card details.
+- Authenticated checks on isolated PostgreSQL covered partial note edits, contact protection, stale and competing updates, scoped deletion and retry. The frontend test also checks contact input visibility on new and existing cards.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

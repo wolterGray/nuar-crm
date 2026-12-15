@@ -55,8 +55,9 @@ export function getClientPreferenceOptions(employees = [], currentPreference = "
   return options;
 }
 
-function NewClientForm({client, clients = [], employees = [], onSubmit}) {
+function NewClientForm({canViewClientContacts = true, client, clients = [], employees = [], onSubmit}) {
   const formRef = useRef(null);
+  const showContactFields = !client?.id || canViewClientContacts;
   const currentPreference = client?.preference ?? DEFAULT_CLIENT_PREFERENCE;
   const preferenceOptions = getClientPreferenceOptions(employees, currentPreference);
   const {
@@ -69,11 +70,11 @@ function NewClientForm({client, clients = [], employees = [], onSubmit}) {
     defaultValues: {
       name: client?.name ?? "",
       messageName: client?.messageName ?? "",
-      phone: client?.phone ?? "",
-      email: client?.email ?? "",
+      phone: showContactFields ? client?.phone ?? "" : "",
+      email: showContactFields ? client?.email ?? "" : "",
       birthday: client?.birthday ?? "",
-      instagram: client?.instagram ?? "",
-      telegram: client?.telegram ?? "",
+      instagram: showContactFields ? client?.instagram ?? "" : "",
+      telegram: showContactFields ? client?.telegram ?? "" : "",
       source: client?.source ?? "Instagram",
       messageLanguage: client?.messageLanguage ?? "Польский",
       preference: currentPreference,
@@ -151,38 +152,46 @@ function NewClientForm({client, clients = [], employees = [], onSubmit}) {
             placeholder="Например: Анастасия"
           />
         </label>
-        <Field label="Телефон">
-          <Input
-            {...register("phone")}
-            placeholder="+48 000 000 000"
-          />
-        </Field>
-        <Field error={errors.email?.message} label="Email">
-          <Input
-            {...register("email")}
-            aria-invalid={Boolean(errors.email)}
-            inputMode="email"
-            placeholder="client@example.com"
-          />
-        </Field>
+        {showContactFields ? (
+          <>
+            <Field label="Телефон">
+              <Input
+                {...register("phone")}
+                placeholder="+48 000 000 000"
+              />
+            </Field>
+            <Field error={errors.email?.message} label="Email">
+              <Input
+                {...register("email")}
+                aria-invalid={Boolean(errors.email)}
+                inputMode="email"
+                placeholder="client@example.com"
+              />
+            </Field>
+          </>
+        ) : null}
         <Field label="Дата рождения">
           <Input
             {...register("birthday")}
             type="date"
           />
         </Field>
-        <Field label="Instagram">
-          <Input
-            {...register("instagram")}
-            placeholder="@username или ссылка на профиль"
-          />
-        </Field>
-        <Field label="Telegram">
-          <Input
-            {...register("telegram")}
-            placeholder="@username"
-          />
-        </Field>
+        {showContactFields ? (
+          <>
+            <Field label="Instagram">
+              <Input
+                {...register("instagram")}
+                placeholder="@username или ссылка на профиль"
+              />
+            </Field>
+            <Field label="Telegram">
+              <Input
+                {...register("telegram")}
+                placeholder="@username"
+              />
+            </Field>
+          </>
+        ) : null}
         <div className="form-split">
           <Field error={errors.source?.message} label="Источник">
             <Select {...register("source")} aria-invalid={Boolean(errors.source)}>

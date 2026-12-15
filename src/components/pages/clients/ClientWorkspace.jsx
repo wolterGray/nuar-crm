@@ -57,11 +57,12 @@ function ClientWorkspace({
     setTimeout(() => setCopiedField(null), 1500);
   }, []);
 
-  const handleNoteBlur = useCallback((event) => {
+  const handleNoteBlur = useCallback(async (event) => {
     const nextNote = event.target.value.trim();
     const currentNote = String(client?.note || "").trim();
-    if (nextNote !== currentNote) {
-      onUpdateClientNote?.(client, nextNote);
+    if (nextNote === currentNote) return;
+    setNoteSavedFeedback(false);
+    if (await onUpdateClientNote?.(client, nextNote)) {
       setNoteSavedFeedback(true);
       setTimeout(() => setNoteSavedFeedback(false), 2000);
     }
@@ -507,6 +508,7 @@ function ClientWorkspace({
                 key={`${client.id}-${client.note || ""}`}
                 className="w-full min-h-20 p-2.5 rounded-lg border border-border bg-field text-textPrimary text-xs resize-y focus:outline-none focus:border-borderStrong transition-all"
                 defaultValue={client.note || ""}
+                readOnly={!onUpdateClientNote}
                 placeholder="Заметки, пожелания, противопоказания..."
                 rows={3}
                 onBlur={handleNoteBlur}
@@ -749,6 +751,7 @@ function ClientWorkspace({
               key={`${client.id}-${client.note || ""}-tab`}
               className="w-full min-h-48 p-3.5 rounded-xl border border-border bg-surface-2 text-textPrimary text-xs resize-y focus:outline-none focus:border-borderStrong transition-all leading-relaxed"
               defaultValue={client.note || ""}
+              readOnly={!onUpdateClientNote}
               placeholder="Персональные пожелания, любимые зоны массажа, противопоказания, детали разговоров..."
               rows={8}
               onBlur={handleNoteBlur}

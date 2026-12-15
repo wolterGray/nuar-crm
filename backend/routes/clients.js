@@ -13,8 +13,11 @@ const {
 const {getScopedClientIds} = require('../utils/employeeScope');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {recordAuditLog} = require('../services/loggingService');
-const {assertRecordVersion, deleteWithVersion, getRequestVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {assertRecordVersion, deleteWithVersion, getRequestVersion, parseRecordVersion, updateWithVersion} = require('../domain/optimisticConcurrency');
 const {getHttpErrorResponse} = require('../utils/httpErrors');
+
+const contactFields = ['phone', 'email', 'instagram', 'telegram'];
 
 const buildClientData = (body) => ({
   name: String(body?.name ?? '').trim(),
@@ -60,6 +63,12 @@ const canAccessClient = async (req, clientId, db = prisma) => {
   if (!clientId) return false;
   const clientIds = await getScopedClientIds(db, req.auth);
   return clientIds.includes(Number(clientId));
+};
+
+const assertClientAccess = async (req, id, db = prisma) => {
+  if (!(await canAccessClient(req, id, db))) {
+    throw Object.assign(new Error('Доступ к клиенту запрещён'), {status: 403});
+  }
 };
 
 // ==================== Client ====================
@@ -108,7 +117,7 @@ router.post('/clients', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async (re
       return saved;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: sanitizeClientRecord(result, hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS))});
   } catch (err) {
     const status = Number(err?.status) || 500;
     res.status(status).json({success: false, error: err.message || 'Failed to create client'});
@@ -154,24 +163,31 @@ router.get('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (r
 });
 
 router.put('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async (req, res) => {
-  const id = Number(req.params.id);
-  if (!(await canAccessClient(req, id))) {
-    return res.status(403).json({success: false, error: 'Доступ к клиенту запрещён'});
+  const id = getRouteId(req, res);
+  if (id === null) return;
+  const body = req.body ?? {};
+  const data = Object.fromEntries(
+    Object.entries(buildClientData(body)).filter(([field]) => Object.hasOwn(body, field)),
+  );
+  const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
+  if (!canViewContacts && contactFields.some((field) => Object.hasOwn(data, field))) {
+    return res.status(403).json({success: false, error: 'Доступ к изменению контактов запрещён'});
   }
-  const data = buildClientData(req.body);
-  if (!data.name) {
-    return res.status(400).json({ success: false, error: 'Client name is required' });
+  if (data.name === '' || !Object.keys(data).length) {
+    return res.status(400).json({success: false, error: 'Client changes are invalid'});
   }
 
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-client', async (tx) => {
+      await assertClientAccess(req, id, tx);
       const before = await tx.client.findUnique({where: {id}});
-      if (!before) {
-        const error = new Error('Client not found');
-        error.status = 404;
-        throw error;
-      }
-      const updated = await updateWithVersion(tx.client, {data, id, payload: req.body});
+      if (!before) throw Object.assign(new Error('Client not found'), {status: 404});
+      assertRecordVersion(before, parseRecordVersion(body.expectedUpdatedAt ?? body.updatedAt));
+      const updated = await updateWithVersion(tx.client, {
+        data: {...data, updatedAt: new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1))},
+        id,
+        payload: {expectedUpdatedAt: before.updatedAt},
+      });
       await recordAuditLog(tx, req, {
         action: 'update client',
         after: updated,
@@ -180,9 +196,12 @@ router.put('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async 
         entityId: id,
       });
       return updated;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    }, {runTransaction: runSerializableTransaction});
+    if (replayed) {
+      await assertClientAccess(req, id);
+      res.set('Idempotency-Replayed', 'true');
+    }
+    res.json({success: true, data: sanitizeClientRecord(result, canViewContacts)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -194,6 +213,7 @@ router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), asy
   if (id === null) return;
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-client', async (tx) => {
+      await assertClientAccess(req, id, tx);
       const expectedUpdatedAt = getRequestVersion(req);
       const record = await deleteWithVersion(tx.client, {expectedUpdatedAt, id});
       await recordAuditLog(tx, req, {
@@ -204,9 +224,12 @@ router.delete('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_DELETE), asy
         entityId: id,
       });
       return record;
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    const data = hasPermission(req.auth, PERMISSIONS.CALENDAR_VIEW_ALL)
+      ? sanitizeClientRecord(result, hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS))
+      : {id};
+    res.json({success: true, data});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});

@@ -2219,6 +2219,7 @@ function App() {
       afterMain={
         <>
           <AppModals
+            canViewClientContacts={hasPermission(authSession?.user, PERMISSIONS.CLIENTS_VIEW_CONTACTS)}
             canManageEmployeeCompensation={
               hasPermission(authSession?.user, PERMISSIONS.EMPLOYEES_MANAGE) &&
               hasPermission(authSession?.user, PERMISSIONS.PAYOUTS_MANAGE)

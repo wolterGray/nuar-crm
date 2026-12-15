@@ -71,20 +71,22 @@ export function useClientHandlers({
   const updateClientNote = useCallback(
     async (client, note) => {
       const trimmedNote = String(note ?? "").trim();
-      const nextClient = {...client, note: trimmedNote};
+      const changes = {expectedUpdatedAt: client.updatedAt, note: trimmedNote};
 
       try {
-        const response = await updateClient(client.id, nextClient);
-        const savedClient = response?.data ?? nextClient;
+        const response = await updateClient(client.id, changes);
+        const savedClient = response?.data ?? {...client, note: trimmedNote};
         setClientProfiles((current) =>
           current.map((item) => (item.id === client.id ? savedClient : item)),
         );
+        return true;
       } catch (error) {
         pushNotification({
           title: "Заметка не сохранена",
           message: error?.message || "Не удалось обновить клиента в backend",
           persist: false,
         });
+        return false;
       }
     },
     [pushNotification, setClientProfiles],
@@ -110,11 +112,7 @@ export function useClientHandlers({
       const client = {
         name,
         messageName: String(form.get("messageName") ?? "").trim(),
-        phone: String(form.get("phone") ?? "").trim(),
-        email: String(form.get("email") ?? "").trim(),
         birthday: String(form.get("birthday") ?? "").trim(),
-        instagram: String(form.get("instagram") ?? "").trim(),
-        telegram: String(form.get("telegram") ?? "").trim(),
         source: form.get("source"),
         messageLanguage: form.get("messageLanguage") || "Польский",
         preference: form.get("preference"),
@@ -123,8 +121,13 @@ export function useClientHandlers({
         note: String(form.get("note") ?? "").trim(),
       };
 
+      for (const field of ["phone", "email", "instagram", "telegram"]) {
+        if (form.has(field)) client[field] = String(form.get(field) ?? "").trim();
+      }
+
       if (editingClient?.id) {
         client.id = editingClient.id;
+        client.expectedUpdatedAt = editingClient.updatedAt;
       }
 
       if (!editingClient?.id) {
