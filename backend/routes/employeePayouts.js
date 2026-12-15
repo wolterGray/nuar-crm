@@ -4,7 +4,6 @@ const {runSerializableTransaction} = require('../services/serializableTransactio
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {
-  EMPLOYEE_EARNING_INCLUDE,
   cleanupPackageVisitEarningsAndEnsureSales,
   earningAmountSum,
   serializeEmployeeEarning,
@@ -13,6 +12,7 @@ const {
 const { cleanOptionalString, validationError, withStoredId } = require('../utils/crudHelpers');
 const { normalizeDayCloseDate } = require('../utils/financeHelpers');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
+const {earningFields, earningResponse, employeeIdentity, payoutResponse} = require('../utils/employeeFinanceResponse');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const {assertRecordVersion, deleteWithVersion, getExpectedUpdatedAt, getRequestVersion} = require('../domain/optimisticConcurrency');
 
@@ -145,7 +145,7 @@ const buildEmployeeEarningsSummaryRows = ({ employees = [], earnings = [], endDa
       const unpaidAllTime = employeeEarnings.filter((earning) => !isActivePaidEarning(earning));
 
       return {
-        employee: withStoredId(employee),
+        employee: employeeIdentity(employee),
         employeeId: employee.id,
         employeeName: employee.name,
         earned: String(earningAmountSum(periodEarnings)),
@@ -170,20 +170,28 @@ const serializePayout = (payout) => ({
         : undefined,
 });
 
+const employeeIdentitySelect = {id: true, name: true};
+const nameSelect = {name: true};
 const earningInclude = {
-  ...EMPLOYEE_EARNING_INCLUDE,
+  employee: {select: employeeIdentitySelect},
+  payout: true,
   clientPackage: {
-    include: {
-      client: true,
-      employee: true,
-      package: true,
+    select: {
+      client: {select: nameSelect},
+      clientName: true,
+      package: {select: nameSelect},
+      packageName: true,
+      payload: true,
+      price: true,
+      purchaseDate: true,
     },
   },
   visit: {
-    include: {
-      client: true,
-      employee: true,
-      service: true,
+    select: {
+      client: {select: nameSelect},
+      payload: true,
+      scheduledAt: true,
+      service: {select: nameSelect},
     },
   },
 };
@@ -196,11 +204,14 @@ router.get('/employee-earnings/summary', async (req, res) => {
 
   try {
     validateDateRange(startDate, endDate);
-    if (scope.all) await cleanupPackageVisitEarningsAndEnsureSales(prisma);
+    if (scope.all && hasPermission(req.auth, PERMISSIONS.PAYOUTS_MANAGE)) {
+      await cleanupPackageVisitEarningsAndEnsureSales(prisma);
+    }
     const [employees, earnings] = await Promise.all([
       prisma.employee.findMany({
         where: scope.all ? {} : {id: scope.employeeId},
         orderBy: { name: 'asc' },
+        select: employeeIdentitySelect,
       }),
       prisma.employeeEarning.findMany({
         where: scope.all ? {} : {employeeId: scope.employeeId},
@@ -242,9 +253,11 @@ router.get('/employee-earnings/employees/:employeeId', async (req, res) => {
 
   try {
     validateDateRange(startDate, endDate);
-    if (scope.all) await cleanupPackageVisitEarningsAndEnsureSales(prisma);
+    if (scope.all && hasPermission(req.auth, PERMISSIONS.PAYOUTS_MANAGE)) {
+      await cleanupPackageVisitEarningsAndEnsureSales(prisma);
+    }
     const [employee, earnings] = await Promise.all([
-      prisma.employee.findUnique({ where: { id: employeeId } }),
+      prisma.employee.findUnique({where: {id: employeeId}, select: employeeIdentitySelect}),
       prisma.employeeEarning.findMany({
         where: { employeeId },
         include: earningInclude,
@@ -263,8 +276,8 @@ router.get('/employee-earnings/employees/:employeeId', async (req, res) => {
     res.json({
       success: true,
       data: {
-        employee: withStoredId(employee),
-        earnings: visibleEarnings.map(serializeEmployeeEarning),
+        employee: employeeIdentity(employee),
+        earnings: visibleEarnings.map((earning) => earningResponse(earning, req.auth)),
         totals: {
           earned: String(earningAmountSum(earnings.filter((earning) => isInPeriod(earning, startDate, endDate)))),
           paid: String(earningAmountSum(earnings.filter((earning) => isActivePaidEarning(earning) && isInPeriod(earning, startDate, endDate)))),
@@ -309,7 +322,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
       }
       const earnings = await tx.employeeEarning.findMany({
         where: { id: { in: earningIds } },
-        include: EMPLOYEE_EARNING_INCLUDE,
+        include: earningInclude,
       });
 
       if (earnings.length !== earningIds.length) {
@@ -335,7 +348,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
           note: cleanOptionalString(req.body?.note),
           payload: {
             earningIds,
-            earningsSnapshot: earnings.map(serializeEmployeeEarning),
+            earningsSnapshot: earnings.map((earning) => earningFields(earning, {canSeeClientName: true})),
             requestedAmountIgnored: req.body?.amount ?? null,
           },
         },
@@ -356,7 +369,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
       const savedPayout = await tx.employeePayout.findUnique({
         where: { id: payout.id },
         include: {
-          employee: true,
+          employee: {select: employeeIdentitySelect},
           earnings: { include: earningInclude },
         },
       });
@@ -373,7 +386,7 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
     });
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: payoutResponse(result, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create employee payout error:', err);
@@ -394,12 +407,12 @@ router.get('/employee-payouts', async (req, res) => {
     const payouts = await prisma.employeePayout.findMany({
       where: scope.all ? {} : {employeeId: scope.employeeId},
       include: {
-        employee: true,
+        employee: {select: employeeIdentitySelect},
         earnings: true,
       },
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
     });
-    res.json({ success: true, data: payouts.map(serializePayout) });
+    res.json({ success: true, data: payouts.map((payout) => payoutResponse(payout, req.auth)) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Employee payouts list error:', err);
@@ -419,7 +432,7 @@ router.get('/employee-payouts/:id', async (req, res) => {
     const payout = await prisma.employeePayout.findUnique({
       where: { id },
       include: {
-        employee: true,
+        employee: {select: employeeIdentitySelect},
         earnings: { include: earningInclude },
       },
     });
@@ -429,7 +442,7 @@ router.get('/employee-payouts/:id', async (req, res) => {
     if (!scope.all && Number(payout.employeeId) !== scope.employeeId) {
       return res.status(403).json({success: false, error: 'Можно просматривать только собственные выплаты'});
     }
-    res.json({ success: true, data: serializePayout(payout) });
+    res.json({ success: true, data: payoutResponse(payout, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Employee payout detail error:', err);
@@ -448,8 +461,8 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
       const payout = await tx.employeePayout.findUnique({
         where: { id },
         include: {
-          employee: true,
-          earnings: { include: EMPLOYEE_EARNING_INCLUDE },
+          employee: {select: employeeIdentitySelect},
+          earnings: { include: earningInclude },
         },
       });
 
@@ -482,7 +495,7 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
       const saved = await tx.employeePayout.findUnique({
         where: { id },
         include: {
-          employee: true,
+          employee: {select: employeeIdentitySelect},
           earnings: { include: earningInclude },
         },
       });
@@ -499,7 +512,7 @@ router.post('/employee-payouts/:id/cancel', requirePermission(PERMISSIONS.PAYOUT
     }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: payoutResponse(result, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Cancel employee payout error:', err);
@@ -524,8 +537,8 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
       const payout = await tx.employeePayout.findUnique({
         where: { id },
         include: {
-          employee: true,
-          earnings: { include: EMPLOYEE_EARNING_INCLUDE },
+          employee: {select: employeeIdentitySelect},
+          earnings: { include: earningInclude },
         },
       });
 
@@ -554,7 +567,7 @@ router.delete('/employee-payouts/:id', requirePermission(PERMISSIONS.PAYOUTS_MAN
     }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: payoutResponse(result, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete employee payout error:', err);
@@ -586,8 +599,8 @@ router.post('/employee-payouts/delete-batch', requirePermission(PERMISSIONS.PAYO
         const payouts = await tx.employeePayout.findMany({
           where: {id: {in: ids}},
           include: {
-            employee: true,
-            earnings: {include: EMPLOYEE_EARNING_INCLUDE},
+            employee: {select: employeeIdentitySelect},
+            earnings: {include: earningInclude},
           },
         });
         if (payouts.length !== ids.length) {
@@ -625,7 +638,7 @@ router.post('/employee-payouts/delete-batch', requirePermission(PERMISSIONS.PAYO
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: result.map((payout) => payoutResponse(payout, req.auth))});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete employee payouts batch error:', err);

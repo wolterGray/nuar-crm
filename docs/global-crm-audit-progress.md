@@ -411,7 +411,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Package and certificate sales and edits require client management or shift-close permission. The interface checks sales permissions and template permissions independently.
 - Applied payroll scope to the aggregated financial response and masked client and recipient contact fields when contact access is disabled. Matched payroll history scope with the dedicated payroll endpoint.
 - Verified seven permission configurations with authenticated HTTP requests on isolated PostgreSQL. Re-ran the legacy financial and calendar lifecycle checks. ESLint, 474 frontend tests, 197 backend tests and the production build passed.
-- Review of sensitive fields in individual payout and earning responses remains open.
+
+### Employee earnings and payout responses (2026-12-15)
+
+- Restricted earnings and payout responses to payroll fields used by the CRM. Related employees are represented by ID and name. Visit and package labels remain available, with client names subject to client access. Old cancellation snapshots and saved mutation responses use the same projection.
+- Applied the current payout scope to both singular and plural earnings fields in calendar and journal responses, including mutation retries. A user with own-payroll access sees only their earnings from a multi-employee visit.
+- Read-only payroll roles no longer trigger legacy earnings repair when loading the summary or employee detail. Repair remains available to users with both salon-wide payroll viewing and payroll management.
+- Verified role scope, old snapshots and receipts, and payout creation and cancellation through authenticated HTTP on isolated PostgreSQL. Re-ran the prior payroll concurrency and calendar lifecycle checks. ESLint, 474 frontend tests, 199 backend tests and the production build passed.
 
 ## Measured performance candidates
 

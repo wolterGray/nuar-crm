@@ -49,6 +49,7 @@ const {
 
 const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
+const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
 const {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
@@ -541,41 +542,23 @@ const sanitizeCoworkerCalendarEntry = (entry) => {
   };
 };
 
-const sanitizeVisit = (visit, { canViewContacts, canViewAllPayouts, canViewOwnPayouts, userEmployeeId }) => {
-  const base = serializeVisitWithEarning(visit);
-  const rawPayload = base.payload && typeof base.payload === 'object' ? base.payload : {};
+const sanitizeVisit = (visit, auth) => {
+  const base = scopeVisitEarnings(serializeVisitWithEarning(visit), auth);
+  if (hasPermission(auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS)) return base;
 
-  // 1. Sanitize contacts
-  const sanitizedPayload = canViewContacts
-    ? rawPayload
-    : {
-        ...rawPayload,
-        phone: maskPhoneNumber(rawPayload.phone),
-        clientPhone: maskPhoneNumber(rawPayload.clientPhone),
-        email: maskEmail(rawPayload.email),
-      };
-
-  // 2. Scoped earnings
-  let sanitizedEarning = null;
-  let sanitizedEarnings = [];
-
-  if (canViewAllPayouts) {
-    sanitizedEarning = base.earning;
-    sanitizedEarnings = Array.isArray(base.employeeEarnings) ? base.employeeEarnings : [];
-  } else if (canViewOwnPayouts && userEmployeeId) {
-    if (base.earning && Number(base.earning.employeeId) === userEmployeeId) {
-      sanitizedEarning = base.earning;
-    }
-    if (Array.isArray(base.employeeEarnings)) {
-      sanitizedEarnings = base.employeeEarnings.filter((e) => Number(e.employeeId) === userEmployeeId);
-    }
-  }
+  const redactContacts = (record) => ({
+    ...record,
+    phone: maskPhoneNumber(record.phone),
+    clientPhone: maskPhoneNumber(record.clientPhone),
+    email: maskEmail(record.email),
+    instagram: record.instagram ? '***' : record.instagram,
+    telegram: record.telegram ? '***' : record.telegram,
+  });
 
   return {
-    ...base,
-    earning: sanitizedEarning,
-    employeeEarnings: sanitizedEarnings,
-    payload: sanitizedPayload,
+    ...redactContacts(base),
+    client: base.client && typeof base.client === 'object' ? redactContacts(base.client) : base.client,
+    payload: redactContacts(base.payload),
   };
 };
 
@@ -590,9 +573,6 @@ router.get('/visit-state', async (req, res) => {
     }
 
     const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
-    const canViewAllPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL);
-    const canViewOwnPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_OWN);
-    const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
     const scopedEmployee = !canViewAll && canViewAssigned
       ? await resolveScopedEmployee(prisma, req.auth)
       : null;
@@ -630,12 +610,7 @@ router.get('/visit-state', async (req, res) => {
             : sanitizeCalendarEntry(entry, canViewContacts),
         ),
         visits: visits.map((v) =>
-          sanitizeVisit(v, {
-            canViewContacts,
-            canViewAllPayouts,
-            canViewOwnPayouts,
-            userEmployeeId,
-          })
+          sanitizeVisit(v, req.auth)
         ),
       },
     });
@@ -1658,7 +1633,10 @@ router.post('/visits/complete', async (req, res) => {
     }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
+    res.json({
+      success: true,
+      data: {...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})},
+    });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Complete calendar entry error:', err);
@@ -2093,7 +2071,10 @@ router.post('/visits/update-completed', async (req, res) => {
 
     if (!replayed) await handleCalendarEntryChange(previousCalendarEntry, result.calendarEntry, 'update', req);
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
+    res.json({
+      success: true,
+      data: {...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})},
+    });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update completed visit error:', err);
@@ -2427,10 +2408,6 @@ router.get('/visits/:id', async (req, res) => {
   }
 
   const id = Number(req.params.id);
-  const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
-  const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
-  const canViewAllPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL);
-  const canViewOwnPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_OWN);
 
   try {
     const visit = await prisma.visit.findUnique({
@@ -2451,12 +2428,7 @@ router.get('/visits/:id', async (req, res) => {
 
     res.json({
       success: true,
-      data: sanitizeVisit(visit, {
-        canViewContacts,
-        canViewAllPayouts,
-        canViewOwnPayouts,
-        userEmployeeId,
-      }),
+      data: sanitizeVisit(visit, req.auth),
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2562,10 +2534,6 @@ router.get('/visits', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Доступ к визитам запрещён' });
   }
 
-  const userEmployeeId = req.auth?.employeeId ? Number(req.auth.employeeId) : null;
-  const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
-  const canViewAllPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL);
-  const canViewOwnPayouts = hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_OWN);
 
   try {
     let visits = await prisma.visit.findMany({
@@ -2580,12 +2548,7 @@ router.get('/visits', async (req, res) => {
     res.json({
       success: true,
       data: visits.map((v) =>
-        sanitizeVisit(v, {
-          canViewContacts,
-          canViewAllPayouts,
-          canViewOwnPayouts,
-          userEmployeeId,
-        }),
+        sanitizeVisit(v, req.auth),
       ),
     });
   } catch (err) {

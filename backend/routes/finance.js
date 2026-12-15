@@ -1,5 +1,6 @@
 const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsistency');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
+const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
 const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const express = require('express');
 const router = express.Router();
@@ -1283,7 +1284,7 @@ router.post('/visits/journal/financial', async (req, res) => {
     }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: {...result, visit: scopeVisitEarnings(result.visit, req.auth)} });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create journal financial visit error:', err);
@@ -1430,7 +1431,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
     }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: {...result, visit: scopeVisitEarnings(result.visit, req.auth)} });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update journal financial visit error:', err);
@@ -1588,7 +1589,7 @@ router.post('/visits/journal', async (req, res) => {
       return data;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: scopeVisitEarnings(result, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create journal visit error:', err);
@@ -1646,7 +1647,7 @@ router.put('/visits/journal/:id', async (req, res) => {
       return data;
     }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: scopeVisitEarnings(result, req.auth) });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update journal visit error:', err);

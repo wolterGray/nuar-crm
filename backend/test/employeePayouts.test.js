@@ -28,3 +28,56 @@ test('parseRecordVersions rejects missing versions and duplicate ids', () => {
     /duplicate ids/,
   );
 });
+
+const {earningResponse, payoutResponse, scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
+const {PERMISSIONS} = require('../constants/permissions');
+
+test('payroll responses project live sources and legacy snapshots onto the payroll fields', () => {
+  const employee = {id: 5, name: 'Master', email: 'employee@example.test'};
+  const snapshot = {
+    id: 8, employeeId: employee.id, amount: '40', commissionPercent: '40', actualPrice: '100',
+    employee,
+    visit: {
+      client: {name: 'Client', phone: 'private'},
+      payload: {date: '2026-12-15', service: 'Massage', note: 'private'},
+    },
+    payout: {id: 9, employeeId: employee.id, amount: '40', payload: {private: true}},
+  };
+  const payout = {id: 9, employeeId: employee.id, employee, amount: '40', payload: {
+    earningsSnapshot: [snapshot, {...snapshot, id: 10, employeeId: 6}],
+  }};
+  const ownReader = {employeeId: employee.id, effectivePermissions: {[PERMISSIONS.PAYOUTS_VIEW_OWN]: true}};
+
+  const data = payoutResponse(payout, ownReader);
+  assert.deepEqual(data.employee, {id: employee.id, name: employee.name});
+  assert.equal(data.amount, '40');
+  assert.equal(data.earnings.length, 1);
+  assert.deepEqual(data.earnings[0].visit.payload, {date: '2026-12-15', time: undefined, service: 'Massage', client: undefined});
+  assert.equal(data.earnings[0].payout.amount, '40');
+  assert.doesNotMatch(JSON.stringify(data), /private|@example|earningsSnapshot/);
+  assert.equal(earningResponse(snapshot, {role: 'owner'}).visit.payload.client, 'Client');
+});
+
+test('all Visit earning aliases follow the current payroll permission', () => {
+  const first = {id: 1, employeeId: 9, amount: '80'};
+  const own = {id: 2, employeeId: 4, amount: '50'};
+  const visit = {
+    employeeEarning: first,
+    employeeEarnings: [first, own],
+    earning: first,
+    payload: {employeeEarning: first, employeeEarnings: [first], earning: first, time: '12:00'},
+  };
+  const scoped = scopeVisitEarnings(visit, {
+    employeeId: own.employeeId,
+    effectivePermissions: {[PERMISSIONS.PAYOUTS_VIEW_OWN]: true},
+  });
+  assert.deepEqual(scoped.employeeEarnings.map((earning) => earning.id), [own.id]);
+  assert.equal(scoped.employeeEarning.id, own.id);
+  assert.equal(scoped.earning.id, own.id);
+  assert.deepEqual(scoped.payload, {time: '12:00'});
+
+  const denied = scopeVisitEarnings(visit, {role: 'readonly'});
+  assert.deepEqual(denied.employeeEarnings, []);
+  assert.equal(denied.employeeEarning, null);
+  assert.equal(denied.earning, null);
+});
