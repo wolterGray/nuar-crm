@@ -4,159 +4,97 @@ const path = require('path');
 require('dotenv').config({path: path.join(__dirname, '..', '.env')});
 
 const {
+  fileSha256,
   inspectDumpTOC,
   isSafeTestDatabase,
+  readBackupManifest,
   recordRestoreDrillSuccess,
   sanitizePostgresUrlForCli,
-  validateDumpHeader,
 } = require('../services/backupService');
+const {checkDataIntegrity} = require('../services/dataIntegrityService');
 
 const args = process.argv.slice(2);
-const fileArg = args.find((a) => a.startsWith('--file='));
-const explicitFile = fileArg ? fileArg.split('=')[1].trim() : null;
-
-const testDbArg = args.find((a) => a.startsWith('--test-db='));
-const testDbUrl = testDbArg ? testDbArg.split('=')[1].trim() : process.env.TEST_DATABASE_URL;
-
-const backupDir = path.resolve(
-  process.cwd(),
-  process.env.BACKUP_DIR || 'backups',
-);
+const explicitFile = args.find((arg) => arg.startsWith('--file='))?.slice(7).trim();
+const testDbUrl = args.find((arg) => arg.startsWith('--test-db='))?.slice(10).trim() ?? process.env.TEST_DATABASE_URL;
+const backupDir = path.resolve(process.env.BACKUP_DIR || 'backups');
 const pgRestoreBin = process.env.PGRESTORE_PATH || 'pg_restore';
-const prodDatabaseUrl = process.env.DATABASE_URL;
 
-let targetDump = null;
-if (explicitFile) {
-  targetDump = path.resolve(explicitFile);
-} else if (fs.existsSync(backupDir)) {
-  const files = fs
-    .readdirSync(backupDir)
-    .filter((f) => f.startsWith('nuar-crm-') && f.endsWith('.dump'))
-    .map((f) => ({mtime: fs.statSync(path.join(backupDir, f)).mtimeMs, name: f, path: path.join(backupDir, f)}))
-    .sort((a, b) => b.mtime - a.mtime);
-  if (files.length > 0) {
-    targetDump = files[0].path;
-  }
-}
+const findDump = () => {
+  if (explicitFile) return path.resolve(explicitFile);
+  if (!fs.existsSync(backupDir)) return null;
+  return fs.readdirSync(backupDir)
+    .filter((name) => name.startsWith('nuar-crm-') && name.endsWith('.dump'))
+    .map((name) => path.join(backupDir, name))
+    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)[0];
+};
 
-if (!targetDump || !fs.existsSync(targetDump)) {
-  console.error(`❌ No valid dump file found to verify in: ${backupDir}`);
-  process.exit(1);
-}
+const runRestoreDrill = async (targetDump) => {
+  const safety = isSafeTestDatabase(testDbUrl, process.env.DATABASE_URL);
+  if (!safety.safe) throw new Error(safety.error);
 
-console.log(`=======================================================`);
-console.log(`NUAR CRM — Backup Verification & Disaster Recovery Check`);
-console.log(`Target Dump: ${path.basename(targetDump)}`);
-console.log(`=======================================================`);
-
-// 1. Binary Header Validation
-const header = validateDumpHeader(targetDump);
-if (!header.valid) {
-  console.error(`❌ Binary header validation failed: ${header.error}`);
-  process.exit(1);
-}
-console.log(`✅ [1/2] Binary Header: Valid PostgreSQL PGDMP format (${(header.size / (1024 * 1024)).toFixed(2)} MB)`);
-
-// 2. Archive Table of Contents (TOC) Inspection
-const toc = inspectDumpTOC(targetDump, pgRestoreBin);
-if (!toc.valid) {
-  console.error(`❌ TOC inspection failed: ${toc.error}`);
-  process.exit(1);
-}
-if (toc.skippedToc) {
-  console.warn(`⚠️ [2/2] TOC Check skipped (pg_restore not in PATH). Header is valid.`);
-} else {
-  console.log(`✅ [2/2] Archive TOC: Healthy (${toc.entryCount} database objects archived)`);
-  if (toc.sampleEntries?.length) {
-    console.log(`   Sample objects: ${toc.sampleEntries.slice(0, 3).join('; ')}`);
-  }
-}
-
-// 3. Optional Safe Test Database Restore Drill
-if (testDbUrl) {
-  console.log(`\n-------------------------------------------------------`);
-  console.log(`Safety Audit for Test Database Restore`);
-  console.log(`-------------------------------------------------------`);
-
-  const safety = isSafeTestDatabase(testDbUrl, prodDatabaseUrl);
-  if (!safety.safe) {
-    console.error(`🛑 RESTORE ABORTED FOR SAFETY: ${safety.error}`);
-    process.exit(1);
-  }
-
-  console.log(`✅ Target database safety check passed (Database: '${safety.databaseName}')`);
-  console.log(`[restore] Restoring dump into isolated test database...`);
-
-  const restoreResult = spawnSync(
-    pgRestoreBin,
-    [
-      '--dbname',
-      sanitizePostgresUrlForCli(testDbUrl),
-      '--clean',
-      '--if-exists',
-      '--no-owner',
-      '--no-acl',
-      '--exit-on-error',
-      targetDump,
-    ],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-
-  if (restoreResult.error) {
-    console.error(`❌ Failed to execute ${pgRestoreBin}: ${restoreResult.error.message}`);
-    process.exit(1);
-  }
-
-  if (restoreResult.status !== 0) {
-    console.error(`❌ Restore drill exited with error status ${restoreResult.status}`);
-    if (restoreResult.stderr) console.error(restoreResult.stderr);
-    process.exit(1);
-  }
-
-  console.log(`✅ Test database restored cleanly!`);
-
-  // Verify record counts in test database using Prisma
   const {PrismaClient} = require('@prisma/client');
-  const testPrisma = new PrismaClient({datasources: {db: {url: testDbUrl}}});
-
-  (async () => {
-    try {
-      await testPrisma.$connect();
-      const [users, clients, services, visits] = await Promise.all([
-        testPrisma.user.count(),
-        testPrisma.client.count(),
-        testPrisma.service.count(),
-        testPrisma.visit.count(),
-      ]);
-
-      console.log(`\nTest Database Verification Summary:`);
-      console.log(` - Users:    ${users}`);
-      console.log(` - Clients:  ${clients}`);
-      console.log(` - Services: ${services}`);
-      console.log(` - Visits:   ${visits}`);
-
-      if (users < 1 || services < 1) {
-        console.error(`\n❌ RESTORE VERIFICATION FAILED: Essential tables are empty (users=${users}, services=${services}). Backup is incomplete!`);
-        process.exit(1);
-      }
-
-      recordRestoreDrillSuccess(backupDir, {
-        databaseName: safety.databaseName,
-        dumpFile: targetDump,
-      });
-      console.log(`\n🎉 DRILL COMPLETED: Backup is 100% verified and restorable!`);
-    } catch (err) {
-      console.error(`\n❌ RESTORE VERIFICATION FAILED: Database queries failed: ${err.message}`);
-      process.exit(1);
-    } finally {
-      await testPrisma.$disconnect().catch(() => {});
+  const prisma = new PrismaClient({datasources: {db: {url: testDbUrl}}});
+  try {
+    const [target] = await prisma.$queryRaw`
+      SELECT current_database()::text AS name,
+        EXISTS (
+          SELECT 1 FROM pg_namespace
+          WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public')
+            AND nspname NOT LIKE 'pg_%'
+        ) OR EXISTS (
+          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+        ) OR EXISTS (
+          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+        ) AS occupied
+    `;
+    if (target.name !== safety.databaseName || target.occupied) {
+      throw new Error('Restore drill requires an empty database that matches the approved test target');
     }
-  })();
-} else {
-  console.log(`\n✅ ARCHIVE STRUCTURAL CHECK PASSED: Binary header and TOC are 100% valid.`);
-  console.log(`💡 Note: To run an end-to-end live restore drill into an isolated test database:`);
-  console.log(`   TEST_DATABASE_URL="postgres://user:pass@host:5432/nuar_crm_test" npm run db:backup:verify`);
+
+    console.log(`Restoring into empty test database: ${safety.databaseName}`);
+    const restore = spawnSync(pgRestoreBin, [
+      '--dbname', sanitizePostgresUrlForCli(testDbUrl),
+      '--single-transaction', '--no-owner', '--no-acl', '--exit-on-error', targetDump,
+    ], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
+    if (restore.error || restore.status !== 0) {
+      throw new Error(restore.error?.message || restore.stderr || `pg_restore failed with code ${restore.status}`);
+    }
+
+    const [users, clients, services, visits, integrity] = await Promise.all([
+      prisma.user.count(),
+      prisma.client.count(),
+      prisma.service.count(),
+      prisma.visit.count(),
+      checkDataIntegrity(prisma),
+    ]);
+    console.log(JSON.stringify({users, clients, services, visits, integrity: integrity.summary}, null, 2));
+    if (users === 0 || services === 0) throw new Error('Essential tables are empty after restore');
+    if (!integrity.healthy) throw new Error('Critical CRM data integrity issues found after restore');
+
+    recordRestoreDrillSuccess(backupDir, {databaseName: safety.databaseName, dumpFile: targetDump});
+    console.log('Restore drill passed.');
+  } finally {
+    await prisma.$disconnect();
+  }
+};
+
+async function main() {
+  const targetDump = findDump();
+  if (!targetDump) throw new Error(`No dump found in ${backupDir}`);
+  const toc = inspectDumpTOC(targetDump, pgRestoreBin);
+  if (!toc.valid) throw new Error(`Archive verification failed: ${toc.error}`);
+  const manifest = readBackupManifest(targetDump);
+  if (manifest && (manifest.sizeBytes !== fs.statSync(targetDump).size || manifest.sha256 !== fileSha256(targetDump))) {
+    throw new Error('Dump does not match the recorded size and SHA-256');
+  }
+  console.log(`Archive verified: ${path.basename(targetDump)} (${toc.entryCount} objects)`);
+  if (testDbUrl) await runRestoreDrill(targetDump);
+  else console.log('Set TEST_DATABASE_URL to run a restore drill into an empty test database.');
 }
+
+main().catch((error) => {
+  console.error(`Backup verification failed: ${error.message}`);
+  process.exitCode = 1;
+});

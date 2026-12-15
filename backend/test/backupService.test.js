@@ -7,7 +7,9 @@ const os = require('os');
 const {
   PGDUMP_MAGIC,
   applyRetentionPolicy,
+  fileSha256,
   getBackupStatus,
+  inspectDumpTOC,
   getBackupTopologyStatus,
   getRestoreDrillStatus,
   isSafeTestDatabase,
@@ -15,7 +17,30 @@ const {
   recordRestoreDrillSuccess,
   sanitizePostgresUrlForCli,
   validateDumpHeader,
+  writeBackupManifest,
 } = require('../services/backupService');
+
+const markVerified = (dumpPath) => {
+  const metadata = {
+    file: path.basename(dumpPath),
+    entryCount: 10,
+    sha256: fileSha256(dumpPath),
+    sizeBytes: fs.statSync(dumpPath).size,
+  };
+  writeBackupManifest(dumpPath, metadata);
+  return metadata;
+};
+
+test('a valid header cannot substitute for a missing archive verifier', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-tool-'));
+  try {
+    const dump = path.join(tmpDir, 'header-only.dump');
+    fs.writeFileSync(dump, PGDUMP_MAGIC);
+    assert.equal(inspectDumpTOC(dump, path.join(tmpDir, 'pg_restore')).valid, false);
+  } finally {
+    fs.rmSync(tmpDir, {force: true, recursive: true});
+  }
+});
 
 test('validateDumpHeader: validates PostgreSQL custom dump magic header', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-test-'));
@@ -118,7 +143,8 @@ test('isSafeTestDatabase: prevents accidental destruction of production database
   // 3. Database without test/staging/dev keywords must be blocked
   const res3 = isSafeTestDatabase('postgres://nuar_user:secret@localhost:5432/client_crm', prodUrl);
   assert.equal(res3.safe, false);
-  assert.match(res3.error, /does not contain 'test', 'staging', or 'dev'/);
+  assert.match(res3.error, /dedicated restore database/);
+
 
   // 4. Dedicated test database must be accepted
   const res4 = isSafeTestDatabase('postgres://nuar_user:secret@localhost:5432/nuar_crm_test', prodUrl);
@@ -129,6 +155,9 @@ test('isSafeTestDatabase: prevents accidental destruction of production database
   const res5 = isSafeTestDatabase('postgres://nuar_user:secret@localhost:5432/nuar_staging', prodUrl);
   assert.equal(res5.safe, true);
   assert.equal(res5.databaseName, 'nuar_staging');
+  assert.equal(isSafeTestDatabase('postgres://localhost/nuar_device', prodUrl).safe, false);
+  assert.equal(isSafeTestDatabase('postgres://localhost/nuar_crm_test?hostaddr=127.0.0.1', prodUrl).safe, false);
+  assert.equal(isSafeTestDatabase('postgres://localhost/nuar_crm_test', '').safe, false);
 });
 
 test('getBackupStatus: correctly summarizes backup directory status', () => {
@@ -141,6 +170,8 @@ test('getBackupStatus: correctly summarizes backup directory status', () => {
   const dumpPath = path.join(tmpDir, 'nuar-crm-daily-2026-10-19.dump');
   fs.writeFileSync(dumpPath, Buffer.concat([PGDUMP_MAGIC, Buffer.alloc(100)]));
 
+  assert.equal(getBackupStatus(tmpDir).healthy, false);
+  markVerified(dumpPath);
   const status = getBackupStatus(tmpDir);
   assert.equal(status.available, true);
   assert.equal(status.count, 1);
@@ -154,6 +185,7 @@ test('getBackupStatus: marks an old valid dump as stale', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-stale-'));
   const dumpPath = path.join(tmpDir, 'nuar-crm-daily-old.dump');
   fs.writeFileSync(dumpPath, Buffer.concat([Buffer.from('PGDMP'), Buffer.alloc(50)]));
+  markVerified(dumpPath);
   const createdAt = new Date('2026-11-01T00:00:00.000Z');
   fs.utimesSync(dumpPath, createdAt, createdAt);
 
@@ -181,7 +213,8 @@ test('getBackupTopologyStatus: requires a configured mirror to be current', () =
   assert.equal(missingMirror.healthy, false);
   assert.equal(missingMirror.mirror.available, false);
 
-  mirrorBackupFile(path.join(localDir, fileName), mirrorDir);
+  const localFile = path.join(localDir, fileName);
+  mirrorBackupFile(localFile, mirrorDir, markVerified(localFile));
   const mirrored = getBackupTopologyStatus(localDir, {mirrorDir});
   assert.equal(mirrored.healthy, true);
   assert.equal(mirrored.mirror.healthy, true);
@@ -190,6 +223,19 @@ test('getBackupTopologyStatus: requires a configured mirror to be current', () =
   assert.equal(localOnly.storage, 'local');
   assert.equal(localOnly.healthy, true);
   assert.equal(localOnly.mirror.configured, false);
+  assert.equal(getBackupTopologyStatus(localDir, {mirrorDir: localDir}).healthy, false);
+
+  const mirroredFile = path.join(mirrorDir, fileName);
+  const bytes = fs.readFileSync(mirroredFile);
+  bytes[bytes.length - 1] = 1;
+  fs.writeFileSync(mirroredFile, bytes);
+  const corrupt = getBackupTopologyStatus(localDir, {mirrorDir, verifyChecksum: true});
+  assert.equal(corrupt.healthy, false);
+  assert.match(corrupt.mirror.latest.validationError, /SHA-256/);
+
+  const truncated = path.join(mirrorDir, fileName);
+  fs.truncateSync(truncated, 10);
+  assert.equal(getBackupTopologyStatus(localDir, {mirrorDir}).healthy, false);
   fs.rmSync(tmpDir, {force: true, recursive: true});
 });
 

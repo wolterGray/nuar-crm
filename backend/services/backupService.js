@@ -24,22 +24,30 @@ const fileSha256 = (filePath) => {
   return hash.digest('hex');
 };
 
-const mirrorBackupFile = (sourcePath, mirrorDir) => {
+const mirrorBackupFile = (sourcePath, mirrorDir, metadata = null) => {
   if (!fs.existsSync(sourcePath)) throw new Error(`Backup source does not exist: ${sourcePath}`);
   const targetDir = path.resolve(mirrorDir);
   const targetPath = path.join(targetDir, path.basename(sourcePath));
-  if (path.resolve(sourcePath) === targetPath) throw new Error('Backup mirror must differ from the local backup path');
-
-  fs.mkdirSync(targetDir, {recursive: true});
+  fs.mkdirSync(targetDir, {mode: 0o700, recursive: true});
+  if (path.dirname(fs.realpathSync(sourcePath)) === fs.realpathSync(targetDir)) {
+    throw new Error('Backup mirror must differ from the local backup path');
+  }
   const temporaryPath = `${targetPath}.partial-${process.pid}`;
   try {
     fs.copyFileSync(sourcePath, temporaryPath);
+    fs.chmodSync(temporaryPath, 0o600);
     const sourceSize = fs.statSync(sourcePath).size;
     const mirroredSize = fs.statSync(temporaryPath).size;
     const sourceSha256 = fileSha256(sourcePath);
     const mirroredSha256 = fileSha256(temporaryPath);
     if (sourceSize !== mirroredSize || sourceSha256 !== mirroredSha256) {
       throw new Error('Backup mirror verification failed');
+    }
+    if (metadata) {
+      if (metadata.sha256 !== mirroredSha256 || metadata.sizeBytes !== mirroredSize) {
+        throw new Error('Mirrored backup differs from the verified dump');
+      }
+      writeBackupManifest(targetPath, metadata);
     }
     fs.renameSync(temporaryPath, targetPath);
     return {path: targetPath, sha256: mirroredSha256, size: mirroredSize, valid: true};
@@ -91,50 +99,59 @@ const inspectDumpTOC = (filePath, pgRestoreBin = process.env.PGRESTORE_PATH || '
     return {entryCount: 0, error: headerCheck.error, valid: false};
   }
 
-  try {
-    const result = spawnSync(pgRestoreBin, ['--list', filePath], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    if (result.error) {
-      // pg_restore might not be in PATH in some environments (e.g. CI without postgres-client)
-      return {
-        entryCount: null,
-        headerValid: true,
-        skippedToc: true,
-        valid: true,
-        warning: `pg_restore not executable: ${result.error.message}`,
-      };
-    }
-
-    if (result.status !== 0) {
-      return {
-        entryCount: 0,
-        error: result.stderr || `pg_restore --list failed with code ${result.status}`,
-        valid: false,
-      };
-    }
-
-    const lines = (result.stdout || '')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith(';'));
-
+  const result = spawnSync(pgRestoreBin, ['--list', filePath], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (result.error || result.status !== 0) {
     return {
-      entryCount: lines.length,
-      sampleEntries: lines.slice(0, 5),
-      valid: lines.length > 0,
-    };
-  } catch (err) {
-    return {
-      entryCount: null,
-      headerValid: true,
-      skippedToc: true,
-      valid: true,
-      warning: err.message,
+      entryCount: 0,
+      error: result.error?.message || result.stderr || `pg_restore --list failed with code ${result.status}`,
+      valid: false,
     };
   }
+
+  const lines = (result.stdout || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(';'));
+
+  return {
+    entryCount: lines.length,
+    sampleEntries: lines.slice(0, 5),
+    valid: lines.length > 0,
+    ...(lines.length === 0 ? {error: 'Archive table of contents is empty'} : {}),
+  };
+};
+
+const backupManifestPath = (dumpPath) => `${dumpPath}.json`;
+
+const writeBackupManifest = (dumpPath, metadata) => {
+  const manifestPath = backupManifestPath(dumpPath);
+  const temporaryPath = `${manifestPath}.partial-${process.pid}`;
+  try {
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(metadata, null, 2)}\n`, {mode: 0o600});
+    fs.renameSync(temporaryPath, manifestPath);
+  } finally {
+    fs.rmSync(temporaryPath, {force: true});
+  }
+};
+
+const readBackupManifest = (dumpPath) => {
+  const manifestPath = backupManifestPath(dumpPath);
+  if (!fs.existsSync(manifestPath)) return null;
+  try {
+    const metadata = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (
+      metadata.file === path.basename(dumpPath) &&
+      Number.isSafeInteger(metadata.entryCount) && metadata.entryCount > 0 &&
+      Number.isSafeInteger(metadata.sizeBytes) && metadata.sizeBytes > PGDUMP_MAGIC.length &&
+      /^[a-f0-9]{64}$/.test(metadata.sha256)
+    ) return metadata;
+  } catch {
+    // Treat a damaged manifest as invalid.
+  }
+  throw new Error('Backup verification metadata is invalid');
 };
 
 /**
@@ -161,6 +178,7 @@ const applyRetentionPolicy = (backupDir, {maxKeep = 14} = {}) => {
     try {
       fs.unlinkSync(file.path);
       deleted.push(file.name);
+      fs.rmSync(backupManifestPath(file.path), {force: true});
     } catch (err) {
       console.error(`[backupRetention] Failed to delete old dump ${file.name}:`, err.message);
     }
@@ -175,14 +193,14 @@ const applyRetentionPolicy = (backupDir, {maxKeep = 14} = {}) => {
 /**
  * Returns latest backup health status.
  */
-const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30} = {}) => {
+const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30, verifyChecksum = false} = {}) => {
   if (!fs.existsSync(backupDir)) {
     return {available: false, count: 0, error: 'Backup directory does not exist'};
   }
 
   const files = fs
     .readdirSync(backupDir)
-    .filter((f) => f.startsWith('nuar-crm-') && (f.endsWith('.dump') || f.endsWith('.sql')))
+    .filter((f) => f.startsWith('nuar-crm-') && f.endsWith('.dump'))
     .map((f) => {
       const fullPath = path.join(backupDir, f);
       const stat = fs.statSync(fullPath);
@@ -195,33 +213,37 @@ const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30} = {
   }
 
   const latest = files[0];
-  const headerCheck = latest.name.endsWith('.dump') ? validateDumpHeader(latest.path) : {valid: true, size: latest.size};
+  const headerCheck = validateDumpHeader(latest.path);
   const ageHours = Math.max(0, (now.getTime() - latest.mtime.getTime()) / (60 * 60 * 1000));
   let metadata = null;
-  try {
-    const metadataPath = path.join(backupDir, 'latest-backup.json');
-    if (fs.existsSync(metadataPath)) {
-      const parsed = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
-      if (parsed?.file === latest.name) metadata = parsed;
+  let validationError = headerCheck.error || null;
+  if (!validationError) {
+    try {
+      metadata = readBackupManifest(latest.path);
+      if (!metadata) validationError = 'Backup verification metadata is missing';
+      else if (latest.size !== metadata.sizeBytes) validationError = 'Backup file size differs from verified size';
+      else if (verifyChecksum && fileSha256(latest.path) !== metadata.sha256) {
+        validationError = 'Backup SHA-256 differs from the verified checksum';
+      }
+    } catch (error) {
+      validationError = error.message;
     }
-  } catch {
-    // A corrupt metadata sidecar must not hide an otherwise valid dump.
   }
 
   return {
     available: true,
     count: files.length,
-    healthy: headerCheck.valid && ageHours <= staleAfterHours,
+    healthy: !validationError && ageHours <= staleAfterHours,
     latest: {
       ageHours: Number(ageHours.toFixed(1)),
       createdAt: latest.mtime.toISOString(),
       entryCount: Number(metadata?.entryCount) || null,
-      isValid: headerCheck.valid,
+      isValid: !validationError,
       isStale: ageHours > staleAfterHours,
       name: latest.name,
       sizeBytes: latest.size,
       sizeFormatted: `${(latest.size / (1024 * 1024)).toFixed(2)} MB`,
-      validationError: headerCheck.error || null,
+      validationError,
     },
     staleAfterHours,
   };
@@ -270,12 +292,21 @@ const getBackupTopologyStatus = (backupDir, {
   now = new Date(),
   restoreDrillStaleAfterDays = 35,
   staleAfterHours = 30,
+  verifyChecksum = false,
 } = {}) => {
-  const local = getBackupStatus(backupDir, {now, staleAfterHours});
+  const options = {now, staleAfterHours, verifyChecksum};
+  const local = getBackupStatus(backupDir, options);
   const configuredMirrorDir = cleanString(mirrorDir);
   const mirror = configuredMirrorDir
-    ? {...getBackupStatus(path.resolve(configuredMirrorDir), {now, staleAfterHours}), configured: true}
+    ? {...getBackupStatus(path.resolve(configuredMirrorDir), options), configured: true}
     : {configured: false};
+  if (mirror.healthy && local.available && fs.realpathSync(configuredMirrorDir) === fs.realpathSync(backupDir)) {
+    mirror.healthy = false;
+    mirror.error = 'Backup mirror resolves to the local backup directory';
+  } else if (mirror.healthy && local.latest?.name !== mirror.latest?.name) {
+    mirror.healthy = false;
+    mirror.error = 'Backup mirror is missing the latest local backup';
+  }
   return {
     ...local,
     healthy: local.healthy === true && (!mirror.configured || mirror.healthy === true),
@@ -328,41 +359,35 @@ const isSafeTestDatabase = (testUrl, prodUrl) => {
     return {error: 'DANGER: TEST_DATABASE_URL is identical to DATABASE_URL (production)! Aborting.', safe: false};
   }
 
+  if (!cleanProd) return {error: 'DATABASE_URL is required for a restore drill', safe: false};
+
+  const getExplicitDatabase = (url) => {
+    const parsed = new URL(url);
+    const dbName = decodeURIComponent(parsed.pathname.slice(1));
+    const overrides = ['dbname', 'host', 'hostaddr', 'port', 'service'];
+    if (
+      !['postgresql:', 'postgres:'].includes(parsed.protocol) || !parsed.hostname ||
+      !dbName || dbName.includes('/') ||
+      overrides.some((key) => parsed.searchParams.has(key))
+    ) throw new Error('Expected a PostgreSQL host and database in the URL, without connection target overrides');
+    return dbName;
+  };
+
   let testDbName;
-  let prodDbName = '';
-
+  let prodDbName;
   try {
-    const testParsed = new URL(cleanTest);
-    testDbName = testParsed.pathname.replace(/^\//, '').toLowerCase();
-  } catch {
-    return {error: 'Invalid TEST_DATABASE_URL format', safe: false};
+    testDbName = getExplicitDatabase(cleanTest);
+    prodDbName = getExplicitDatabase(cleanProd);
+  } catch (error) {
+    return {error: error.message, safe: false};
   }
 
-  try {
-    if (cleanProd) {
-      const prodParsed = new URL(cleanProd);
-      prodDbName = prodParsed.pathname.replace(/^\//, '').toLowerCase();
-    }
-  } catch {
-    // If prod cannot be parsed, continue with name inspection
+  if (testDbName.toLowerCase() === prodDbName.toLowerCase()) {
+    return {error: 'Target database name matches production database name', safe: false};
   }
-
-  if (prodDbName && testDbName === prodDbName) {
-    return {
-      error: `DANGER: Target database name '${testDbName}' matches production database name! Aborting.`,
-      safe: false,
-    };
+  if (!/(^|[_.-])(test|staging|temp|dev|restore_drill|smoke)($|[_.-])/i.test(testDbName)) {
+    return {error: 'Use a dedicated restore database with a separate test, staging, or dev name segment', safe: false};
   }
-
-  // Target database MUST contain safe keywords like test, staging, or dev
-  const isSafeName = /test|staging|temp|dev|restore_drill|smoke/.test(testDbName);
-  if (!isSafeName) {
-    return {
-      error: `DANGER: Target database name '${testDbName}' does not contain 'test', 'staging', or 'dev'. For safety, only dedicated test databases are permitted for automated restore verification.`,
-      safe: false,
-    };
-  }
-
   return {databaseName: testDbName, safe: true};
 };
 
@@ -436,6 +461,7 @@ module.exports = {
   PGDUMP_MAGIC,
   applyRetentionPolicy,
   decryptDumpFile,
+  fileSha256,
   encryptDumpFile,
   getBackupStatus,
   getBackupTopologyStatus,
@@ -443,7 +469,9 @@ module.exports = {
   inspectDumpTOC,
   isSafeTestDatabase,
   mirrorBackupFile,
+  readBackupManifest,
   recordRestoreDrillSuccess,
   sanitizePostgresUrlForCli,
   validateDumpHeader,
+  writeBackupManifest,
 };

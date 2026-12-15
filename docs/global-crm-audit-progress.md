@@ -23,7 +23,7 @@ This document is the working checklist for the global CRM audit. An item is mark
 - [x] Verify same-key retries for visit creation and completion, journal payments, package and certificate sales and usage through the HTTP API and isolated PostgreSQL.
 - [ ] Verify optimistic concurrency coverage for all destructive or financial updates. Visit/calendar, financial journal (including legacy routes), payouts, operational deletes, loyalty deletes, site CMS, account administration and self-service authentication have been checked. Coverage outside these workflows remains under review.
 - [ ] Verify RBAC against every protected route and sensitive response field.
-- [ ] Run database integrity and backup/readiness checks in a non-destructive environment.
+- [x] Run database integrity and backup/readiness checks in a non-destructive environment.
 
 ### P1 - core workflows
 
@@ -424,6 +424,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Employee responses expose compensation to users with all-payroll access, linked employees with own-payroll access, and managers who hold both employee and payout management permissions. Salon revenue access alone gives no access to individual terms. List, detail, and mutation responses use the same field projection.
 - Changing commission rates, payout schedules, or payroll settings requires both employee and payout management. The form only submits visible compensation fields. Shift edits and other updates preserve omitted terms in the stored columns and legacy JSON.
 - Verified six access configurations through authenticated HTTP on isolated PostgreSQL, including immediate permission changes through user administration, archive replay, a stale shift edit, and preservation of existing rates. The prior payroll and calendar integration scenarios, ESLint, 474 frontend tests, 200 backend tests, and the production build passed.
+
+### PostgreSQL backup and restore checks (2026-12-15)
+
+- Backup creation publishes custom-format dumps after PostgreSQL archive validation. Each dump and mirror includes a verification manifest with the size and SHA-256. Readiness checks freshness, the verified size, and the matching mirror when configured. The status and verification commands additionally check file checksums.
+- Restore drills require an explicit empty PostgreSQL test database distinct from the source. Restore runs in a single transaction, and the drill records success only after essential row counts and critical CRM integrity checks pass.
+- A PostgreSQL 16 drill restored the mirrored dump with exact row matches across ten fixture tables and zero integrity findings. Missing tooling, a damaged mirror, a populated target, and critical post-restore findings were correctly rejected. A truncated archive that passed the TOC check failed during restore and rolled back every table creation.
+- Existing custom-format archives can still be checked explicitly and restored into a fresh test database. Readiness requires a newly verified backup and, when configured, its mirror. The production deploy script already creates that backup before restarting. Off-host production storage and recovery time remain unverified. ESLint, 474 frontend tests, 201 backend tests, and the production build passed.
 
 ## Measured performance candidates
 

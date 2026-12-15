@@ -1,23 +1,14 @@
 const path = require('path');
 require('dotenv').config({path: path.join(__dirname, '..', '.env')});
+const {getBackupTopologyStatus} = require('../services/backupService');
 
-const {getBackupStatus} = require('../services/backupService');
+const backupDir = path.resolve(process.env.BACKUP_DIR || 'backups');
+const status = getBackupTopologyStatus(backupDir, {
+  mirrorDir: process.env.BACKUP_MIRROR_DIR,
+  verifyChecksum: true,
+  restoreDrillStaleAfterDays: Math.max(1, Number(process.env.RESTORE_DRILL_STALE_AFTER_DAYS) || 35),
+  staleAfterHours: Math.max(1, Number(process.env.BACKUP_STALE_AFTER_HOURS) || 30),
+});
 
-const backupDir = path.resolve(
-  process.cwd(),
-  process.env.BACKUP_DIR || 'backups',
-);
-
-console.log(`Checking backup status in: ${backupDir}`);
-const status = getBackupStatus(backupDir);
-
-if (!status.available) {
-  console.log(`⚠️ Status: No backups found (${status.error || status.message})`);
-  process.exit(0);
-}
-
-console.log(`✅ Status: ${status.count} backup file(s) available.`);
-console.log(`   Latest Dump:  ${status.latest.name}`);
-console.log(`   Size:         ${status.latest.sizeFormatted}`);
-console.log(`   Created At:   ${status.latest.createdAt}`);
-console.log(`   Valid Format: ${status.latest.isValid ? 'YES (Valid PGDMP)' : 'NO (' + status.latest.validationError + ')'}`);
+console.log(JSON.stringify(status, null, 2));
+if (!status.healthy) process.exitCode = 1;
