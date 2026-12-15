@@ -450,6 +450,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Read and mutation responses omit message text and recipient details when contact access is disabled. Creation, edits, and deletion check linked-client access inside their transactions. Retries check current access before returning stored details.
 - Partial edits preserve the existing client and message unless those fields are supplied. Verified calendar-only scope, restricted responses, stale and competing updates, retry after reassignment, and deletion replay using authenticated HTTP against isolated PostgreSQL. ESLint, 475 frontend tests, 201 backend tests, and the production build passed.
 
+### Visit and calendar response privacy (2026-12-15)
+
+- Calendar, visit, and journal responses apply contact masking to structured fields at every nesting level, including flattened legacy fields and linked client records. The calendar continues to show coworkers' availability without their client details.
+- Completed visit deletion and reopening, and standalone visit deletion, now check employee assignment using the same scope as calendar deletion. Reopening also checks the assignment in the resulting calendar entry.
+- Authenticated checks on isolated PostgreSQL covered scoped reads, contact visibility, unrelated visit deletion and reopening, and responses from authorized writes and retries. The existing PostgreSQL visit lifecycle, ESLint, 475 frontend tests, 202 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

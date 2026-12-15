@@ -8,7 +8,6 @@ const {
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
-const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
@@ -49,6 +48,7 @@ const {
 
 const {recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
+const {protectVisitContacts, visitResponse} = require('../utils/visitResponse');
 const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
 const {
   assertStandaloneVisitMutation,
@@ -497,24 +497,6 @@ const removeDuplicateCalendarVisit = async (tx, req, visit) => {
 };
 
 
-const sanitizeCalendarEntry = (entry, canViewContacts) => {
-  const base = withStoredId(entry);
-  if (canViewContacts) return base;
-
-  const rawPayload = base.payload && typeof base.payload === 'object' ? base.payload : {};
-  const sanitizedPayload = {
-    ...rawPayload,
-    phone: maskPhoneNumber(rawPayload.phone),
-    clientPhone: maskPhoneNumber(rawPayload.clientPhone),
-    email: maskEmail(rawPayload.email),
-  };
-
-  return {
-    ...base,
-    payload: sanitizedPayload,
-  };
-};
-
 const sanitizeCoworkerCalendarEntry = (entry) => {
   const base = withStoredId(entry);
   const payload = base.payload && typeof base.payload === 'object' ? base.payload : {};
@@ -542,24 +524,15 @@ const sanitizeCoworkerCalendarEntry = (entry) => {
   };
 };
 
-const sanitizeVisit = (visit, auth) => {
-  const base = scopeVisitEarnings(serializeVisitWithEarning(visit), auth);
-  if (hasPermission(auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS)) return base;
+const sanitizeVisit = (visit, auth) => visitResponse(serializeVisitWithEarning(visit), auth);
 
-  const redactContacts = (record) => ({
-    ...record,
-    phone: maskPhoneNumber(record.phone),
-    clientPhone: maskPhoneNumber(record.clientPhone),
-    email: maskEmail(record.email),
-    instagram: record.instagram ? '***' : record.instagram,
-    telegram: record.telegram ? '***' : record.telegram,
-  });
-
-  return {
-    ...redactContacts(base),
-    client: base.client && typeof base.client === 'object' ? redactContacts(base.client) : base.client,
-    payload: redactContacts(base.payload),
-  };
+const assertCalendarDeleteScope = async (tx, auth, record) => {
+  if (hasPermission(auth, PERMISSIONS.CALENDAR_MANAGE_ALL)) return null;
+  const employee = await resolveScopedEmployee(tx, auth);
+  if (!employee || !recordBelongsToEmployee(record, employee)) {
+    throw Object.assign(new Error('Доступ запрещён: можно удалять или возвращать только свои записи'), {status: 403});
+  }
+  return employee;
 };
 
 // ==================== Visit state used by the CRM UI ====================
@@ -572,7 +545,6 @@ router.get('/visit-state', async (req, res) => {
       return res.status(403).json({ success: false, error: 'Доступ к календарю и записям запрещён' });
     }
 
-    const canViewContacts = hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS);
     const scopedEmployee = !canViewAll && canViewAssigned
       ? await resolveScopedEmployee(prisma, req.auth)
       : null;
@@ -607,7 +579,7 @@ router.get('/visit-state', async (req, res) => {
         calendarEntries: calendarEntries.map((entry) =>
           scopedEmployee && !recordBelongsToEmployee(entry, scopedEmployee)
             ? sanitizeCoworkerCalendarEntry(entry)
-            : sanitizeCalendarEntry(entry, canViewContacts),
+            : protectVisitContacts(withStoredId(entry), req.auth),
         ),
         visits: visits.map((v) =>
           sanitizeVisit(v, req.auth)
@@ -670,7 +642,7 @@ router.post('/calendar-entries', async (req, res) => {
     }, {runTransaction: runSerializableTransaction});
     if (!replayed) await handleCalendarEntryChange(null, result, 'create', req);
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: withStoredId(result)});
+    res.json({success: true, data: protectVisitContacts(withStoredId(result), req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create calendar entry error:', err);
@@ -761,7 +733,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
 
     if (!replayed) await handleCalendarEntryChange(result.before, result.calendarEntry, 'update', req);
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: withStoredId(result.calendarEntry)});
+    res.json({success: true, data: protectVisitContacts(withStoredId(result.calendarEntry), req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     await recordErrorEvent(prisma, {
@@ -783,15 +755,7 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
       if (!currentEntry) {
         throw Object.assign(new Error('Calendar entry not found'), {status: 404});
       }
-      if (!hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL)) {
-        const employee = await resolveScopedEmployee(tx, req.auth);
-        if (!employee || !recordBelongsToEmployee(currentEntry, employee)) {
-          throw Object.assign(
-            new Error('Доступ запрещён: можно удалять записи только для себя'),
-            {status: 403},
-          );
-        }
-      }
+      await assertCalendarDeleteScope(tx, req.auth, currentEntry);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(currentEntry, expectedUpdatedAt);
       const currentLinkedVisit = await findLinkedCalendarVisit(tx, currentEntry);
@@ -857,7 +821,7 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
       };
     }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: protectVisitContacts(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -1037,6 +1001,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
         where: { id: calendarEntryId },
       });
 
+      if (calendarEntry) await assertCalendarDeleteScope(tx, req.auth, calendarEntry);
       assertRecordVersion(
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
@@ -1057,6 +1022,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
       }
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
+      assertCashOperationAccess(req.auth, visit);
       assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
       let restoredClientPackages = [];
@@ -1261,7 +1227,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
     );
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
+    res.json({success: true, data: protectVisitContacts(replayed ? {...result, idempotent: true} : result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete completed calendar entry error:', err);
@@ -1635,7 +1601,7 @@ router.post('/visits/complete', async (req, res) => {
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({
       success: true,
-      data: {...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})},
+      data: protectVisitContacts({...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})}, req.auth),
     });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -2073,7 +2039,7 @@ router.post('/visits/update-completed', async (req, res) => {
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({
       success: true,
-      data: {...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})},
+      data: protectVisitContacts({...result, visit: scopeVisitEarnings(result.visit, req.auth), ...(replayed ? {idempotent: true} : {})}, req.auth),
     });
   } catch (err) {
     const response = getHttpErrorResponse(err);
@@ -2108,6 +2074,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
         where: { id: calendarEntryId },
       });
 
+      const employee = calendarEntry ? await assertCalendarDeleteScope(tx, req.auth, calendarEntry) : null;
       assertRecordVersion(
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
@@ -2145,6 +2112,9 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
         status: 'scheduled',
         visitId: '',
       };
+      if (employee && !recordBelongsToEmployee({payload: nextCalendarPayload}, employee)) {
+        throw Object.assign(new Error('Доступ запрещён: запись должна остаться назначена на вас'), {status: 403});
+      }
       if (calendarEntryPatch) {
         await assertCalendarEntryAvailable(tx, nextCalendarPayload, calendarEntryId);
       }
@@ -2348,7 +2318,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       await handleCalendarEntryChange(previousCalendarEntry, result.calendarEntry, 'update', req);
     }
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: replayed ? {...result, idempotent: true} : result});
+    res.json({success: true, data: protectVisitContacts(replayed ? {...result, idempotent: true} : result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Revert completed visit error:', err);
@@ -2392,7 +2362,7 @@ router.post('/visits', async (req, res) => {
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
     if (!replayed) await handleVisitChange(null, result);
-    res.json({success: true, data: result});
+    res.json({success: true, data: protectVisitContacts(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -2481,7 +2451,7 @@ router.put('/visits/:id', async (req, res) => {
     }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     if (!replayed) await handleVisitChange(before, result);
-    res.json({success: true, data: result});
+    res.json({success: true, data: protectVisitContacts(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -2499,6 +2469,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
         error.status = 404;
         throw error;
       }
+      await assertCalendarDeleteScope(tx, req.auth, before);
       assertCashOperationAccess(req.auth, before);
       await assertStandaloneVisitMutation(tx, before);
       await assertNoActiveAssetUsage(tx, before);
@@ -2518,7 +2489,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
     }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     if (!replayed) await handleVisitChange(result, null);
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) ? protectVisitContacts(result, req.auth) : {id} });
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete visit error:', err);

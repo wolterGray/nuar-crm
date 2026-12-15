@@ -40,3 +40,23 @@ test('coworker calendar entry exposes schedule without client or financial data'
   assert.equal(JSON.stringify(sanitized).includes('300'), false);
   assert.equal(JSON.stringify(sanitized).includes('+48123123123'), false);
 });
+
+test('visit contacts are masked in flattened, nested, and linked response fields', () => {
+  const {protectVisitContacts} = require('../utils/visitResponse');
+  const phone = '+48 500123456';
+  const email = 'private@example.test';
+  const date = new Date();
+  const data = {
+    calendarEntry: {clientPhone: phone, payload: {clientPhone: phone, client_email: email}},
+    visit: {client: {email, telegram: '@private'}, scheduledAt: date},
+    restoredClientPackages: [{payload: {clientPhone: phone}}],
+  };
+  const exposed = protectVisitContacts(data, {role: 'readonly'});
+  assert.equal(exposed.calendarEntry.clientPhone, '+48 ••• •• 56');
+  assert.equal(exposed.calendarEntry.payload.clientPhone, exposed.calendarEntry.clientPhone);
+  assert.equal(exposed.calendarEntry.payload.client_email, 'pr•••@example.test');
+  assert.equal(exposed.visit.client.telegram, '***');
+  assert.equal(exposed.visit.scheduledAt, date);
+  assert.equal(exposed.restoredClientPackages[0].payload.clientPhone, exposed.calendarEntry.clientPhone);
+  assert.equal(protectVisitContacts(data, {role: 'owner'}), data);
+});
