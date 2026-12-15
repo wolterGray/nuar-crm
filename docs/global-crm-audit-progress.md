@@ -444,6 +444,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Editing with restricted contact access preserves existing contact fields. Client mutation responses apply the same contact masking as reads. Deletion checks employee scope inside the transaction and keeps scoped retries free of card details.
 - Authenticated checks on isolated PostgreSQL covered partial note edits, contact protection, stale and competing updates, scoped deletion and retry. The frontend test also checks contact input visibility on new and existing cards.
 
+### Communication history scope and updates (2026-12-15)
+
+- Communication history uses the client card scope for lists and individual entries. Entries without a linked client are accessible to users with salon-wide client scope. The client drawer matches linked entries by client ID so clients with the same name keep separate histories.
+- Read and mutation responses omit message text and recipient details when contact access is disabled. Creation, edits, and deletion check linked-client access inside their transactions. Retries check current access before returning stored details.
+- Partial edits preserve the existing client and message unless those fields are supplied. Verified calendar-only scope, restricted responses, stale and competing updates, retry after reassignment, and deletion replay using authenticated HTTP against isolated PostgreSQL. ESLint, 475 frontend tests, 201 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

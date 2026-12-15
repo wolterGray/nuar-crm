@@ -75,8 +75,9 @@ function ClientWorkspace({
   const clientCommunications = communicationLog
     .filter(
       (entry) =>
-        entry.clientId === client.id ||
-        entry.clientName === client.name,
+        entry.clientId == null
+          ? entry.payload?.clientId == null && entry.clientName === client.name
+          : String(entry.clientId) === String(client.id),
     )
     .slice(0, 10);
 
