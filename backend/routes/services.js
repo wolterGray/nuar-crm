@@ -5,9 +5,14 @@ const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware
 const {resolveScopedEmployee, serviceIsAssignedToEmployee} = require('../utils/employeeScope');
 const {recordAuditLog} = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {getHttpErrorResponse} = require('../utils/httpErrors');
+const {objectPayload} = require('../utils/financeHelpers');
 const {
+  assertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
+  parseRecordVersion,
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 const {
@@ -112,25 +117,48 @@ router.post('/services', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (r
   }
 });
 
-router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
-  const ids = Array.isArray(req.body?.ids)
-    ? req.body.ids.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
-    : [];
+const updateCatalogService = (tx, service, data) =>
+  updateWithVersion(tx.service, {
+    data: {
+      ...data,
+      updatedAt: new Date(Math.max(Date.now(), new Date(service.updatedAt).getTime() + 1)),
+    },
+    id: service.id,
+    payload: {expectedUpdatedAt: service.updatedAt},
+  });
 
-  if (ids.length === 0 || new Set(ids).size !== ids.length) {
-    return res.status(400).json({ success: false, error: 'Service ids are required' });
+router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
+  const orderById = new Map(ids.map((id, index) => [id, index]));
+  if (!ids.length || ids.some((id) => !Number.isInteger(id) || id <= 0) || orderById.size !== ids.length) {
+    return res.status(400).json({success: false, error: 'Service ids are invalid'});
   }
 
   try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'reorder-services', async (tx) => {
-      const before = await tx.service.findMany({where: {id: {in: ids}}});
-      if (before.length !== ids.length) {
-        const error = new Error('Service not found');
-        error.status = 404;
-        throw error;
+    const expectedVersions = req.body?.expectedVersions;
+    const versions = new Map();
+    if (expectedVersions !== undefined) {
+      if (!Array.isArray(expectedVersions) || expectedVersions.length !== ids.length) {
+        return res.status(400).json({success: false, error: 'A version is required for every service'});
       }
-      for (const [index, id] of ids.entries()) {
-        await tx.service.update({where: {id}, data: {sortOrder: index}});
+      for (const item of expectedVersions) {
+        const id = Number(item?.id);
+        const version = parseRecordVersion(item?.updatedAt, 'service updatedAt');
+        if (!orderById.has(id) || versions.has(id) || !version) {
+          return res.status(400).json({success: false, error: 'Service versions are invalid'});
+        }
+        versions.set(id, version);
+      }
+    }
+
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'reorder-services', async (tx) => {
+      const before = await tx.service.findMany({where: {id: {in: ids}}, orderBy: {id: 'asc'}});
+      if (before.length !== ids.length) {
+        throw Object.assign(new Error('Service not found'), {status: 404});
+      }
+      before.forEach((service) => assertRecordVersion(service, versions.get(service.id)));
+      for (const service of before) {
+        await updateCatalogService(tx, service, {sortOrder: orderById.get(service.id)});
       }
       const records = await tx.service.findMany({
         orderBy: [{sortOrder: 'asc'}, {name: 'asc'}, {id: 'asc'}],
@@ -143,70 +171,64 @@ router.patch('/services/reorder', requirePermission(PERMISSIONS.CATALOG_MANAGE),
         entityId: null,
       });
       return records.map(withStoredId);
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
-  } catch (err) {
-    console.error('Service reorder error:', err);
-    res.status(Number(err?.status) || 500).json({ success: false, error: err.message || 'Failed to reorder services' });
+  } catch (error) {
+    const {status, message} = getHttpErrorResponse(error);
+    res.status(status).json({success: false, error: message});
   }
 });
 
 router.patch('/services/categories', requirePermission(PERMISSIONS.CATALOG_MANAGE), async (req, res) => {
   const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
-  if (updates.length === 0 || updates.length > 200) {
+  if (!updates.length || updates.length > 200) {
     return res.status(400).json({success: false, error: 'Service category updates are required'});
   }
 
-  const ids = updates.map((item) => Number(item?.id));
+  const updatesById = new Map(updates.map((item) => [Number(item?.id), item]));
+  const ids = [...updatesById.keys()];
   if (
     ids.some((id) => !Number.isInteger(id) || id <= 0) ||
-    new Set(ids).size !== ids.length
+    updatesById.size !== updates.length ||
+    updates.some((item) => item.category !== null && typeof item.category !== 'string')
   ) {
-    return res.status(400).json({success: false, error: 'Service category update ids are invalid'});
+    return res.status(400).json({success: false, error: 'Service category updates are invalid'});
   }
 
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-service-categories', async (tx) => {
-      const saved = [];
-      for (const item of updates) {
-        const id = Number(item.id);
-        const before = await tx.service.findUnique({where: {id}});
-        if (!before) {
-          const error = new Error('Service not found');
-          error.status = 404;
-          throw error;
-        }
+      const services = await tx.service.findMany({where: {id: {in: ids}}, orderBy: {id: 'asc'}});
+      if (services.length !== ids.length) {
+        throw Object.assign(new Error('Service not found'), {status: 404});
+      }
 
-        const data = buildServiceData({...item, id});
-        if (!data.name) {
-          const error = new Error('Service name is required');
-          error.status = 400;
-          throw error;
-        }
-
-        const service = await updateWithVersion(tx.service, {
-          data,
-          id,
-          payload: item,
-        });
+      const saved = new Map();
+      for (const before of services) {
+        const item = updatesById.get(before.id);
+        assertRecordVersion(before, parseRecordVersion(item.expectedUpdatedAt ?? item.updatedAt));
+        const category = cleanOptionalString(item.category);
+        const service = withStoredId(await updateCatalogService(tx, before, {
+          category,
+          payload: {...objectPayload(before.payload), category},
+        }));
         await recordAuditLog(tx, req, {
           action: 'update service category',
-          after: withStoredId(service),
+          after: service,
           before: withStoredId(before),
           entity: 'Service',
-          entityId: id,
+          entityId: before.id,
         });
-        saved.push(withStoredId(service));
+        saved.set(before.id, service);
       }
-      return saved;
-    });
+      return ids.map((id) => saved.get(id));
+    }, {runTransaction: runSerializableTransaction});
 
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
-  } catch (err) {
-    const status = Number(err?.status) || 500;
-    res.status(status).json({success: false, error: err.message || 'Failed to update service categories'});
+  } catch (error) {
+    const {status, message} = getHttpErrorResponse(error);
+    res.status(status).json({success: false, error: message});
   }
 });
 
@@ -242,7 +264,8 @@ router.put('/services/:id', requirePermission(PERMISSIONS.CATALOG_MANAGE), async
         error.status = 404;
         throw error;
       }
-      const saved = withStoredId(await updateWithVersion(tx.service, {data, id, payload: req.body}));
+      assertRecordVersion(before, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
+      const saved = withStoredId(await updateCatalogService(tx, before, data));
       await recordAuditLog(tx, req, {action: 'update service', after: saved, before: withStoredId(before), entity: 'Service', entityId: id});
       return saved;
     });

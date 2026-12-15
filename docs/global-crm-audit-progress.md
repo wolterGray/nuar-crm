@@ -432,6 +432,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - A PostgreSQL 16 drill restored the mirrored dump with exact row matches across ten fixture tables and zero integrity findings. Missing tooling, a damaged mirror, a populated target, and critical post-restore findings were correctly rejected. A truncated archive that passed the TOC check failed during restore and rolled back every table creation.
 - Existing custom-format archives can still be checked explicitly and restored into a fresh test database. Readiness requires a newly verified backup and, when configured, its mirror. The production deploy script already creates that backup before restarting. Off-host production storage and recovery time remain unverified. ESLint, 474 frontend tests, 201 backend tests, and the production build passed.
 
+### Service catalog write protection (2026-12-15)
+
+- Individual and batch category changes update the category and its legacy JSON field. Prices, durations, booking settings, and other service data are preserved.
+- The CRM sends reviewed service versions for reorder requests. The server validates changes in one transaction and accepts legacy order requests that omit versions. Category changes use the same transaction protection and reject stale versions supplied by the CRM.
+- Authenticated checks on isolated PostgreSQL covered category field preservation, complete rollback of a stale batch, two competing order requests, replay, and compatibility with older callers. ESLint, 474 frontend tests, 201 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

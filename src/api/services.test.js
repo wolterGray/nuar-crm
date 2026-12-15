@@ -41,13 +41,24 @@ describe("service mutation safety", () => {
 
   it.each([
     ["update", () => updateService(12, {expectedUpdatedAt: "2026-12-07T12:00:00.000Z", name: "Massage"})],
-    ["reorder", () => reorderServices([2, 1])],
+    ["reorder", () => reorderServices([2, 1], [
+      {id: 1, updatedAt: "2026-12-07T12:00:00.000Z"},
+      {id: 2, updatedAt: "2026-12-07T12:01:00.000Z"},
+    ])],
   ])("reuses an idempotency key for service %s retries", async (_label, mutation) => {
     const fetchMock = vi.fn().mockResolvedValue({json: async () => ({data: {}, success: true}), ok: true});
     vi.stubGlobal("fetch", fetchMock);
     await mutation();
     await mutation();
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+    if (_label === "reorder") {
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.ids).toEqual([2, 1]);
+      expect(body.expectedVersions).toEqual([
+        {id: 1, updatedAt: "2026-12-07T12:00:00.000Z"},
+        {id: 2, updatedAt: "2026-12-07T12:01:00.000Z"},
+      ]);
+    }
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"])
       .toBe(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]);
   });
@@ -59,8 +70,8 @@ describe("service mutation safety", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const updates = [
-      {category: "New", expectedUpdatedAt: "2026-12-07T12:00:00.000Z", id: 1, name: "A"},
-      {category: "New", expectedUpdatedAt: "2026-12-07T12:01:00.000Z", id: 2, name: "B"},
+      {category: "New", expectedUpdatedAt: "2026-12-07T12:00:00.000Z", id: 1},
+      {category: "New", expectedUpdatedAt: "2026-12-07T12:01:00.000Z", id: 2},
     ];
 
     await updateServiceCategories(updates);

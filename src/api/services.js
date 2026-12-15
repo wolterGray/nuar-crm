@@ -76,12 +76,13 @@ export const updateService = async (id, service) => {
   return handleResponse(response, "Update service");
 };
 
-export const reorderServices = async (ids) => {
+export const reorderServices = async (ids, expectedVersions) => {
+  const payload = {ids, expectedVersions};
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/services/reorder`, {
     method: "PATCH",
-    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PATCH:/api/services/reorder", {ids})},
-    body: JSON.stringify({ids}),
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PATCH:/api/services/reorder", payload)},
+    body: JSON.stringify(payload),
   });
 
   return handleResponse(response, "Reorder services");

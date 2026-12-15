@@ -62,20 +62,11 @@ const withServiceSortOrder = (services) =>
     sortOrder: index,
   }));
 
-const withServiceCategory = (service, category) => {
-  const payload = service?.payload && typeof service.payload === "object" ? service.payload : {};
-  const storedFields = Object.fromEntries(
-    Object.entries(service ?? {}).filter(
-      ([key]) => !["payload", "createdAt", "updatedAt"].includes(key),
-    ),
-  );
-
-  return {
-    ...payload,
-    ...storedFields,
-    category,
-  };
-};
+const serviceCategoryChange = (service, category) => ({
+  category,
+  expectedUpdatedAt: service.updatedAt,
+  id: service.id,
+});
 
 export function useServiceHandlers({
   employees = [],
@@ -142,11 +133,10 @@ export function useServiceHandlers({
   const moveServiceToCategory = useCallback(
     async (service, nextCategoryValue) => {
       const nextCategory = normalizeCategoryName(nextCategoryValue) || UNCATEGORIZED_SERVICE_CATEGORY;
-      const nextService = withServiceCategory(service, nextCategory);
+      const update = serviceCategoryChange(service, nextCategory);
 
       try {
-        const response = await updateService(service.id, nextService);
-        const savedService = response?.data ?? nextService;
+        const {data: [savedService]} = await updateServiceCategories([update]);
         setServiceCatalog((current) =>
           current.map((item) => (item.id === service.id ? savedService : item)),
         );
@@ -177,23 +167,16 @@ export function useServiceHandlers({
       );
 
       try {
-        const updates = affectedServices.map((service) => ({
-          ...withServiceCategory(service, nextCategory),
-          expectedUpdatedAt: service.updatedAt,
-          id: service.id,
-        }));
+        const updates = affectedServices.map((service) => serviceCategoryChange(service, nextCategory));
         const response = updates.length > 0
           ? await updateServiceCategories(updates)
           : {data: []};
-        const savedServices = response?.data ?? updates;
+        const savedServices = response.data;
         const savedById = new Map(savedServices.map((service) => [service.id, service]));
 
         setServiceCatalog((current) =>
           current.map((service) =>
-            savedById.get(service.id) ??
-            (normalizeCategoryName(service.category) === category
-              ? withServiceCategory(service, nextCategory)
-              : service),
+            savedById.get(service.id) ?? service,
           ),
         );
         setServiceCategories((current) => {
@@ -231,23 +214,16 @@ export function useServiceHandlers({
       const targetCategory = UNCATEGORIZED_SERVICE_CATEGORY;
 
       try {
-        const updates = affectedServices.map((service) => ({
-          ...withServiceCategory(service, targetCategory),
-          expectedUpdatedAt: service.updatedAt,
-          id: service.id,
-        }));
+        const updates = affectedServices.map((service) => serviceCategoryChange(service, targetCategory));
         const response = updates.length > 0
           ? await updateServiceCategories(updates)
           : {data: []};
-        const savedServices = response?.data ?? updates;
+        const savedServices = response.data;
         const savedById = new Map(savedServices.map((service) => [service.id, service]));
 
         setServiceCatalog((current) =>
           current.map((service) =>
-            savedById.get(service.id) ??
-            (normalizeCategoryName(service.category) === category
-              ? withServiceCategory(service, targetCategory)
-              : service),
+            savedById.get(service.id) ?? service,
           ),
         );
         setServiceCategories((current) => {
@@ -295,15 +271,17 @@ export function useServiceHandlers({
       setServiceCatalog(nextCatalog);
 
       try {
-        const response = await reorderServices(nextCatalog.map((service) => service.id));
-        setServiceCatalog(response?.data ?? nextCatalog);
+        const ids = nextCatalog.map((service) => service.id);
+        const expectedVersions = previousCatalog.map(({id, updatedAt}) => ({id, updatedAt}));
+        const response = await reorderServices(ids, expectedVersions);
+        setServiceCatalog((current) => current === nextCatalog ? response.data : current);
         pushNotification({
           title: "Порядок услуг сохранен",
           message: "Каталог обновлен",
           persist: false,
         });
       } catch (error) {
-        setServiceCatalog(previousCatalog);
+        setServiceCatalog((current) => current === nextCatalog ? previousCatalog : current);
         pushNotification({
           title: "Порядок не сохранен",
           message: error?.message || "Backend не обновил порядок услуг",
