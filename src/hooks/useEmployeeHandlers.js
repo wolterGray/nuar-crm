@@ -62,7 +62,7 @@ export function useEmployeeHandlers({
         name,
         role: String(form.get("role") ?? "").trim(),
         phone: String(form.get("phone") ?? "").trim(),
-        commissionRate: Number(form.get("commissionRate")) || 0,
+        ...(form.has("commissionRate") ? {commissionRate: Number(form.get("commissionRate")) || 0} : {}),
         shiftStart: form.get("shiftStart") || "08:00",
         shiftEnd: form.get("shiftEnd") || "22:00",
         siteBookingSlotMinutes: Math.max(
@@ -71,7 +71,7 @@ export function useEmployeeHandlers({
         ),
         status: form.get("status"),
         siteVisible: form.get("siteBookingEnabled") === "on",
-        payrollSchedule: normalizePayrollSchedule(form.get("payrollSchedule")),
+        ...(form.has("payrollSchedule") ? {payrollSchedule: normalizePayrollSchedule(form.get("payrollSchedule"))} : {}),
         workingDaysOfWeek,
         dailyShifts: parseEmployeeDailyShiftsFromForm(form, workingDaysOfWeek),
         bookingBlockedDates: parseBlockedDatesText(form.get("bookingBlockedDates")),

@@ -47,7 +47,7 @@ const toCompactDate = (value) => {
 const normalizeText = (value) =>
   String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 
-function EmployeeForm({ employee, onSubmit }) {
+function EmployeeForm({canManageCompensation, employee, onSubmit}) {
   const siteBookingSlotMinutes = resolveEmployeeSiteBookingSlotMinutes(employee ?? {});
   const workingDays = getEmployeeWorkingDays(employee ?? {});
   const blockedDates = getEmployeeBlockedDates(employee ?? {});
@@ -126,9 +126,11 @@ function EmployeeForm({ employee, onSubmit }) {
         <Field label="Телефон">
           <Input name="phone" defaultValue={employee?.phone ?? ''} placeholder="+48" />
         </Field>
-        <Field label="Комиссия %">
-          <Input min="0" max="100" name="commissionRate" type="number" defaultValue={employee?.commissionRate ?? 0} />
-        </Field>
+        {canManageCompensation ? (
+          <Field label="Комиссия %">
+            <Input min="0" max="100" name="commissionRate" type="number" defaultValue={employee?.commissionRate ?? 0} />
+          </Field>
+        ) : null}
         <div className="form-split">
           <Field label="Начало смены">
             <Input name="shiftStart" type="time" defaultValue={employee?.shiftStart ?? '08:00'} />
@@ -159,18 +161,20 @@ function EmployeeForm({ employee, onSubmit }) {
             <option>Архив</option>
           </Select>
         </Field>
-        <label>
-          <FieldLabel hint="Как часто обычно закрываем выплаты сотруднику. Еженедельные выплаты можно собирать фильтром «эта неделя».">
-            Расчёт выплат
-          </FieldLabel>
-          <Select
-            name="payrollSchedule"
-            defaultValue={employee?.payrollSchedule ?? "monthly"}>
-            <option value="monthly">Ежемесячно</option>
-            <option value="weekly">Еженедельно</option>
-            <option value="daily">Ежедневно по визитам</option>
-          </Select>
-        </label>
+        {canManageCompensation ? (
+          <label>
+            <FieldLabel hint="Как часто обычно закрываем выплаты сотруднику. Еженедельные выплаты можно собирать фильтром «эта неделя».">
+              Расчёт выплат
+            </FieldLabel>
+            <Select
+              name="payrollSchedule"
+              defaultValue={employee?.payrollSchedule ?? "monthly"}>
+              <option value="monthly">Ежемесячно</option>
+              <option value="weekly">Еженедельно</option>
+              <option value="daily">Ежедневно по визитам</option>
+            </Select>
+          </label>
+        ) : null}
         <div className="employee-pricing-panel">
           <h3>Доступность для записи</h3>
           <label className="employee-booking-toggle">

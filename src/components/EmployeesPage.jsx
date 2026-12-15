@@ -53,18 +53,22 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
           <span>Визиты</span>
           <strong>{employee.visitsCount}</strong>
         </div>
-        <div>
-          <span>Ставка</span>
-          <strong>{employee.commissionRate}%</strong>
-        </div>
+        {employee.commissionRate != null ? (
+          <div>
+            <span>Ставка</span>
+            <strong>{employee.commissionRate}%</strong>
+          </div>
+        ) : null}
         <div>
           <span>Чай</span>
           <strong>{employee.tips || 0} zł</strong>
         </div>
-        <div>
-          <span>Расчёт</span>
-          <strong>{getPayrollScheduleLabel(employee)}</strong>
-        </div>
+        {employee.payrollSchedule != null ? (
+          <div>
+            <span>Расчёт</span>
+            <strong>{getPayrollScheduleLabel(employee)}</strong>
+          </div>
+        ) : null}
       </div>
 
       {/* Metadata Footer */}
@@ -73,9 +77,7 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
         <span>
           Смена {employee.shiftStart || "08:00"}–{employee.shiftEnd || "22:00"}
         </span>
-        <span>
-          {getPayrollScheduleLabel(employee)}
-        </span>
+        {employee.payrollSchedule != null ? <span>{getPayrollScheduleLabel(employee)}</span> : null}
         <span>
           Сайт: {resolveEmployeeSiteBookingSlotMinutes(employee)} мин
         </span>
@@ -119,7 +121,7 @@ function EmployeesPage({
         employee.role,
         employee.phone,
         employee.status,
-        String(employee.commissionRate),
+        String(employee.commissionRate ?? ""),
       ]
         .join(" ")
         .toLowerCase()

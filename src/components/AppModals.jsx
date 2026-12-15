@@ -65,6 +65,7 @@ function BackupImportPreview({backup}) {
 }
 
 export default function AppModals({
+  canManageEmployeeCompensation,
   employeeModalOpen,
   clientModalOpen,
   serviceModalOpen,
@@ -180,6 +181,7 @@ export default function AppModals({
         onClose={onCloseEmployeeModal}>
         <EmployeeForm
           key={editingEmployee?.id ?? "new"}
+          canManageCompensation={canManageEmployeeCompensation}
           employee={editingEmployee}
           onSubmit={onEmployeeSubmit}
         />

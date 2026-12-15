@@ -12,6 +12,7 @@ const {
   assertUpsertRecordVersion,
   deleteWithVersion,
   getRequestVersion,
+  parseRecordVersion,
   updateWithVersion,
 } = require('../domain/optimisticConcurrency');
 const {
@@ -25,10 +26,24 @@ const {
 } = require('../utils/crudHelpers');
 const {
   normalizeDayCloseDate,
+  objectPayload,
   buildServerPayrollReport,
   buildServerPayrollRecordData,
 } = require('../utils/financeHelpers');
 
+
+const compensationFields = ['commissionRate', 'payrollSchedule', 'payrollSettings'];
+const employeePayloadFields = [
+  'active', 'aliases', 'archived', 'bookingBlockedDates', 'dailyShifts', 'isArchived',
+  'premiumHoursEnabled', 'premiumHoursRules', 'serviceIds', 'siteBookingEnabled',
+  'siteDiscountPercent', 'workingDaysOfWeek',
+];
+const employeeProfileFields = [
+  'id', 'name', 'phone', 'email', 'role', 'status', 'color', 'shiftStart', 'shiftEnd',
+  'services', 'siteBookingSlotMinutes', 'siteVisible', 'pricing', 'shifts', 'createdAt', 'updatedAt',
+];
+const pickDefined = (record, fields) =>
+  Object.fromEntries(fields.filter((key) => record[key] !== undefined).map((key) => [key, record[key]]));
 
 const buildEmployeeData = (payload) => ({
   name: String(payload?.name ?? '').trim(),
@@ -66,11 +81,11 @@ const buildEmployeeData = (payload) => ({
   },
   payrollSettings: payload?.payrollSettings ?? null,
   shifts: payload?.dailyShifts ?? payload?.shifts ?? null,
-  payload,
+  payload: pickDefined(payload, [...employeePayloadFields, ...compensationFields]),
 });
 
 const validateEmployeeData = (data) => {
-  if (data.commissionRate !== null) {
+  if (data.commissionRate != null) {
     if (!Number.isFinite(Number(data.commissionRate))) {
       throw validationError('commissionRate must be a number');
     }
@@ -80,34 +95,36 @@ const validateEmployeeData = (data) => {
   }
 };
 
+const canManageCompensation = (auth) =>
+  hasPermission(auth, PERMISSIONS.EMPLOYEES_MANAGE) &&
+  hasPermission(auth, PERMISSIONS.PAYOUTS_MANAGE);
+
 const sanitizeEmployee = (employee, auth) => {
-  if (!employee) return employee;
-  const isOwnerOrAdmin = auth?.role === 'owner' || auth?.role === 'admin';
-  const canViewStats = hasPermission(auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
-  const userEmpId = auth?.employeeId ? Number(auth.employeeId) : null;
-
-  if (isOwnerOrAdmin || canViewStats) {
-    return employee;
+  const canViewCompensation = canManageCompensation(auth) ||
+    hasPermission(auth, PERMISSIONS.PAYOUTS_VIEW_ALL) ||
+    (hasPermission(auth, PERMISSIONS.PAYOUTS_VIEW_OWN) && Number(auth?.employeeId) === Number(employee.id));
+  const fields = canViewCompensation ? compensationFields : [];
+  const legacy = objectPayload(employee.payload);
+  const payload = pickDefined(legacy, [...employeeProfileFields, ...employeePayloadFields, ...fields]);
+  // Use stored columns for the current profile, keeping legacy fields as fallbacks.
+  const profile = {...payload, ...pickDefined(employee, [...employeeProfileFields, ...fields])};
+  for (const key of fields) {
+    profile[key] = employee[key] ?? legacy[key] ?? null;
   }
 
-  // An employee can view their own commission rate and payroll settings
-  if (userEmpId && Number(employee.id) === userEmpId) {
-    return employee;
-  }
+  return {...profile, payload};
+};
 
-  const p = employee.payload && typeof employee.payload === 'object' ? employee.payload : {};
-  return {
-    ...employee,
-    commissionRate: null,
-    payrollSettings: null,
-    payrollSchedule: null,
-    payload: {
-      ...p,
-      commissionRate: null,
-      payrollSettings: null,
-      payrollSchedule: null,
-    },
-  };
+const prepareEmployeeWrite = (body, auth) => {
+  const data = buildEmployeeData(body);
+  for (const key of compensationFields) {
+    if (!Object.hasOwn(body, key)) delete data[key];
+    else if (!canManageCompensation(auth)) {
+      throw Object.assign(new Error('Для изменения условий оплаты нужно право управления выплатами'), {status: 403});
+    }
+  }
+  validateEmployeeData(data);
+  return data;
 };
 
 const sanitizeCalendarEmployee = (employee) => {
@@ -130,17 +147,12 @@ const sanitizeCalendarEmployee = (employee) => {
 
 // ==================== Employee ====================
 router.post('/employees', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), async (req, res) => {
-  const data = buildEmployeeData(req.body ?? {});
-  if (!data.name) {
-    return res.status(400).json({ success: false, error: 'Employee name is required' });
-  }
   try {
-    validateEmployeeData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
+    const data = prepareEmployeeWrite(req.body ?? {}, req.auth);
+    if (!data.name) {
+      return res.status(400).json({ success: false, error: 'Employee name is required' });
+    }
 
-  try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-employee', async (tx) => {
       const saved = await tx.employee.create({data});
       await recordAuditLog(tx, req, {
@@ -150,10 +162,10 @@ router.post('/employees', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), async
         entity: 'Employee',
         entityId: saved.id,
       });
-      return withStoredId(saved);
+      return saved;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: sanitizeEmployee(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -169,7 +181,7 @@ router.get('/employees/:id', async (req, res) => {
     return res.status(403).json({success: false, error: 'Можно просматривать только собственный профиль сотрудника'});
   }
   try {
-    const employee = await prisma.employee.findUnique({ where: { id } }).then(withStoredId);
+    const employee = await prisma.employee.findUnique({where: {id}});
     if (!employee) return res.status(404).json({ success: false, error: 'Employee not found' });
     res.json({ success: true, data: sanitizeEmployee(employee, req.auth) });
   } catch (err) {
@@ -179,17 +191,12 @@ router.get('/employees/:id', async (req, res) => {
 
 router.put('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), async (req, res) => {
   const id = Number(req.params.id);
-  const data = buildEmployeeData({ ...(req.body ?? {}), id });
-  if (!data.name) {
-    return res.status(400).json({ success: false, error: 'Employee name is required' });
-  }
   try {
-    validateEmployeeData(data);
-  } catch (err) {
-    return sendValidationError(res, err);
-  }
+    const data = prepareEmployeeWrite(req.body ?? {}, req.auth);
+    if (!data.name) {
+      return res.status(400).json({ success: false, error: 'Employee name is required' });
+    }
 
-  try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-employee', async (tx) => {
       const before = await tx.employee.findUnique({where: {id}});
       if (!before) {
@@ -197,7 +204,12 @@ router.put('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), as
         error.status = 404;
         throw error;
       }
-      const saved = await updateWithVersion(tx.employee, {data, id, payload: req.body});
+      assertRecordVersion(before, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
+      const saved = await updateWithVersion(tx.employee, {
+        data: {...data, payload: {...objectPayload(before.payload), ...data.payload}},
+        id,
+        payload: {expectedUpdatedAt: before.updatedAt},
+      });
       await recordAuditLog(tx, req, {
         action: 'update employee',
         after: withStoredId(saved),
@@ -205,10 +217,10 @@ router.put('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE), as
         entity: 'Employee',
         entityId: id,
       });
-      return withStoredId(saved);
+      return saved;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: sanitizeEmployee(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     res.status(response.status).json({success: false, error: response.message});
@@ -228,7 +240,7 @@ router.delete('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE),
         throw error;
       }
       assertRecordVersion(existing, getRequestVersion(req));
-      if (existing.status === 'Удален') return withStoredId(existing);
+      if (existing.status === 'Удален') return existing;
 
       const existingPayload = existing.payload && typeof existing.payload === 'object'
         ? existing.payload
@@ -255,10 +267,10 @@ router.delete('/employees/:id', requirePermission(PERMISSIONS.EMPLOYEES_MANAGE),
         entity: 'Employee',
         entityId: id,
       });
-      return withStoredId(saved);
+      return saved;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: sanitizeEmployee(result, req.auth)});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete employee error:', err);
@@ -290,7 +302,7 @@ router.get('/employees', async (req, res) => {
 
   try {
     const records = await prisma.employee.findMany({ where, orderBy: { name: 'asc' } });
-    const data = records.map(withStoredId).map((employee) => {
+    const data = records.map((employee) => {
       if (canViewAll || Number(employee.id) === ownEmployeeId) {
         return sanitizeEmployee(employee, req.auth);
       }
@@ -498,4 +510,4 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
 });
 
 module.exports = router;
-module.exports._private = {sanitizeCalendarEmployee};
+module.exports._private = {prepareEmployeeWrite, sanitizeCalendarEmployee, sanitizeEmployee};

@@ -419,6 +419,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Read-only payroll roles no longer trigger legacy earnings repair when loading the summary or employee detail. Repair remains available to users with both salon-wide payroll viewing and payroll management.
 - Verified role scope, old snapshots and receipts, and payout creation and cancellation through authenticated HTTP on isolated PostgreSQL. Re-ran the prior payroll concurrency and calendar lifecycle checks. ESLint, 474 frontend tests, 199 backend tests and the production build passed.
 
+### Employee compensation access (2026-12-15)
+
+- Employee responses expose compensation to users with all-payroll access, linked employees with own-payroll access, and managers who hold both employee and payout management permissions. Salon revenue access alone gives no access to individual terms. List, detail, and mutation responses use the same field projection.
+- Changing commission rates, payout schedules, or payroll settings requires both employee and payout management. The form only submits visible compensation fields. Shift edits and other updates preserve omitted terms in the stored columns and legacy JSON.
+- Verified six access configurations through authenticated HTTP on isolated PostgreSQL, including immediate permission changes through user administration, archive replay, a stale shift edit, and preservation of existing rates. The prior payroll and calendar integration scenarios, ESLint, 474 frontend tests, 200 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -2219,6 +2219,10 @@ function App() {
       afterMain={
         <>
           <AppModals
+            canManageEmployeeCompensation={
+              hasPermission(authSession?.user, PERMISSIONS.EMPLOYEES_MANAGE) &&
+              hasPermission(authSession?.user, PERMISSIONS.PAYOUTS_MANAGE)
+            }
             calendarEntries={calendarEntries}
             calendarEntryDefaults={calendarEntryDefaults}
             calendarEntryModalOpen={calendarEntryModalOpen}

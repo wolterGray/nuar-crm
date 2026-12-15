@@ -61,9 +61,9 @@ const PERMISSION_GROUPS = [
     permissions: [
       { key: PERMISSIONS.FINANCE_VIEW_SALON_STATS, label: 'Просмотр выручки и кассы студии', description: 'Видеть дневные закрытия, сводки оборота и пакеты/сертификаты' },
       { key: PERMISSIONS.FINANCE_DAY_CLOSE, label: 'Проведение закрытия смены (Z-отчёт)', description: 'Вносить и подтверждать данные кассовой смены' },
-      { key: PERMISSIONS.PAYOUTS_VIEW_ALL, label: 'Просмотр выплат всех сотрудников', description: 'Видеть начисленные комиссии и историю выплат по всем мастерам' },
-      { key: PERMISSIONS.PAYOUTS_VIEW_OWN, label: 'Просмотр только своих выплат', description: 'Видеть свои начисленные проценты и личные выплаты' },
-      { key: PERMISSIONS.PAYOUTS_MANAGE, label: 'Начисление и подтверждение выплат', description: 'Создавать и отмечать выплаты зарплат' },
+      { key: PERMISSIONS.PAYOUTS_VIEW_ALL, label: 'Просмотр выплат всех сотрудников', description: 'Видеть ставки, условия оплаты и историю выплат по всем мастерам' },
+      { key: PERMISSIONS.PAYOUTS_VIEW_OWN, label: 'Просмотр только своих выплат', description: 'Видеть свою ставку, условия оплаты и личные выплаты' },
+      { key: PERMISSIONS.PAYOUTS_MANAGE, label: 'Начисление и подтверждение выплат', description: 'Создавать выплаты и менять условия оплаты при наличии права управления мастерами' },
     ],
   },
   {
@@ -72,7 +72,7 @@ const PERMISSION_GROUPS = [
     permissions: [
       { key: PERMISSIONS.CATALOG_VIEW, label: 'Просмотр каталога услуг', description: 'Видеть список услуг, длительности и цены' },
       { key: PERMISSIONS.CATALOG_MANAGE, label: 'Управление услугами и прайс-листом', description: 'Редактировать цены, длительности и описания услуг' },
-      { key: PERMISSIONS.EMPLOYEES_MANAGE, label: 'Управление мастерами и сменами', description: 'Настраивать график работы, смены и ставки мастеров' },
+      { key: PERMISSIONS.EMPLOYEES_MANAGE, label: 'Управление мастерами и сменами', description: 'Редактировать карточки мастеров и управлять графиком работы' },
       { key: PERMISSIONS.TASKS_MANAGE, label: 'Управление задачами и чек-листами', description: 'Создавать, отмечать и закрывать задачи студии' },
     ],
   },

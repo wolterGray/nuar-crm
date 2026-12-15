@@ -17,58 +17,54 @@ test('RBAC Audit: Staff without CLIENTS_VIEW_CONTACTS gets masked client phone a
   assert.equal(maskEmail('a@b.com'), 'a•••@b.com');
 });
 
-test('RBAC Audit: Employee compensation masking in employee record', () => {
-  // Simulate employee sanitizer logic
-  const employee1 = {
-    id: 1,
-    name: 'Olga',
-    commissionRate: 45,
-    payrollSettings: { fixedRate: 0 },
-    payrollSchedule: 'biweekly',
-    payload: { commissionRate: 45, payrollSettings: { fixedRate: 0 } },
-  };
-  const employee2 = {
+test('Employee compensation follows current payout permissions in employee responses', () => {
+  const {sanitizeEmployee} = require('../routes/employees')._private;
+  const employee = {
     id: 2,
     name: 'Maxim',
     commissionRate: 50,
-    payrollSettings: { fixedRate: 100 },
     payrollSchedule: 'monthly',
-    payload: { commissionRate: 50, payrollSettings: { fixedRate: 100 } },
+    payrollSettings: {fixedRate: 100},
+    payload: {
+      bookingBlockedDates: ['2026-12-15'],
+      commissionRate: 50,
+      payrollSchedule: 'monthly',
+      payrollSettings: {fixedRate: 100},
+      legacyProfile: {compensation: 'private'},
+    },
   };
+  const rolesWithoutAccess = [
+    {role: 'manager'},
+    {role: 'admin', permissions: {[PERMISSIONS.PAYOUTS_VIEW_ALL]: false, [PERMISSIONS.PAYOUTS_MANAGE]: false}},
+    {role: 'staff', employeeId: 2, permissions: {[PERMISSIONS.PAYOUTS_VIEW_OWN]: false}},
+    {role: 'staff', employeeId: 1},
+  ];
+  for (const auth of rolesWithoutAccess) {
+    const data = sanitizeEmployee(employee, auth);
+    assert.deepEqual(data.bookingBlockedDates, ['2026-12-15']);
+    assert.doesNotMatch(JSON.stringify(data), /commissionRate|payrollSettings|payrollSchedule|private/);
+  }
 
-  const sanitize = (emp, auth) => {
-    const isOwnerOrAdmin = auth?.role === 'owner' || auth?.role === 'admin';
-    const canViewStats = hasPermission(auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS);
-    const userEmpId = auth?.employeeId ? Number(auth.employeeId) : null;
+  for (const auth of [{role: 'owner'}, {role: 'admin'}, {role: 'staff', employeeId: 2}]) {
+    const data = sanitizeEmployee(employee, auth);
+    assert.equal(data.commissionRate, 50);
+    assert.equal(data.payrollSchedule, 'monthly');
+    assert.deepEqual(data.payrollSettings, {fixedRate: 100});
+  }
+});
 
-    if (isOwnerOrAdmin || canViewStats) return emp;
-    if (userEmpId && Number(emp.id) === userEmpId) return emp;
-
-    const p = emp.payload && typeof emp.payload === 'object' ? emp.payload : {};
-    return {
-      ...emp,
-      commissionRate: null,
-      payrollSettings: null,
-      payrollSchedule: null,
-      payload: { ...p, commissionRate: null, payrollSettings: null, payrollSchedule: null },
-    };
-  };
-
-  // Staff Olga (employeeId: 1) looking at herself
-  const staffOlga = { role: 'staff', employeeId: 1, effectivePermissions: { [PERMISSIONS.FINANCE_VIEW_SALON_STATS]: false } };
-  const olgaViewSelf = sanitize(employee1, staffOlga);
-  assert.equal(olgaViewSelf.commissionRate, 45, 'Therapist must see their own commission rate');
-
-  // Staff Olga looking at Maxim
-  const olgaViewMaxim = sanitize(employee2, staffOlga);
-  assert.equal(olgaViewMaxim.commissionRate, null, 'Therapist must NOT see other therapists commission rate');
-  assert.equal(olgaViewMaxim.payrollSettings, null);
-  assert.equal(olgaViewMaxim.payrollSchedule, null);
-
-  // Owner looking at Maxim
-  const owner = { role: 'owner' };
-  const ownerViewMaxim = sanitize(employee2, owner);
-  assert.equal(ownerViewMaxim.commissionRate, 50, 'Owner must see employee compensation');
+test('Employee writes check compensation independently and leave absent terms out of updates', () => {
+  const {prepareEmployeeWrite} = require('../routes/employees')._private;
+  const scheduler = {role: 'readonly', permissions: {[PERMISSIONS.EMPLOYEES_MANAGE]: true}};
+  const shift = {name: 'Maxim', shiftStart: '09:00'};
+  const data = prepareEmployeeWrite({...shift, payload: {payrollSettings: {fixedRate: 1}}}, scheduler);
+  for (const field of ['commissionRate', 'payrollSchedule', 'payrollSettings']) {
+    assert.equal(Object.hasOwn(data, field), false);
+    assert.throws(() => prepareEmployeeWrite({...shift, [field]: null}, scheduler), {status: 403});
+  }
+  assert.equal(Object.hasOwn(data.payload, 'payload'), false);
+  assert.equal(prepareEmployeeWrite({...shift, commissionRate: 45}, {role: 'owner'}).commissionRate, 45);
+  assert.throws(() => prepareEmployeeWrite({...shift, commissionRate: 101}, {role: 'owner'}), /between 0 and 100/);
 });
 
 test('RBAC Audit: Calendar entries and visits assignment checks', () => {
