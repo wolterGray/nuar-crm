@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const {Prisma} = require('@prisma/client');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const { isOwnerAuth, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
@@ -7,7 +8,7 @@ const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
 const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
-const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = require('../services/idempotencyService');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
 const {recordAuditLog} = require('../services/loggingService');
@@ -154,7 +155,7 @@ const buildTaskData = (payload) => ({
 
 const getNextTaskUpdatedAt = (task) => new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
 
-const clearOtherMainTasks = async (tx, savedTask, previousTask, selectedDate) => {
+const clearOtherMainTasks = async (tx, savedTask, previousTask, {selectedDate, rejectConflict = false} = {}) => {
   const assigneeId = getTaskAssigneeId(savedTask);
   const previousDates = new Set(
     getTaskAssigneeId(previousTask) === assigneeId ? getMainTaskDates(previousTask) : [],
@@ -171,20 +172,21 @@ const clearOtherMainTasks = async (tx, savedTask, previousTask, selectedDate) =>
     if (getTaskAssigneeId(record) !== assigneeId) continue;
     const dates = new Set(getMainTaskDates(record).filter((date) => addedDates.has(date)));
     if (!dates.size) continue;
+    if (rejectConflict) throw staleWriteError();
     const updated = await tx.task.update({
       where: {id: record.id},
       data: {payload: clearTaskMainDates(record, dates), updatedAt: getNextTaskUpdatedAt(record)},
     });
-    updates.push(withStoredId(updated));
+    updates.push({before: record, after: updated});
   }
   return updates;
 };
 
-const sendTaskSave = (res, {replayed, result}) => {
+const sendTaskSave = (res, {replayed, result}, moveKey) => {
   // Older mutation receipts contain only the saved task.
-  const [data, demotedTasks] = Array.isArray(result) ? result : [result, []];
+  const [data, demotedTasks, move] = Array.isArray(result) ? result : [result, []];
   if (replayed) res.set('Idempotency-Replayed', 'true');
-  return res.json({success: true, data, demotedTasks});
+  return res.json({success: true, data, demotedTasks, ...(move ? {moveKey} : {})});
 };
 
 const canEditTask = (auth, task) =>
@@ -418,7 +420,7 @@ router.post('/tasks', async (req, res) => {
   try {
     const mutation = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
       const saved = await tx.task.create({data});
-      const demotedTasks = await clearOtherMainTasks(tx, saved);
+      const demotedTasks = (await clearOtherMainTasks(tx, saved)).map(({after}) => withStoredId(after));
       await recordAuditLog(tx, req, {
         action: 'create task', after: saved, entity: 'Task', entityId: saved.id,
         metadata: {demotedTaskIds: demotedTasks.map(({id}) => id)},
@@ -637,6 +639,12 @@ router.put('/tasks/:id', async (req, res) => {
     const target = await prisma.task.findUnique({where: {id}});
     if (!canEditTask(req.auth, target)) return denyAccess(res);
 
+    const isMove = req.body?.recordMove === true;
+    const moveKey = isMove ? getIdempotencyKey(req) : null;
+    if (isMove && (!moveKey || !parseRecordVersion(req.body.updatedAt))) {
+      return res.status(400).json({success: false, error: 'Task move requires a version and an idempotency key'});
+    }
+
     const mutation = await executeIdempotentMutation(prisma, req, 'update-task', async (tx) => {
       const existing = await tx.task.findUnique({where: {id}});
       if (!existing) throw Object.assign(new Error('Task not found'), {status: 404});
@@ -652,15 +660,77 @@ router.put('/tasks/:id', async (req, res) => {
       }
       if (!data.title) throw Object.assign(new Error('Task title is required'), {status: 400});
 
+      if (isMove) {
+        if (isNote(existing)) throw Object.assign(new Error('Only tasks can be moved'), {status: 400});
+        assertRecordVersion(existing, parseRecordVersion(req.body.updatedAt));
+        data = {dueDate: data.dueDate, payload: data.payload, updatedAt: data.updatedAt};
+      }
+
       const saved = await updateWithVersion(tx.task, {data, id, payload: req.body});
-      const demotedTasks = await clearOtherMainTasks(tx, saved, existing, req.body?.mainTaskDate);
+      const demotions = await clearOtherMainTasks(tx, saved, existing, {selectedDate: req.body?.mainTaskDate});
+      const demotedTasks = demotions.map(({after}) => withStoredId(after));
       await recordAuditLog(tx, req, {
-        action: 'update task', after: saved, before: existing, entity: 'Task', entityId: id,
+        action: isMove ? 'move task' : 'update task',
+        after: saved, before: existing, entity: 'Task', entityId: id,
         metadata: {demotedTaskIds: demotedTasks.map(({id}) => id)},
       });
-      return [withStoredId(saved), demotedTasks];
+      const result = [withStoredId(saved), demotedTasks];
+      if (isMove) {
+        result.push([{
+          id, dueDate: existing.dueDate, payload: existing.payload, version: saved.updatedAt,
+        }, ...demotions.map(({before, after}) => ({
+          id: before.id, payload: before.payload, version: after.updatedAt,
+        }))]);
+      }
+      return result;
     }, {runTransaction: runSerializableTransaction});
-    sendTaskSave(res, mutation);
+    sendTaskSave(res, mutation, moveKey);
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
+router.post('/tasks/:id/undo-move', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
+  const id = getRouteId(req, res);
+  if (id === null) return;
+  const moveKey = req.body?.moveKey;
+  if (typeof moveKey !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(moveKey)) {
+    return res.status(400).json({success: false, error: 'Task move key is invalid'});
+  }
+
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'undo-task-move', async (tx) => {
+      const receipt = await findMutationReceipt(tx, req, 'update-task', moveKey);
+      const snapshots = receipt?.payload?.response?.[2];
+      if (!Array.isArray(snapshots) || snapshots[0]?.id !== id) {
+        throw Object.assign(new Error('Перенос задачи не найден'), {status: 404});
+      }
+
+      const records = await tx.task.findMany({where: {id: {in: snapshots.map((row) => row.id)}}, orderBy: {id: 'asc'}});
+      const versions = new Map(snapshots.map((row) => [row.id, row]));
+      if (records.length !== snapshots.length || records.some(isNote)) throw staleWriteError();
+      records.forEach((record) => assertRecordVersion(record, parseRecordVersion(versions.get(record.id).version)));
+
+      const restored = [];
+      for (const before of records) {
+        const snapshot = versions.get(before.id);
+        const data = {payload: snapshot.payload ?? Prisma.DbNull, updatedAt: getNextTaskUpdatedAt(before)};
+        if (Object.hasOwn(snapshot, 'dueDate')) data.dueDate = toDate(snapshot.dueDate);
+        const after = await tx.task.update({where: {id: before.id}, data});
+        restored.push({before, after});
+      }
+      for (const {before, after} of restored) {
+        await clearOtherMainTasks(tx, after, before, {rejectConflict: true});
+      }
+      await recordAuditLog(tx, req, {
+        action: 'undo task move', entity: 'Task', entityId: id,
+        before: restored.map(({before}) => before), after: restored.map(({after}) => after),
+      });
+      return restored.map(({after}) => withStoredId(after));
+    }, {runTransaction: runSerializableTransaction});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});

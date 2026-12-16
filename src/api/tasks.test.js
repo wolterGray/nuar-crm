@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {createTask, deleteTask, transferChecklistItem, updateTask} from "./tasks.js";
+import {createTask, deleteTask, transferChecklistItem, undoTaskMove, updateTask} from "./tasks.js";
 
 describe("task mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -24,6 +24,20 @@ describe("task mutation safety", () => {
     await deleteTask(9, updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it("binds task undo retries to the saved move", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true});
+    vi.stubGlobal("fetch", fetchMock);
+
+    await undoTaskMove(9, "confirmed-move");
+    await undoTaskMove(9, "confirmed-move");
+
+    const [[path, first], [, second]] = fetchMock.mock.calls;
+    expect(path).toMatch(/\/api\/tasks\/9\/undo-move$/);
+    expect(JSON.parse(first.body)).toEqual({moveKey: "confirmed-move"});
+    expect(first.headers["Idempotency-Key"]).toBeTruthy();
+    expect(second.headers["Idempotency-Key"]).toBe(first.headers["Idempotency-Key"]);
   });
 
   it("reuses the reviewed source version when transferring a checklist item", async () => {

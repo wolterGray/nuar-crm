@@ -610,44 +610,53 @@ export const patchOccurrence = (task, date, patch = {}) => {
 };
 
 export const buildMovedTask = (task, nextDate) => {
-  if (task.isVirtualOccurrence) {
-    const payload = getTaskPayload(task);
-    const previousDate = task.occurrenceDate;
-    const currentOccurrence = payload.occurrences?.[previousDate] ?? {};
-    const cancelledTask = patchOccurrence(task, previousDate, {
-      movedTo: nextDate,
-      status: "cancelled",
-    });
-    const nextPayload = getTaskPayload(cancelledTask);
-    return {
-      ...cancelledTask,
-      payload: {
-        ...nextPayload,
-        occurrences: {
-          ...(nextPayload.occurrences ?? {}),
-          [nextDate]: {
-            ...currentOccurrence,
-            checklist: getTaskChecklist(task),
-            dueTime: getTaskDueTime(task),
-            estimateMinutes: getTaskEstimateMinutes(task),
-            force: true,
-            isMain: isTaskMainOnDate(task, previousDate),
-            movedFrom: previousDate,
-            note: task.note,
-            status: "active",
-            title: task.title,
-          },
-        },
-      },
-    };
-  }
   const payload = getTaskPayload(task);
+  const previousDate = getTaskDueDate(task);
+  const occurrences = objectPayload(payload.occurrences);
+  const currentOccurrence = occurrences[previousDate];
+  const targetOccurrence = occurrences[nextDate];
+  const returningToSource = targetOccurrence?.movedTo === previousDate && currentOccurrence?.movedFrom === nextDate;
+  if (nextDate !== previousDate && targetOccurrence && !returningToSource) {
+    throw new Error("На выбранную дату уже есть сохранённые данные этой задачи.");
+  }
+
+  if (task.isVirtualOccurrence && isTaskRepeating(task)) {
+    const nextOccurrence = {
+      ...currentOccurrence,
+      checklist: getTaskChecklist(task),
+      dueTime: getTaskDueTime(task),
+      estimateMinutes: getTaskEstimateMinutes(task),
+      force: true,
+      isMain: isTaskMainOnDate(task, previousDate),
+      movedFrom: previousDate,
+      note: task.note,
+      status: task.occurrenceStatus ?? task.status ?? "active",
+      title: task.title,
+    };
+    delete nextOccurrence.movedTo;
+    return getBaseTaskFromOccurrence(task, {
+      ...payload,
+      occurrences: {
+        ...occurrences,
+        [previousDate]: {...currentOccurrence, movedTo: nextDate, status: "cancelled"},
+        [nextDate]: nextOccurrence,
+      },
+    });
+  }
+
+  const nextOccurrences = {...occurrences};
+  if (currentOccurrence && previousDate !== nextDate) {
+    nextOccurrences[nextDate] = currentOccurrence;
+    delete nextOccurrences[previousDate];
+  }
+  const base = task.isVirtualOccurrence ? getBaseTaskFromOccurrence(task, payload) : task;
   return {
-    ...task,
+    ...base,
     dueDate: nextDate,
     payload: {
       ...payload,
       dueDate: nextDate,
+      ...(payload.occurrences ? {occurrences: nextOccurrences} : {}),
       ...(payload.isMain ? {mainDate: nextDate} : {}),
     },
   };

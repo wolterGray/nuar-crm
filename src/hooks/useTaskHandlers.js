@@ -3,6 +3,7 @@ import {
   createTask,
   deleteTask,
   transferChecklistItem,
+  undoTaskMove as undoTaskMoveRequest,
   updateTask,
 } from "../api/tasks.js";
 import {patchNote} from "../api/notes.js";
@@ -430,23 +431,23 @@ export function useTaskHandlers({
           const date = String(form.get("occurrenceDate") ?? editingTask.occurrenceDate ?? "").trim();
           const targetDate = dueDate || date;
           const baseId = Number(form.get("baseId") || editingTask.baseId);
-          const occurrenceTask = targetDate !== date ? buildMovedTask(editingTask, targetDate) : editingTask;
-          let nextTask = patchOccurrence(occurrenceTask, targetDate, {
-            checklist,
-            dueTime,
-            estimateMinutes,
-            isMain: payload.isMain,
-            note: task.note,
-            results: occurrenceResults,
-            comment: occurrenceComment,
-            status: task.status,
-            title,
-          });
-          const nextPayload = getTaskPayload(nextTask);
-          if (!payload.isMain && normalizeInputDate(nextPayload.mainDate ?? nextPayload.dueDate ?? nextTask.dueDate) === date) {
-            nextTask = {...nextTask, payload: {...nextPayload, isMain: false}};
-          }
           try {
+            const occurrenceTask = targetDate !== date ? buildMovedTask(editingTask, targetDate) : editingTask;
+            let nextTask = patchOccurrence(occurrenceTask, targetDate, {
+              checklist,
+              dueTime,
+              estimateMinutes,
+              isMain: payload.isMain,
+              note: task.note,
+              results: occurrenceResults,
+              comment: occurrenceComment,
+              status: task.status,
+              title,
+            });
+            const nextPayload = getTaskPayload(nextTask);
+            if (!payload.isMain && normalizeInputDate(nextPayload.mainDate ?? nextPayload.dueDate ?? nextTask.dueDate) === date) {
+              nextTask = {...nextTask, payload: {...nextPayload, isMain: false}};
+            }
             const response = await updateTask(baseId, {...nextTask, id: baseId});
             savedTask = response?.data ?? {...nextTask, id: baseId};
             demotedTasks = response?.demotedTasks;
@@ -981,25 +982,40 @@ export function useTaskHandlers({
         return;
       }
 
-      const nextTask = buildMovedTask(task, date);
       const storageTaskId = getTaskStorageId(task);
       try {
-        const response = await updateTask(storageTaskId, nextTask);
+        const nextTask = buildMovedTask(task, date);
+        const response = await updateTask(storageTaskId, {...nextTask, recordMove: true});
         setTasks((current) => applyTaskSave(current, response?.data ?? nextTask, response?.demotedTasks));
+        pushNotification({title: "Задача перенесена", message: `${task.title} → ${date}`});
+        return {id: storageTaskId, moveKey: response?.moveKey};
       } catch (error) {
         pushNotification({
           title: "Задача не перенесена",
           message: error?.message || "Backend не принял новую дату",
           persist: false,
         });
-        return;
+        return undefined;
       }
-
-      pushNotification({title: "Задача перенесена", message: `${task.title} → ${date}`});
-      return true;
     },
     [pushNotification, setTasks],
   );
+
+  const undoTaskMove = useCallback(async ({id, moveKey}) => {
+    try {
+      const {data: [savedTask, ...restoredTasks]} = await undoTaskMoveRequest(id, moveKey);
+      setTasks((current) => applyTaskSave(current, savedTask, restoredTasks));
+      pushNotification({title: "Перенос отменён"});
+      return true;
+    } catch (error) {
+      pushNotification({
+        title: "Перенос не отменён",
+        message: error?.message || "Backend не восстановил дату",
+        persist: false,
+      });
+      return false;
+    }
+  }, [pushNotification, setTasks]);
 
   const transferChecklistItemToDate = useCallback(
     async (task, item, targetDate) => {
@@ -1073,6 +1089,7 @@ export function useTaskHandlers({
     saveTaskOccurrence,
     setTaskTemplateArchived,
     moveTaskToDate,
+    undoTaskMove,
     transferChecklistItemToDate,
     setMainTask,
     updateNote,

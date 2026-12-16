@@ -553,6 +553,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Task forms send the reviewed version. The planner applies the confirmed versions of the selected task and any tasks that lost the main marker. Older mutation receipts still replay their original task response.
 - Authenticated checks on isolated PostgreSQL covered concurrent creation and promotion, stale edits, separate employees and dates, archived templates, reselecting a legacy assignment, and retries. Chrome verified switching the main marker without a reload and follow-up saves on desktop and at 393 CSS pixels. ESLint, 478 frontend tests, 221 backend tests and the production build passed.
 
+### Task date changes and undo (2026-12-16)
+
+- Dragging a task to the week bar selects the day under the pointer. Moving a one-off task updates its date and carries its saved progress. Moving a recurring occurrence retains its status and results, and the planner protects existing saved data on the destination date.
+- The API stores undo data with the confirmed move. Undo restores the prior date, occurrence data and displaced main-task assignment in one transaction. If an affected task changed or a new main assignment occupies the original date, undo returns a conflict. Retrying a confirmed move or undo replays its original result.
+- Chrome verified dragging and undo on desktop, and moving through the row menu and undo at 393 CSS pixels. Authenticated checks on isolated PostgreSQL verified exact restoration, concurrent edits, recurring history, main-task restoration, and retries. ESLint, 481 frontend tests, 221 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

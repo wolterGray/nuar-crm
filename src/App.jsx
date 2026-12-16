@@ -1701,6 +1701,7 @@ function App() {
     initializeAcquisitionPlan,
     moveTaskTemplateToArea,
     moveTaskToDate,
+    undoTaskMove,
     transferChecklistItemToDate,
     openCreateTask,
     openEditTask,
@@ -2579,6 +2580,7 @@ function App() {
             pushNotification={pushNotification}
             remindCalendarClient={remindCalendarClient}
             moveTaskToDate={moveTaskToDate}
+            undoTaskMove={undoTaskMove}
             transferChecklistItemToDate={transferChecklistItemToDate}
             deleteTaskTemplates={deleteTaskTemplates}
             moveTaskTemplateToArea={moveTaskTemplateToArea}

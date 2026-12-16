@@ -29,6 +29,11 @@ const buildReceiptKey = ({ actorId, key, operation }) => {
   return `${RECEIPT_KEY_PREFIX}${digest}`;
 };
 
+const findMutationReceipt = (database, req, operation, key) =>
+  database.systemState.findUnique({
+    where: {key: buildReceiptKey({actorId: getActorId(req), key, operation})},
+  });
+
 const getRequestFingerprint = (req) => {
   const request = {
     body: req?.body,
@@ -118,5 +123,6 @@ module.exports = {
   RECEIPT_KEY_PREFIX,
   buildReceiptKey,
   executeIdempotentMutation,
+  findMutationReceipt,
   getIdempotencyKey,
 };

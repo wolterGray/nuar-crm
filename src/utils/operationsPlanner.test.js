@@ -107,6 +107,40 @@ describe("operationsPlanner", () => {
     expect(dates).toEqual(["2026-10-16"]);
   });
 
+  it("moves a dated one-off task and its saved progress to the new date", () => {
+    const from = "2026-10-12";
+    const to = "2026-10-16";
+    const progress = {status: "completed", results: {amount: 3}, comment: "Done"};
+    const oneOff = {...repeatingTask, payload: {
+      dueDate: from,
+      taskKind: "development",
+      isMain: true,
+      mainDate: from,
+      occurrences: {[from]: progress},
+    }};
+    const [occurrence] = expandTasksForRange([oneOff], from, from);
+    const moved = buildMovedTask(occurrence, to);
+    expect(moved.dueDate).toBe(to);
+    expect(moved.payload.mainDate).toBe(to);
+    expect(moved.payload.occurrences).toEqual({[to]: progress});
+    const visible = expandTasksForRange([moved], from, to);
+    expect(visible.map(getTaskDueDate)).toEqual([to]);
+    expect(isTaskCompleted(visible[0])).toBe(true);
+  });
+
+  it("keeps a moved occurrence's completion data and protects saved destination progress", () => {
+    const from = "2026-10-14";
+    const to = "2026-10-16";
+    const progress = {status: "completed", results: {amount: 3}, comment: "Done"};
+    const series = {...repeatingTask, payload: {...repeatingTask.payload, occurrences: {[from]: progress}}};
+    const [occurrence] = expandTasksForRange([series], from, from);
+    const moved = buildMovedTask(occurrence, to);
+    expect(moved.payload.occurrences[to]).toMatchObject(progress);
+    const occupied = {...series, payload: {...series.payload, occurrences: {[from]: progress, [to]: {comment: "Keep"}}}};
+    const [occupiedSource] = expandTasksForRange([occupied], from, from);
+    expect(() => buildMovedTask(occupiedSource, to)).toThrow("уже есть сохранённые данные");
+  });
+
   it("patches one occurrence without completing the next one", () => {
     const occurrence = expandTasksForRange([repeatingTask], "2026-10-12", "2026-10-12")[0];
     const updatedTask = patchOccurrence(occurrence, "2026-10-12", {status: "completed"});

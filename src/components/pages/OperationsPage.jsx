@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import "./OperationsPage.css";
-import {DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors} from "@dnd-kit/core";
+import {DndContext, pointerWithin, PointerSensor, useDraggable, useDroppable, useSensor, useSensors} from "@dnd-kit/core";
 import {CSS} from "@dnd-kit/utilities";
 import WaitlistPanel from "../WaitlistPanel.jsx";
 import NotionNotesWorkspace from "../NotionNotesWorkspace.jsx";
@@ -1219,6 +1219,7 @@ function OperationsPage({
   onEditWaitlistEntry,
   onMessageWaitlistEntry,
   onMoveTask,
+  onUndoTaskMove,
   onTransferChecklistItem,
   onRenameTaskArea,
   onInitializeAcquisitionPlan,
@@ -1467,7 +1468,7 @@ function OperationsPage({
     const previousDate = getTaskDueDate(task);
     if (!nextDate || previousDate === nextDate) return;
     const moved = await onMoveTask?.(task, nextDate);
-    if (moved) setMoveUndo({from: previousDate, task, to: nextDate});
+    if (moved) setMoveUndo({...moved, from: previousDate, to: nextDate});
   };
 
   const handleMoveTask = (task) => {
@@ -1477,9 +1478,9 @@ function OperationsPage({
   };
 
   const undoTaskMove = async () => {
-    if (!moveUndo?.from) return;
-    const restored = await onMoveTask?.(moveUndo.task, moveUndo.from);
-    if (restored) setMoveUndo(null);
+    if (!moveUndo?.moveKey) return;
+    const restored = await onUndoTaskMove?.(moveUndo);
+    if (restored) setMoveUndo((current) => current === moveUndo ? null : current);
   };
 
   const handleToggleChecklist = async (task, itemId, nextDone) => {
@@ -1758,7 +1759,7 @@ function OperationsPage({
             {moveUndo ? (
               <div className="operations-move-undo" role="status">
                 <span><strong>Задача перенесена</strong><small>{formatDateShort(moveUndo.from)} → {formatDateShort(moveUndo.to)}</small></span>
-                <Button size="sm" variant="ghost" onClick={undoTaskMove}>Отменить</Button>
+                {moveUndo.moveKey ? <Button size="sm" variant="ghost" onClick={undoTaskMove}>Отменить</Button> : null}
                 <IconButton icon="x" label="Скрыть" size="sm" variant="ghost" onClick={() => setMoveUndo(null)} />
               </div>
             ) : null}
@@ -1879,7 +1880,7 @@ function OperationsPage({
                 )) : <p className="operations-empty">Регулярных задач по выбранным фильтрам нет.</p>}
               </section>
             ) : (
-              <DndContext sensors={kanbanSensors} onDragEnd={handleKanbanDragEnd}>
+              <DndContext collisionDetection={pointerWithin} sensors={kanbanSensors} onDragEnd={handleKanbanDragEnd}>
                 <div className="operations-linear-container">
                   <div className={`operations-mini-week-bar mode-${weekViewMode}`} role="tablist" aria-label="Дни недели">
                     {miniWeekDays.map((day) => (

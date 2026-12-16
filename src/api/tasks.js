@@ -60,6 +60,19 @@ export const updateTask = async (id, task) => {
   return handleResponse(response, "Update task");
 };
 
+export const undoTaskMove = async (id, moveKey) => {
+  const headers = await authHeaders();
+  const body = {moveKey};
+  const path = `/api/tasks/${id}/undo-move`;
+  const response = await authenticatedFetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`POST:${path}`, body)},
+    body: JSON.stringify(body),
+  });
+
+  return handleResponse(response, "Undo task move");
+};
+
 export const deleteTask = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/tasks/${id}`, {
