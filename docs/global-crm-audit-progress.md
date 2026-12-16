@@ -511,6 +511,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Package redemptions do not deduct an additional commission. The cashier response includes aggregate profit only, with no individual earning rows or rates.
 - Authenticated checks on isolated PostgreSQL covered unequal shares in paired visits, a subsequent change of rates, package sales and redemptions, legacy estimates, shift correction and reopening. The previous cash receipt, close and payroll scenarios passed. ESLint, 477 frontend tests, 212 backend tests and the production build passed.
 
+### Earnings and non-financial edits (2026-12-16)
+
+- Existing visit and package-sale updates use the same financial comparison that protects closed shifts to decide whether to recalculate earnings. A note or other edit with no financial impact preserves paid and unpaid earning amounts, rates and versions.
+- The comparison includes legacy participant fields and compares package sales with the payload that will be saved. Real payment and assignment changes continue through the existing shift and payout checks.
+- Authenticated checks on isolated PostgreSQL covered ordinary and financial journal edits, completed calendar visits, package sales, paid and unpaid earnings after a rate change, and actual price changes on open and closed dates. Shift profit and receipt regression scenarios passed. ESLint, 477 frontend tests, 212 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -1774,7 +1774,7 @@ router.post('/visits/update-completed', async (req, res) => {
       }
       useCalendarPaymentDate(visitPayload, nextCalendarPayload.date);
       visitPayload.time = nextCalendarPayload.time;
-      await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
+      const financialChanged = await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
@@ -1996,7 +1996,7 @@ router.post('/visits/update-completed', async (req, res) => {
         payload: visitPayload,
         data: buildVisitData(visitPayload),
       });
-      await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
+      if (financialChanged) await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
       const visitWithEarning = await tx.visit.findUnique({
         where: { id: visitId },
         include: VISIT_WITH_EARNING_INCLUDE,

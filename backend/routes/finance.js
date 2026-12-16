@@ -851,19 +851,20 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
       await assertAssetSaleScope(tx, req.auth, data, 'package');
       assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
       await assertHistoricalSale(tx, previous, data, 'package');
-      await assertPackageSaleShiftOpen(tx, previous, data);
       const writeOffHistory = previous.writeOffHistory ?? previous.payload?.writeOffHistory ?? [];
+      const next = {
+        ...data,
+        writeOffHistory,
+        payload: {...objectPayload(previous.payload), ...data.payload, writeOffHistory},
+        updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
+      };
+      const financialChanged = await assertPackageSaleShiftOpen(tx, previous, next);
       const saved = await updateWithVersion(tx.clientPackage, {
-        data: {
-          ...data,
-          writeOffHistory,
-          payload: {...objectPayload(previous.payload), ...data.payload, writeOffHistory},
-          updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
-        },
+        data: next,
         id,
         payload: {expectedUpdatedAt: previous.updatedAt},
       });
-      await syncEmployeeEarningForClientPackageSale(tx, req, saved);
+      if (financialChanged) await syncEmployeeEarningForClientPackageSale(tx, req, saved);
       await recordAuditLog(tx, req, {
         action: 'update package sale',
         after: withStoredId(saved),
@@ -1542,7 +1543,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       await assertVisitIsNotCertificateSale(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
 
-      await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
+      const financialChanged = await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
         tx.certificateUsage.findMany({ where: { visitId } }),
@@ -1607,7 +1608,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
         payload: visitPayload,
         data: buildVisitData(visitPayload),
       });
-      if (visitPayload.status === 'completed' || visit?.payload?.status === 'completed') {
+      if (financialChanged && (visitPayload.status === 'completed' || visit?.payload?.status === 'completed')) {
         await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
       }
       const visitWithEarning = await tx.visit.findUnique({
@@ -1835,13 +1836,13 @@ router.put('/visits/journal/:id', async (req, res) => {
       await assertVisitIsNotCertificateSale(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       assertNoAssetPayment(payload);
-      await assertVisitShiftOpen(tx, before, buildVisitData(payload));
+      const financialChanged = await assertVisitShiftOpen(tx, before, buildVisitData(payload));
       const updated = await updateWithVersion(tx.visit, {
         data: buildVisitData(payload),
         id,
         payload,
       });
-      if (payload.status === 'completed' || before?.payload?.status === 'completed') {
+      if (financialChanged && (payload.status === 'completed' || before?.payload?.status === 'completed')) {
         await syncEmployeeEarningForCompletedVisit(tx, req, updated);
       }
       const visitWithEarning = await tx.visit.findUnique({

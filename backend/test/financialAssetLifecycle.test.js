@@ -62,10 +62,15 @@ test('day close splits mixed visits and package sales and protects recorded tota
     return where.date.in.includes('2034-05-01') ? {id: 1} : null;
   }}};
   const closed = {status: 409, code: 'PAYMENT_SHIFT_CLOSED'};
-  await assertVisitShiftOpen(tx, visit, {payload: {...visit.payload, note: 'Metadata correction'}});
+  assert.equal(await assertVisitShiftOpen(tx, visit, {payload: {...visit.payload, note: 'Metadata correction'}}), false);
   assert.deepEqual(checks, []);
   await assert.rejects(assertVisitShiftOpen(tx, visit, {payload: {...visit.payload, date: '2034-05-02'}}), closed);
   assert.deepEqual(checks[0], ['2034-05-01', '2034-05-02']);
+  assert.equal(await assertVisitShiftOpen(tx, null, {payload: {...visit.payload, date: '2034-05-02'}}), true);
+  assert.equal(await assertPackageSaleShiftOpen(tx, pack, {...pack, note: 'Metadata correction'}), false);
+  const oldAssignment = {payload: {...visit.payload, employees: [{master: 'A', shareAmount: 100}]}};
+  const newAssignment = {payload: {...oldAssignment.payload, employees: [{master: 'B', shareAmount: 100}]}};
+  await assert.rejects(assertVisitShiftOpen(tx, oldAssignment, newAssignment), closed);
   await assert.rejects(assertPackageSaleShiftOpen(tx, pack, {...pack, payload: {cashAmount: 150, cardAmount: 100}}), closed);
 });
 

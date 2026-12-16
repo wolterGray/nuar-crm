@@ -24,21 +24,28 @@ const assertPaymentDaysOpen = async (tx, dates, code = 'PAYMENT_SHIFT_CLOSED') =
 const visitImpact = (record) => {
   if (!record) return null;
   const visit = getVisitPayloadForDayClose(record);
-  const date = normalizeDayCloseDate(visit.date);
-  if (!date || !isDayCloseCompletedVisit(visit)) return null;
+  if (!isDayCloseCompletedVisit(visit)) return null;
+
+  const participants = Array.isArray(visit.parallelEmployees) ? visit.parallelEmployees : visit.employees;
 
   return {
-    date,
+    date: normalizeDayCloseDate(visit.date),
+    completed: visit.status === 'completed',
     journal: buildServerDayCloseJournal({visits: [visit]}),
     service: normalizeDayCloseText(visit.service),
-    masters: [Number(visit.employeeId) || null, visit.master, visit.secondaryMaster],
+    masters: [
+      Number(visit.employeeId) || null,
+      visit.master,
+      Number(visit.secondaryEmployeeId) || null,
+      visit.secondaryMaster,
+    ],
     isParallel: Boolean(visit.isParallel),
     parallelParticipants: Number(visit.parallelParticipants) || 1,
     discountedAmount: getDayCloseDiscountedAmount(visit),
-    participants: (Array.isArray(visit.parallelEmployees) ? visit.parallelEmployees : [])
+    participants: (Array.isArray(participants) ? participants : [])
       .map((participant) => [
         Number(participant?.employeeId) || null,
-        normalizeDayCloseText(participant?.name),
+        normalizeDayCloseText(participant?.name ?? participant?.master),
         dayCloseToFinanceNumber(participant?.shareAmount),
       ]),
     assetUsage: [
@@ -54,21 +61,20 @@ const visitImpact = (record) => {
 const packageImpact = (record) => {
   if (!record) return null;
   const item = getPackagePayloadForDayClose(record);
-  const date = normalizeDayCloseDate(item.purchaseDate);
-  if (!date) return null;
   return {
-    date,
+    date: normalizeDayCloseDate(item.purchaseDate),
     journal: buildServerDayCloseJournal({clientPackages: [item]}),
     clientId: record.clientId ?? null,
-    employeeId: record.employeeId ?? null,
-    master: item.master ?? null,
+    employeeId: Number(record.employeeId ?? item.employeeId) || null,
+    master: item.master ?? item.seller ?? null,
     totalVisits: Number(item.totalVisits) || 0,
   };
 };
 
 const assertImpactChangeAllowed = async (tx, before, after) => {
-  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  if (JSON.stringify(before) === JSON.stringify(after)) return false;
   await assertPaymentDaysOpen(tx, [before?.date, after?.date]);
+  return true;
 };
 
 const assertVisitShiftOpen = (tx, before, after = null) =>
