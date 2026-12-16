@@ -44,12 +44,32 @@ export const buildDayCloseJournal = ({
   };
 };
 
+export const getClosedDayJournal = (record) => {
+  if (!record) return null;
+  const snapshot = record.journal ?? record.payload?.journal ?? {};
+  const paymentsByMethod = {
+    cash: record.cash,
+    card: record.card,
+    blik: record.blik,
+    certificate: record.certificates,
+    package: record.packages,
+    ...snapshot.paymentsByMethod,
+  };
+  return {
+    ...snapshot,
+    cashReceived: snapshot.cashReceived ?? paymentsByMethod.cash,
+    cardReceived: snapshot.cardReceived ?? paymentsByMethod.card,
+    receivedRevenue: snapshot.receivedRevenue ?? record.total,
+    paymentsByMethod,
+  };
+};
+
 export const buildDayCloseBreakdown = (journal = {}) =>
   paymentGroups
     .map((group) => ({
       ...group,
       count: journal.paymentRecordsByMethod?.[group.key] ?? 0,
-      value: journal.paymentsByMethod?.[group.key] ?? 0,
+      value: toFinanceNumber(journal.paymentsByMethod?.[group.key]),
     }))
     .filter((item) => item.value > 0 || item.count > 0);
 
@@ -121,6 +141,7 @@ export const getRecentDayCloseRecords = (records = [], limit = 14) =>
 export const formatDayCloseLabel = (date) => toDisplayDate(date) || date || "—";
 
 export const formatDayCloseVariance = (variance) => {
+  if (variance == null) return "Расхождение недоступно";
   const value = toFinanceNumber(variance);
 
   if (value === 0) {

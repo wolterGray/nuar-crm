@@ -487,6 +487,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Completed visit payments use the booking date. Shift summaries count valid mixed payments separately as cash and card for visits, journal operations, and package sales.
 - Authenticated checks on isolated PostgreSQL covered closed-day creation, edits, transfers and deletion, reopening, note edits, planned appointments, split totals, and competing close and payment requests. Certificate cash, asset payments, and payroll checks also passed. ESLint, 475 frontend tests, 209 backend tests, and the production build passed.
 
+### Closed shift snapshots and corrections (2026-12-16)
+
+- Closed shifts display their saved report. Corrections can change counted cash, withdrawals and notes while preserving the original payment totals, profit and closing time. Reopening and closing again creates a report using current figures.
+- Legacy records fall back to stored totals and leave unavailable figures blank. Users with shift-close permission can load the close history with that permission alone.
+- Authenticated checks on isolated PostgreSQL covered rate changes, cash and note corrections, stale edits, retries, legacy records, cashier permissions and reopening. The previous closed shift payment scenarios, ESLint, 476 frontend tests, 210 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

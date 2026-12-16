@@ -117,6 +117,7 @@ import {fetchOperationsState} from "./api/operations.js";
 import {
   fetchCertificates,
   fetchClientPackages,
+  fetchDayCloseRecords,
   fetchFinancialState,
 } from "./api/financial.js";
 import {
@@ -604,13 +605,19 @@ function App() {
         authSession.user,
         PERMISSIONS.FINANCE_VIEW_SALON_STATS,
       );
-      if (!canViewFinances) {
+      const canCloseDay = hasPermission(authSession.user, PERMISSIONS.FINANCE_DAY_CLOSE);
+      if (!canViewFinances && !canCloseDay) {
         return;
       }
 
       try {
-        const response = await fetchFinancialState();
+        const response = await (canViewFinances ? fetchFinancialState() : fetchDayCloseRecords());
         if (!active) {
+          return;
+        }
+
+        if (!canViewFinances) {
+          setDayCloseRecords(Array.isArray(response?.data) ? response.data : []);
           return;
         }
 

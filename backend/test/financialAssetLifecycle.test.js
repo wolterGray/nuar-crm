@@ -68,3 +68,24 @@ test('day close splits mixed visits and package sales and protects recorded tota
   assert.deepEqual(checks[0], ['2034-05-01', '2034-05-02']);
   await assert.rejects(assertPackageSaleShiftOpen(tx, pack, {...pack, payload: {cashAmount: 150, cardAmount: 100}}), closed);
 });
+
+test('day close correction preserves the journal and leaves unknown cash balances unavailable', () => {
+  const {buildServerDayCloseAdjustment} = require('../utils/financeHelpers');
+  const actual = {cashInDrawer: 175, cashWithdrawal: 20};
+  const journal = {cashReceived: 200, netProfit: 120};
+  const payload = {actual, journal, closedAt: '2026-12-16T18:00:00Z', expectedCash: 180, variance: -5};
+
+  assert.deepEqual(buildServerDayCloseAdjustment({cash: 200, payload}, {note: 'Verified'}), {
+    note: 'Verified',
+    payload: {...payload, note: 'Verified'},
+  });
+  assert.deepEqual(
+    buildServerDayCloseAdjustment({cash: 200, note: 'Verified', payload}, {actualCashInDrawer: 185}),
+    {note: 'Verified', payload: {...payload, note: 'Verified', variance: 5, actual: {...actual, cashInDrawer: 185}}},
+  );
+
+  const legacy = buildServerDayCloseAdjustment({payload: {actual}}, {actualCashInDrawer: 185});
+  assert.equal(legacy.payload.expectedCash, null);
+  assert.equal(legacy.payload.variance, null);
+  assert.equal(legacy.payload.actual.cashInDrawer, 185);
+});

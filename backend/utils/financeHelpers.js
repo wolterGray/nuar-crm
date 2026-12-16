@@ -513,6 +513,31 @@ const buildServerDayCloseRecordData = ({ actualCashInDrawer = 0, cashWithdrawal 
   };
 };
 
+const buildServerDayCloseAdjustment = (record, corrections) => {
+  const payload = objectPayload(record.payload);
+  const note = corrections.note === undefined ? record.note ?? payload.note ?? '' : String(corrections.note ?? '').trim();
+  if (corrections.actualCashInDrawer == null && corrections.cashWithdrawal == null) {
+    return {note, payload: {...payload, note}};
+  }
+
+  const actual = objectPayload(payload.actual);
+  const cashInDrawer = dayCloseToFinanceNumber(corrections.actualCashInDrawer ?? actual.cashInDrawer);
+  const cashWithdrawal = dayCloseToFinanceNumber(corrections.cashWithdrawal ?? actual.cashWithdrawal);
+  const cash = payload.journal?.cashReceived ?? record.cash;
+  const expectedCash = cash == null ? null : Math.max(0, dayCloseToFinanceNumber(cash) - cashWithdrawal);
+
+  return {
+    note,
+    payload: {
+      ...payload,
+      actual: {...actual, cashInDrawer, cashWithdrawal},
+      expectedCash,
+      note,
+      variance: expectedCash == null ? null : cashInDrawer - expectedCash,
+    },
+  };
+};
+
 const buildPayrollPeriodKey = (startDate, endDate) =>
   `${normalizeDayCloseDate(startDate)}:${normalizeDayCloseDate(endDate)}`;
 
@@ -749,6 +774,7 @@ module.exports = {
   isDayCloseExpenseOperation,
   buildServerDayCloseJournal,
   buildServerDayCloseRecordData,
+  buildServerDayCloseAdjustment,
   buildPayrollPeriodKey,
   isInPayrollPeriod,
   buildServerPayrollReport,

@@ -56,6 +56,7 @@ const {
   getPackagePayloadForDayClose,
   buildServerDayCloseJournal,
   buildServerDayCloseRecordData,
+  buildServerDayCloseAdjustment,
   objectPayload,
 } = require('../utils/financeHelpers');
 const {
@@ -1233,49 +1234,55 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
       req,
       'close-day-record',
       async (tx) => {
-      const [visits, clientPackages, employees, existing] = await Promise.all([
-        tx.visit.findMany(),
-        tx.clientPackage.findMany(),
-        tx.employee.findMany(),
-        tx.dayCloseRecord.findUnique({ where: { date } }),
-      ]);
-      assertUpsertRecordVersion(existing, body.expectedUpdatedAt);
-      const dayVisits = visits
-        .map(getVisitPayloadForDayClose)
-        .filter((visit) => isSameDayCloseDate(visit.date, date));
-      const dayClientPackages = clientPackages
-        .map(getPackagePayloadForDayClose)
-        .filter((clientPackage) => isSameDayCloseDate(clientPackage.purchaseDate, date));
-      const employeePayloads = employees.map(withStoredId);
-      const journal = buildServerDayCloseJournal({
-        clientPackages: dayClientPackages,
-        employees: employeePayloads,
-        visits: dayVisits,
-      });
-      const data = buildServerDayCloseRecordData({
-        actualCashInDrawer: body.actualCashInDrawer,
-        cashWithdrawal: body.cashWithdrawal,
-        date,
-        journal,
-        note: body.note,
-      });
+        const existing = await tx.dayCloseRecord.findUnique({where: {date}});
+        assertUpsertRecordVersion(existing, body.expectedUpdatedAt);
+        let record;
 
-      validateDayCloseRecordData(data);
+        if (existing) {
+          record = await updateWithVersion(tx.dayCloseRecord, {
+            id: existing.id,
+            data: {
+              ...buildServerDayCloseAdjustment(existing, body),
+              updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
+            },
+            payload: {expectedUpdatedAt: existing.updatedAt},
+          });
+        } else {
+          const [visits, clientPackages, employees] = await Promise.all([
+            tx.visit.findMany(),
+            tx.clientPackage.findMany(),
+            tx.employee.findMany(),
+          ]);
+          const dayVisits = visits.map(getVisitPayloadForDayClose)
+            .filter((visit) => isSameDayCloseDate(visit.date, date));
+          const dayClientPackages = clientPackages.map(getPackagePayloadForDayClose)
+            .filter((clientPackage) => isSameDayCloseDate(clientPackage.purchaseDate, date));
+          const journal = buildServerDayCloseJournal({
+            clientPackages: dayClientPackages,
+            employees: employees.map(withStoredId),
+            visits: dayVisits,
+          });
+          const data = buildServerDayCloseRecordData({
+            actualCashInDrawer: body.actualCashInDrawer,
+            cashWithdrawal: body.cashWithdrawal,
+            date,
+            journal,
+            note: body.note,
+          });
+          validateDayCloseRecordData(data);
+          record = await tx.dayCloseRecord.create({data});
+        }
+        const storedRecord = withStoredId(record);
 
-      const record = existing
-        ? await updateWithVersion(tx.dayCloseRecord, {id: existing.id, data, payload: {expectedUpdatedAt: body.expectedUpdatedAt}})
-        : await tx.dayCloseRecord.create({ data });
-      const storedRecord = withStoredId(record);
+        await recordAuditLog(tx, req, {
+          action: existing ? 'update day close' : 'create day close',
+          after: storedRecord,
+          before: existing ? withStoredId(existing) : null,
+          entity: 'DayCloseRecord',
+          entityId: record.id,
+        });
 
-      await recordAuditLog(tx, req, {
-        action: existing ? 'update day close' : 'create day close',
-        after: storedRecord,
-        before: existing ? withStoredId(existing) : null,
-        entity: 'DayCloseRecord',
-        entityId: record.id,
-      });
-
-      return storedRecord;
+        return storedRecord;
       },
       {runTransaction: runSerializableTransaction},
     );
@@ -1329,8 +1336,14 @@ router.delete('/day-close-records/:id', requirePermission(PERMISSIONS.FINANCE_DA
   }
 });
 
-router.get('/day-close-records', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_STATS), (req, res) => {
-  respond(res, prisma.dayCloseRecord.findMany({ orderBy: { date: 'desc' } }).then((records) => records.map(withStoredId)));
+router.get('/day-close-records', (req, res) => {
+  if (
+    !hasPermission(req.auth, PERMISSIONS.FINANCE_VIEW_SALON_STATS) &&
+    !hasPermission(req.auth, PERMISSIONS.FINANCE_DAY_CLOSE)
+  ) {
+    return res.status(403).json({success: false, error: 'Доступ к закрытиям смен запрещён'});
+  }
+  return respond(res, prisma.dayCloseRecord.findMany({orderBy: {date: 'desc'}}).then((records) => records.map(withStoredId)));
 });
 
 const canManageAllJournalVisits = (auth) =>

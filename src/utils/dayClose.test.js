@@ -1,9 +1,11 @@
 import {describe, expect, it} from "vitest";
 import {
+  buildDayCloseBreakdown,
   buildDayCloseJournal,
   buildDayCloseRecord,
   calculateDayCloseVariance,
   findDayCloseRecord,
+  getClosedDayJournal,
   normalizeCloseDate,
 } from "./dayClose.js";
 
@@ -39,6 +41,22 @@ describe("dayClose", () => {
     expect(journal.cardReceived).toBe(400);
     expect(journal.receivedRevenue).toBe(700);
     expect(journal.completedVisits).toBe(2);
+  });
+
+  it("reads closed shift figures from the saved report and falls back to legacy totals", () => {
+    const snapshot = {cashReceived: 200, netProfit: 120, paymentsByMethod: {cash: 200}};
+    expect(getClosedDayJournal({cash: "250", total: "200", journal: snapshot})).toMatchObject({
+      ...snapshot,
+      receivedRevenue: "200",
+    });
+
+    const legacy = getClosedDayJournal({cash: "150", card: "50", total: "200"});
+    expect(legacy.netProfit).toBeUndefined();
+    expect(buildDayCloseBreakdown(legacy)).toMatchObject([
+      {key: "cash", value: 150},
+      {key: "card", value: 50},
+    ]);
+    expect(getClosedDayJournal(null)).toBeNull();
   });
 
   it("calculates cash variance with withdrawal", () => {

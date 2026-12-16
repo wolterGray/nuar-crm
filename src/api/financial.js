@@ -127,6 +127,9 @@ export const deleteCertificate = (id, updatedAt) =>
     method: "DELETE",
   });
 
+export const fetchDayCloseRecords = () =>
+  request("/api/day-close-records", {label: "Load day close records"});
+
 export const closeDayRecord = (payload) =>
   request("/api/day-close-records/close", {
     body: payload,

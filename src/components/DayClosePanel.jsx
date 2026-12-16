@@ -7,12 +7,15 @@ import {
   findDayCloseRecord,
   formatDayCloseLabel,
   formatDayCloseVariance,
+  getClosedDayJournal,
   getRecentDayCloseRecords,
   normalizeCloseDate,
   parseDayCloseAmount,
 } from "../utils/dayClose.js";
 import {formatMoney} from "../utils/formatters.jsx";
 import {AppIcon, Button, Field, Input, Textarea} from "./ui/index.js";
+
+const formatJournalAmount = (value) => value == null ? "—" : formatMoney(value);
 
 function DayCloseForm({
   breakdown,
@@ -31,15 +34,21 @@ function DayCloseForm({
     String(existingRecord?.actual?.cashWithdrawal ?? ""),
   );
   const [note, setNote] = useState(() => existingRecord?.note ?? "");
-  const previewVariance = useMemo(
-    () =>
-      calculateDayCloseVariance({
-        actualCashInDrawer: parseDayCloseAmount(actualCash),
-        cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
-        journalCash: journal.cashReceived ?? 0,
-      }),
-    [actualCash, cashWithdrawal, journal.cashReceived],
-  );
+  const previewVariance = journal.cashReceived == null ? null : calculateDayCloseVariance({
+    actualCashInDrawer: parseDayCloseAmount(actualCash),
+    cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
+    journalCash: journal.cashReceived,
+  });
+  const variance = previewVariance?.variance;
+  const varianceClass = variance == null ? "" : variance === 0
+    ? "is-balanced"
+    : variance > 0 ? "is-surplus" : "is-shortage";
+
+  const cardPayments = [journal.cardReceived, journal.paymentsByMethod?.blik, journal.paymentsByMethod?.mono];
+  const knownCardPayments = cardPayments.filter((value) => value != null);
+  const cardTotal = knownCardPayments.length
+    ? knownCardPayments.reduce((total, value) => total + parseDayCloseAmount(value), 0)
+    : null;
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -66,29 +75,23 @@ function DayCloseForm({
       <div className="day-close-summary-grid">
         <article className="day-close-summary-card">
           <span>Поступления</span>
-          <strong>{formatMoney(journal.receivedRevenue)}</strong>
-          <small>{journal.completedVisits} визитов</small>
+          <strong>{formatJournalAmount(journal.receivedRevenue)}</strong>
+          <small>{journal.completedVisits == null ? "—" : `${journal.completedVisits} визитов`}</small>
         </article>
         <article className="day-close-summary-card">
           <span>Нал по журналу</span>
-          <strong>{formatMoney(journal.cashReceived)}</strong>
-          <small>Чаевые: {formatMoney(journal.tips)}</small>
+          <strong>{formatJournalAmount(journal.cashReceived)}</strong>
+          <small>Чаевые: {formatJournalAmount(journal.tips)}</small>
         </article>
         <article className="day-close-summary-card">
           <span>Карта / BLIK</span>
-          <strong>
-            {formatMoney(
-              (journal.cardReceived ?? 0) +
-                (journal.paymentsByMethod?.blik ?? 0) +
-                (journal.paymentsByMethod?.mono ?? 0),
-            )}
-          </strong>
-          <small>Расходы: {formatMoney(journal.expenses)}</small>
+          <strong>{formatJournalAmount(cardTotal)}</strong>
+          <small>Расходы: {formatJournalAmount(journal.expenses)}</small>
         </article>
         <article className="day-close-summary-card">
           <span>Чистая прибыль</span>
-          <strong>{formatMoney(journal.netProfit)}</strong>
-          <small>Операции: {formatMoney(journal.operationsIncome)}</small>
+          <strong>{formatJournalAmount(journal.netProfit)}</strong>
+          <small>Операции: {formatJournalAmount(journal.operationsIncome)}</small>
         </article>
       </div>
 
@@ -103,7 +106,7 @@ function DayCloseForm({
                   {item.label}
                 </span>
                 <b>{formatMoney(item.value)}</b>
-                <small>{item.count} опл.</small>
+                {journal.paymentRecordsByMethod?.[item.key] != null ? <small>{item.count} опл.</small> : null}
               </li>
             ))}
           </ul>
@@ -137,20 +140,13 @@ function DayCloseForm({
         </Field>
       </div>
 
-      <div
-        className={`day-close-variance ${
-          previewVariance.variance === 0
-            ? "is-balanced"
-            : previewVariance.variance > 0
-              ? "is-surplus"
-              : "is-shortage"
-        }`}>
+      <div className={`day-close-variance ${varianceClass}`}>
         <AppIcon name="calculator" size="sm" />
         <div>
-          <strong>{formatDayCloseVariance(previewVariance.variance)}</strong>
+          <strong>{formatDayCloseVariance(variance)}</strong>
           <span>
-            Ожидалось в кассе: {formatMoney(previewVariance.expectedCash)} · по журналу
-            нал: {formatMoney(journal.cashReceived)}
+            Ожидалось в кассе: {formatJournalAmount(previewVariance?.expectedCash)} · по журналу
+            нал: {formatJournalAmount(journal.cashReceived)}
           </span>
         </div>
       </div>
@@ -205,17 +201,17 @@ function DayClosePanel({
 }) {
   const {isMobile} = useBreakpoint();
   const [selectedDate, setSelectedDate] = useState(getTodayInput());
+  const existingRecord = useMemo(
+    () => findDayCloseRecord(dayCloseRecords, selectedDate),
+    [dayCloseRecords, selectedDate],
+  );
   const journal = useMemo(
-    () => getJournalForDate?.(selectedDate),
-    [getJournalForDate, selectedDate],
+    () => getClosedDayJournal(existingRecord) ?? getJournalForDate?.(selectedDate),
+    [existingRecord, getJournalForDate, selectedDate],
   );
   const breakdown = useMemo(
     () => (journal ? buildDayCloseBreakdown(journal) : []),
     [journal],
-  );
-  const existingRecord = useMemo(
-    () => findDayCloseRecord(dayCloseRecords, selectedDate),
-    [dayCloseRecords, selectedDate],
   );
   const recentRecords = useMemo(
     () =>
@@ -233,7 +229,7 @@ function DayClosePanel({
     <span className="day-close-status is-closed">
       <AppIcon name="lock" size="sm" />
       Закрыт{" "}
-      {new Date(existingRecord.closedAt).toLocaleString("ru-RU", {
+      {new Date(existingRecord.closedAt ?? existingRecord.createdAt).toLocaleString("ru-RU", {
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
@@ -282,7 +278,7 @@ function DayClosePanel({
                   onClick={() => setSelectedDate(record.date)}>
                   <span>{formatDayCloseLabel(record.date)}</span>
                   <b>{formatDayCloseVariance(record.variance)}</b>
-                  <small>{formatMoney(record.journal?.receivedRevenue ?? 0)}</small>
+                  <small>{formatJournalAmount(getClosedDayJournal(record)?.receivedRevenue)}</small>
                 </Button>
               </li>
             ))}
