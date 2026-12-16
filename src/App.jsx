@@ -271,7 +271,9 @@ function App() {
     new Set(autoCompletedCalendarEntryIds),
   );
   const onSessionLostRef = useRef(() => {});
-  const systemStateLoadedRef = useRef(false);
+  const systemStateSyncRef = useRef(null);
+  const [systemStateSaveRevision, setSystemStateSaveRevision] = useState(0);
+  const [sharedSettingsLoadRevision, setSharedSettingsLoadRevision] = useState(0);
 
   const {closeNotification, notifications, pushNotification, pushNotificationRef} =
     useToastNotifications({
@@ -718,8 +720,8 @@ function App() {
   }, [authSession, clientProfiles, pushNotification]);
 
   useEffect(() => {
+    systemStateSyncRef.current = null;
     if (!authSession || !hasPermission(authSession.user, PERMISSIONS.USERS_MANAGE)) {
-      systemStateLoadedRef.current = false;
       return undefined;
     }
 
@@ -740,6 +742,7 @@ function App() {
               authSession?.user,
             ),
           );
+          setSharedSettingsLoadRevision((revision) => revision + 1);
         }
         if (Array.isArray(state[SYSTEM_STATE_KEYS.importDocuments])) {
           setImportDocuments(state[SYSTEM_STATE_KEYS.importDocuments]);
@@ -784,7 +787,15 @@ function App() {
           setBooksyGmailLastSyncAt(state[SYSTEM_STATE_KEYS.booksyGmailLastSyncAt]);
         }
 
-        systemStateLoadedRef.current = true;
+        systemStateSyncRef.current = {
+          session: authSession,
+          versions: response?.versions ?? null,
+          saved: null,
+          inFlight: false,
+          conflicts: new Set(),
+          failedBatch: null,
+        };
+        setSystemStateSaveRevision((revision) => revision + 1);
       } catch (error) {
         if (!active) {
           return;
@@ -806,39 +817,72 @@ function App() {
   }, [authSession, pushNotification, setAppSettings]);
 
   useEffect(() => {
-    const isOwnerSession = authSession?.user?.role === "owner";
-    if (!authSession || !isOwnerSession || !systemStateLoadedRef.current) {
+    const sync = systemStateSyncRef.current;
+    if (!sync || sync.session !== authSession || authSession?.user?.role !== "owner" || sync.inFlight) {
       return undefined;
     }
 
-    const timer = window.setTimeout(() => {
-      const sharedAppSettings = {
+    const entries = {
+      [SYSTEM_STATE_KEYS.alertSnoozes]: alertSnoozes,
+      [SYSTEM_STATE_KEYS.appSettings]: {
         ...appSettings,
         colorTheme: defaultAppSettings.colorTheme,
         theme: defaultAppSettings.theme,
         accentColor: defaultAppSettings.accentColor,
-      };
-      saveSystemStateEntries({
-        [SYSTEM_STATE_KEYS.alertSnoozes]: alertSnoozes,
-        [SYSTEM_STATE_KEYS.appSettings]: sharedAppSettings,
-        [SYSTEM_STATE_KEYS.autoCompletedCalendarEntryIds]:
-          autoCompletedCalendarEntryIds,
-        [SYSTEM_STATE_KEYS.booksyGmailLastSyncAt]: booksyGmailLastSyncAt,
-        [SYSTEM_STATE_KEYS.dismissedClientAlertIds]: dismissedClientAlertIds,
-        [SYSTEM_STATE_KEYS.importDocuments]: importDocuments,
-        [SYSTEM_STATE_KEYS.importedMailIds]: importedMailIds,
-        [SYSTEM_STATE_KEYS.inactiveFollowUpLog]: inactiveFollowUpLog,
-        [SYSTEM_STATE_KEYS.notificationInbox]: notificationInbox,
-        [SYSTEM_STATE_KEYS.reviewRequestLog]: reviewRequestLog,
-        [SYSTEM_STATE_KEYS.serviceCategories]: serviceCategories,
-        [SYSTEM_STATE_KEYS.smsReminderLog]: smsReminderLog,
-      }).catch((error) => {
-        pushNotificationRef.current({
-          title: "Служебное состояние не сохранено",
-          message: error?.message || "Backend не принял настройки и журналы",
-          persist: false,
-        });
-      });
+      },
+      [SYSTEM_STATE_KEYS.autoCompletedCalendarEntryIds]: autoCompletedCalendarEntryIds,
+      [SYSTEM_STATE_KEYS.booksyGmailLastSyncAt]: booksyGmailLastSyncAt,
+      [SYSTEM_STATE_KEYS.dismissedClientAlertIds]: dismissedClientAlertIds,
+      [SYSTEM_STATE_KEYS.importDocuments]: importDocuments,
+      [SYSTEM_STATE_KEYS.importedMailIds]: importedMailIds,
+      [SYSTEM_STATE_KEYS.inactiveFollowUpLog]: inactiveFollowUpLog,
+      [SYSTEM_STATE_KEYS.notificationInbox]: notificationInbox,
+      [SYSTEM_STATE_KEYS.reviewRequestLog]: reviewRequestLog,
+      [SYSTEM_STATE_KEYS.serviceCategories]: serviceCategories,
+      [SYSTEM_STATE_KEYS.smsReminderLog]: smsReminderLog,
+    };
+    const snapshot = Object.fromEntries(
+      Object.entries(entries).map(([key, value]) => [key, JSON.stringify(value)]),
+    );
+    if (!sync.saved) {
+      sync.saved = snapshot;
+      return undefined;
+    }
+
+    const changedKeys = Object.keys(entries).filter((key) =>
+      snapshot[key] !== undefined && snapshot[key] !== sync.saved[key] && !sync.conflicts.has(key),
+    );
+    if (!changedKeys.length) return undefined;
+    const changes = Object.fromEntries(changedKeys.map((key) => [key, entries[key]]));
+    const batch = JSON.stringify(changes);
+    if (batch === sync.failedBatch) return undefined;
+    const versions = sync.versions
+      ? Object.fromEntries(changedKeys.map((key) => [key, sync.versions[key] ?? null]))
+      : undefined;
+
+    const timer = window.setTimeout(async () => {
+      sync.inFlight = true;
+      try {
+        const response = await saveSystemStateEntries(changes, versions);
+        Object.assign(sync.saved, Object.fromEntries(changedKeys.map((key) => [key, snapshot[key]])));
+        if (response?.versions) sync.versions = {...sync.versions, ...response.versions};
+        sync.failedBatch = null;
+      } catch (error) {
+        sync.failedBatch = batch;
+        if (error.status === 409 && changedKeys.includes(error.conflictKey)) {
+          sync.conflicts.add(error.conflictKey);
+        }
+        if (systemStateSyncRef.current === sync) {
+          pushNotificationRef.current({
+            title: "Служебное состояние не сохранено",
+            message: error?.message || "Backend не принял настройки и журналы",
+            persist: false,
+          });
+        }
+      } finally {
+        sync.inFlight = false;
+        if (systemStateSyncRef.current === sync) setSystemStateSaveRevision((revision) => revision + 1);
+      }
     }, 600);
 
     return () => window.clearTimeout(timer);
@@ -857,6 +901,7 @@ function App() {
     serviceCategories,
     smsReminderLog,
     pushNotificationRef,
+    systemStateSaveRevision,
   ]);
 
   useEffect(() => {
@@ -2412,6 +2457,7 @@ function App() {
             addQuickNote={addQuickNote}
             updateNote={updateNote}
             appSettings={appSettings}
+            sharedSettingsLoadRevision={sharedSettingsLoadRevision}
             applyMailImports={applyMailImports}
             booksyGmailSync={booksyGmailSync}
             bulkSms={bulkSms}

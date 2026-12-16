@@ -14,8 +14,8 @@ export function useAppSettingsHandlers({
 
       setAppSettings(parseSettingsForm(form, appSettings, defaultAppSettings));
       pushNotification({
-        title: "Настройки сохранены",
-        message: "Кастомизация салона обновлена",
+        title: "Настройки применены",
+        message: "Изменения отображаются в этой вкладке",
       });
     },
     [appSettings, defaultAppSettings, pushNotification, setAppSettings],
@@ -28,8 +28,8 @@ export function useAppSettingsHandlers({
 
       setAppSettings(parseSiteBookingNotifyForm(form, appSettings));
       pushNotification({
-        title: "Настройки сайта сохранены",
-        message: "Chat ID и уведомления синхронизируются с облаком",
+        title: "Настройки сайта обновлены",
+        message: "Изменения отображаются в этой вкладке",
       });
     },
     [appSettings, pushNotification, setAppSettings],

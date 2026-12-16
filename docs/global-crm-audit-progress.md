@@ -535,6 +535,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Delegated diagnostics show error counts, worker health and integrity check totals. Raw error details, worker errors and integrity samples require owner access. The UI explains the restricted details.
 - Authenticated checks on isolated PostgreSQL covered owner and delegated views, role denial, private identifier search, cursor pagination, error counts and integrity samples. Chrome verified delegated Settings history at 1280 and 393 CSS pixels. ESLint, 477 frontend tests, 218 backend tests and the production build passed.
 
+### Shared settings concurrency (2026-12-16)
+
+- CRM autosave sends only changed system-state sections after loading their baseline. The backend checks each section's version in the write transaction, and stale edits retain the latest stored value. The CRM reports the conflict and continues saving changes to other sections. The settings form refreshes its fields when the server values arrive.
+- Existing rows use their existing `updatedAt` version. A missing row can be created with a null expected version. The API accepts unversioned requests during rollout and replays successful versioned requests with their original results.
+- Authenticated checks on isolated PostgreSQL covered concurrent creation and updates, independent changes, stale batch rollback, protected fields, and idempotent retries. Chrome verified initial load without writes, a settings edit that sends only its section, the conflict notice, and reloading the saved value. ESLint, 478 frontend tests, 218 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

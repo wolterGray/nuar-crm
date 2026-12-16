@@ -1780,6 +1780,7 @@ function SettingsPage({
   pageTitle = "Настройки",
   pageDescription = "Управление студией, доступами, уведомлениями и интеграциями",
   settings,
+  sharedSettingsLoadRevision = 0,
   reviewRequests = null,
   inactiveFollowUp = null,
   smsReminders = null,
@@ -2311,7 +2312,7 @@ function SettingsPage({
 
       <form
         className="settings-form-shell flex-1 min-h-0 flex flex-col overflow-hidden"
-        key={`${settings.colorTheme}-${settings.compactMode}-${settings.smsEnabled}-${settings.telegramEnabled}-${settings.gmailBooksySyncEnabled}`}
+        key={`${sharedSettingsLoadRevision}-${settings.colorTheme}-${settings.compactMode}-${settings.smsEnabled}-${settings.telegramEnabled}-${settings.gmailBooksySyncEnabled}`}
         ref={formRef}
         onSubmit={onSubmit}
       >

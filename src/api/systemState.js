@@ -29,15 +29,11 @@ const handleResponse = async (response, label) => {
       notifyAuthTokenRejected();
     }
 
-    let message = `${label} API request failed: ${response.status}`;
-    try {
-      const payload = await response.json();
-      message = payload?.error || payload?.message || message;
-    } catch {
-      // Keep the status-based message.
-    }
-
-    throw new Error(message);
+    const payload = await response.json().catch(() => null);
+    const error = new Error(payload?.error || payload?.message || `${label} API request failed: ${response.status}`);
+    error.status = response.status;
+    error.conflictKey = payload?.conflictKey;
+    throw error;
   }
 
   return response.json();
@@ -54,23 +50,25 @@ export const fetchSystemState = async () => {
   return handleResponse(response, "System state");
 };
 
-export const saveSystemStateEntries = async (entries) => {
+export const saveSystemStateEntries = async (entries, expectedVersions) => {
   const headers = await authHeaders();
+  const body = {entries, expectedVersions};
   const response = await authenticatedFetch(`${API_URL}/api/system-state`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PUT:/api/system-state", entries)},
-    body: JSON.stringify({entries}),
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey("PUT:/api/system-state", body)},
+    body: JSON.stringify(body),
   });
 
   return handleResponse(response, "Save system state");
 };
 
-export const saveSystemStateEntry = async (key, payload) => {
+export const saveSystemStateEntry = async (key, payload, expectedUpdatedAt) => {
   const headers = await authHeaders();
+  const body = {payload, expectedUpdatedAt};
   const response = await authenticatedFetch(`${API_URL}/api/system-state/${key}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PUT:/api/system-state/${key}`, payload)},
-    body: JSON.stringify({payload}),
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PUT:/api/system-state/${key}`, body)},
+    body: JSON.stringify(body),
   });
 
   return handleResponse(response, `Save system state ${key}`);

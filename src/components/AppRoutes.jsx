@@ -426,6 +426,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             lastCloudSyncAt={props.lastCloudSyncAt}
             lastCloudSyncError={props.lastCloudSyncError}
             settings={props.appSettings}
+            sharedSettingsLoadRevision={props.sharedSettingsLoadRevision}
             reviewRequests={props.reviewRequests}
             inactiveFollowUp={props.inactiveFollowUp}
             smsReminders={props.smsReminders}
