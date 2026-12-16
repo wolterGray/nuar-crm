@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { PERMISSIONS } = require('../constants/permissions');
 const { hasPermission } = require('../middleware/auth');
-const {canManagePackageFinance} = require('../routes/finance')._private;
+const {assertHistoricalSale, canManagePackageFinance} = require('../routes/finance')._private;
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 
@@ -128,6 +128,21 @@ test('RBAC Audit: Client Packages and Certificates require authorization', () =>
     },
   };
   assert.equal(canManagePackageFinance(catalogEditor), false, 'Catalog editing alone cannot mutate sold financial assets');
+});
+
+test('financial sales with usage history preserve their payment records', async () => {
+  const tx = {
+    certificateUsage: {findFirst: async () => ({id: 20})},
+    clientPackageUsage: {findFirst: async () => null},
+  };
+  const certificate = {id: 3, clientId: 7, code: 'FIXTURE', nominal: 100, remainingBalance: 30};
+  const pack = {id: 4, clientId: 7, totalVisits: 3, remainingVisits: 2, writeOffHistory: [{visitId: 20}]};
+  const conflict = {code: 'FINANCIAL_ASSET_IN_USE', status: 409};
+  await assert.rejects(assertHistoricalSale(tx, certificate, null, 'certificate'), conflict);
+  await assert.rejects(assertHistoricalSale(tx, certificate, {...certificate, remainingBalance: 100}, 'certificate'), conflict);
+  await assert.rejects(assertHistoricalSale(tx, pack, null, 'package'), conflict);
+  await assert.rejects(assertHistoricalSale(tx, pack, {...pack, clientId: 8}, 'package'), conflict);
+  await assert.doesNotReject(assertHistoricalSale(tx, certificate, {...certificate, note: 'Metadata'}, 'certificate'));
 });
 
 test('Salon finance viewing does not grant cash operations, asset sales, or payroll access', () => {

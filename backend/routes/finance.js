@@ -12,6 +12,7 @@ const {
   assertNoActiveAssetUsage,
   getClientReference,
   resolveClientReferenceId,
+  syncVisitPaymentClient,
   assertNoAssetPayment,
   isCertificateCompletePayment,
   isPackageCompletePayment,
@@ -639,14 +640,79 @@ const getScopedClientWhere = async (req) => {
   return {id: {in: clientIds}};
 };
 
+const canManageAllAssetSales = (auth) =>
+  hasPermission(auth, PERMISSIONS.CALENDAR_VIEW_ALL) || hasPermission(auth, PERMISSIONS.FINANCE_DAY_CLOSE);
+
+const assertAssetSaleScope = async (tx, auth, record, kind) => {
+  if (!record) throw Object.assign(new Error('Продажа не найдена'), {status: 404});
+  if (canManageAllAssetSales(auth)) return;
+
+  const buyerId = await resolveClientReferenceId(tx, getClientReference(record));
+  const scopedIds = await getScopedClientIds(tx, auth);
+  const recipient = kind === 'certificate' ? getClientReference(record, 'recipient') : null;
+  const recipientId = recipient ? await resolveClientReferenceId(tx, recipient) : null;
+  if (!buyerId || !scopedIds.includes(buyerId) || (recipientId && !scopedIds.includes(recipientId))) {
+    throw Object.assign(new Error('Доступ к продаже этого клиента запрещён'), {status: 403});
+  }
+};
+
+const assetUsageConflict = () => Object.assign(
+  new Error('В продаже есть история списаний. Измените оплату в связанном визите.'),
+  {code: 'FINANCIAL_ASSET_IN_USE', status: 409},
+);
+
+const assertHistoricalSale = async (tx, previous, next, kind) => {
+  const isPackage = kind === 'package';
+  const history = isPackage && [previous.writeOffHistory, previous.payload?.writeOffHistory]
+    .some((value) => Array.isArray(value) && value.length > 0);
+  const usageModel = isPackage ? tx.clientPackageUsage : tx.certificateUsage;
+  const assetKey = isPackage ? 'clientPackageId' : 'certificateId';
+  const usage = await usageModel.findFirst({where: {[assetKey]: previous.id}, select: {id: true}});
+  if (!history && !usage) return;
+  if (!next) throw assetUsageConflict();
+
+  const fields = isPackage
+    ? ['packageId', 'totalVisits', 'remainingVisits', 'price']
+    : ['code', 'nominal', 'remainingBalance'];
+  if (fields.some((key) => String(previous[key] ?? '') !== String(next[key] ?? ''))) throw assetUsageConflict();
+  for (const role of isPackage ? ['client'] : ['client', 'recipient']) {
+    const current = getClientReference(previous, role);
+    const proposed = getClientReference(next, role);
+    if (current.id !== proposed.id || (!current.id && current.name.toLowerCase() !== proposed.name.toLowerCase())) {
+      throw assetUsageConflict();
+    }
+  }
+};
+
+const sendAssetSale = async (req, res, result, replayed, kind, {deleted = false, sale = false} = {}) => {
+  const asset = sale ? result.certificate : result;
+  const mayReadDetails = !deleted || canManageAllAssetSales(req.auth);
+  if (replayed) {
+    if (!deleted && !canManageAllAssetSales(req.auth)) {
+      const model = kind === 'package' ? prisma.clientPackage : prisma.certificate;
+      await assertAssetSaleScope(prisma, req.auth, asset, kind);
+      await assertAssetSaleScope(prisma, req.auth, await model.findUnique({where: {id: asset.id}}), kind);
+    }
+    res.set('Idempotency-Replayed', 'true');
+  }
+  res.json({success: true, data: mayReadDetails ? protectVisitContacts(result, req.auth) : {id: asset.id}});
+};
+
 const validateClientPackageData = (data) => {
+  assertNonNegative(data.totalVisits, 'totalVisits');
   assertNonNegative(data.remainingVisits, 'remainingVisits');
   assertNonNegative(data.price, 'price');
+  if (data.totalVisits != null && data.remainingVisits > data.totalVisits) {
+    throw validationError('Remaining visits cannot exceed total visits');
+  }
 };
 
 const validateCertificateData = (data) => {
   assertNonNegative(data.nominal, 'nominal');
   assertNonNegative(data.remainingBalance, 'remainingBalance');
+  if (data.nominal != null && data.remainingBalance > data.nominal) {
+    throw validationError('Remaining balance cannot exceed nominal value');
+  }
 };
 
 const validateDayCloseRecordData = (data) => {
@@ -715,7 +781,10 @@ router.post('/client-packages', requirePackageFinanceManage, async (req, res) =>
 
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-client-package', async (tx) => {
-      const saved = await tx.clientPackage.create({ data });
+      await assertAssetSaleScope(tx, req.auth, data, 'package');
+      const saved = await tx.clientPackage.create({
+        data: {...data, writeOffHistory: [], payload: {...data.payload, writeOffHistory: []}},
+      });
       await syncEmployeeEarningForClientPackageSale(tx, req, saved);
       await recordAuditLog(tx, req, {
         action: 'create package sale',
@@ -725,9 +794,8 @@ router.post('/client-packages', requirePackageFinanceManage, async (req, res) =>
         entityId: saved.id,
       });
       return withStoredId(saved);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'package');
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create client package error:', err);
@@ -767,10 +835,20 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-client-package', async (tx) => {
       const previous = await tx.clientPackage.findUnique({ where: { id } });
+      await assertAssetSaleScope(tx, req.auth, previous, 'package');
+      await assertAssetSaleScope(tx, req.auth, data, 'package');
+      assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
+      await assertHistoricalSale(tx, previous, data, 'package');
+      const writeOffHistory = previous.writeOffHistory ?? previous.payload?.writeOffHistory ?? [];
       const saved = await updateWithVersion(tx.clientPackage, {
-        data,
+        data: {
+          ...data,
+          writeOffHistory,
+          payload: {...objectPayload(previous.payload), ...data.payload, writeOffHistory},
+          updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
+        },
         id,
-        payload: req.body,
+        payload: {expectedUpdatedAt: previous.updatedAt},
       });
       await syncEmployeeEarningForClientPackageSale(tx, req, saved);
       await recordAuditLog(tx, req, {
@@ -781,9 +859,8 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
         entityId: saved.id,
       });
       return withStoredId(saved);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'package');
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update client package error:', err);
@@ -797,6 +874,8 @@ router.delete('/client-packages/:id', requirePackageFinanceManage, async (req, r
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-client-package', async (tx) => {
       const previous = await tx.clientPackage.findUnique({ where: { id } });
+      await assertAssetSaleScope(tx, req.auth, previous, 'package');
+      await assertHistoricalSale(tx, previous, null, 'package');
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(previous, expectedUpdatedAt);
       await removeUnpaidEmployeeEarningForClientPackage(tx, req, id);
@@ -809,9 +888,8 @@ router.delete('/client-packages/:id', requirePackageFinanceManage, async (req, r
         entityId: deleted.id,
       });
       return withStoredId(deleted);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({ success: true, data: result });
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'package', {deleted: true});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete client package error:', err);
@@ -855,13 +933,15 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
 
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'sell-certificate', async (tx) => {
+      await assertAssetSaleScope(tx, req.auth, certificateData, 'certificate');
       const certificate = await tx.certificate.create({ data: certificateData });
       const saleVisitPayload = {
         ...visitPayload,
         certificateId: certificate.id,
-        recordType: visitPayload.recordType || 'operation',
+        recordType: 'operation',
         service: visitPayload.service || 'Продажа сертификата',
       };
+      await syncVisitPaymentClient(tx, certificate, saleVisitPayload);
       const visit = await tx.visit.create({
         data: buildVisitData(saleVisitPayload),
       });
@@ -901,10 +981,8 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
       });
 
       return data;
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-
-    res.json({ success: true, data: result });
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'certificate', {sale: true});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Sell certificate error:', err);
@@ -938,7 +1016,10 @@ router.post('/certificates', requirePackageFinanceManage, async (req, res) => {
       req,
       'create-certificate',
       async (tx) => {
-        const saved = withStoredId(await tx.certificate.create({data}));
+        await assertAssetSaleScope(tx, req.auth, data, 'certificate');
+        const saved = withStoredId(await tx.certificate.create({
+          data: {...data, saleVisitId: null, payload: {...data.payload, saleVisitId: null}},
+        }));
         await recordAuditLog(tx, req, {
           action: 'create certificate',
           after: saved,
@@ -948,9 +1029,9 @@ router.post('/certificates', requirePackageFinanceManage, async (req, res) => {
         });
         return saved;
       },
+      {runTransaction: runSerializableTransaction},
     );
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    await sendAssetSale(req, res, result, replayed, 'certificate');
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Create certificate error:', err);
@@ -993,10 +1074,26 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-certificate', async (tx) => {
       const previous = await tx.certificate.findUnique({where: {id}});
+      await assertAssetSaleScope(tx, req.auth, previous, 'certificate');
+      await assertAssetSaleScope(tx, req.auth, data, 'certificate');
+      assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
+      await assertHistoricalSale(tx, previous, data, 'certificate');
+      const previousPayload = objectPayload(previous.payload);
       const saved = await updateWithVersion(tx.certificate, {
-        data,
+        data: {
+          ...data,
+          saleVisitId: previous.saleVisitId,
+          usedDate: previous.usedDate,
+          payload: {
+            ...previousPayload,
+            ...data.payload,
+            saleVisitId: previous.saleVisitId ?? previousPayload.saleVisitId ?? null,
+            usedDate: previous.usedDate ?? previousPayload.usedDate ?? null,
+          },
+          updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
+        },
         id,
-        payload: req.body,
+        payload: {expectedUpdatedAt: previous.updatedAt},
       });
       await recordAuditLog(tx, req, {
         action: 'use certificate',
@@ -1006,9 +1103,8 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
         entityId: saved.id,
       });
       return withStoredId(saved);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'certificate');
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Update certificate error:', err);
@@ -1022,6 +1118,8 @@ router.delete('/certificates/:id', requirePackageFinanceManage, async (req, res)
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-certificate', async (tx) => {
       const previous = await tx.certificate.findUnique({where: {id}});
+      await assertAssetSaleScope(tx, req.auth, previous, 'certificate');
+      await assertHistoricalSale(tx, previous, null, 'certificate');
       const deleted = await deleteWithVersion(tx.certificate, {
         expectedUpdatedAt: getRequestVersion(req),
         id,
@@ -1034,9 +1132,8 @@ router.delete('/certificates/:id', requirePackageFinanceManage, async (req, res)
         entityId: deleted.id,
       });
       return withStoredId(deleted);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    }, {runTransaction: runSerializableTransaction});
+    await sendAssetSale(req, res, result, replayed, 'certificate', {deleted: true});
   } catch (err) {
     const response = getHttpErrorResponse(err);
     console.error('Delete certificate error:', err);
@@ -1694,4 +1791,4 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
 });
 
 module.exports = router;
-module.exports._private = {canManagePackageFinance};
+module.exports._private = {assertHistoricalSale, canManagePackageFinance};

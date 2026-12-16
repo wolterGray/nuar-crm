@@ -468,6 +468,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Asset payments use the booking's client. Ordinary calendar edits cannot move an already charged visit to another client. Assigned journal writers can charge assets for clients within their scope.
 - Authenticated checks on isolated PostgreSQL covered wrong-client and same-name rejection, gift redemption, rollback of mixed payments, and scoped journal access. The earlier calendar lifecycle and legacy financial checks also passed. ESLint, 475 frontend tests, 206 backend tests, and the production build passed.
 
+### Sold package and certificate safeguards (2026-12-16)
+
+- Sales require client-management or cash permissions. Scoped editors can change sales for buyers within their scope, and linked certificate recipients are checked as well. Responses and retries follow current access and contact permissions.
+- Recorded usage protects sales against deletion and changes to client links, balances, and sold terms. Metadata edits preserve server-maintained write-off history and the link to the certificate sale operation. Balance validation rejects amounts above the sold limit.
+- Authenticated checks on isolated PostgreSQL confirmed scope, masked responses, sale linkage, stale update rejection, historical usage protection, and consistent results when payment and deletion compete. Existing visit payment and legacy financial checks also passed. ESLint, 475 frontend tests, 207 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
