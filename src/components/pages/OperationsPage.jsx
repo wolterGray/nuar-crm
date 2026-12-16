@@ -24,6 +24,7 @@ import {
   addDays,
   applyOperationsFilters,
   compareInputDates,
+  createTaskOccurrence,
   expandTasksForRange,
   formatDateShort,
   formatDayMonth,
@@ -927,28 +928,43 @@ function TaskDetailsDialog({
   const dayAfter = addDays(taskDate, 2);
   const taskPayload = getTaskPayload(item);
   const defaultResults = item?.occurrenceResults ?? {};
-  const [checklist, setChecklist] = useState(() => item?.occurrenceChecklist ?? getTaskPayload(item).checklist ?? []);
-
-  const handleTransferItemFromDialog = async (entry, targetDate) => {
-    if (!onTransferChecklistItem) return;
-    const success = await onTransferChecklistItem(item, entry, targetDate);
-    if (success) {
-      setChecklist((current) => current.filter((value) => value.id !== entry.id));
-    }
-  };
+  const [reviewedTask, setReviewedTask] = useState(item);
+  const [checklist, setChecklist] = useState(() => {
+    const items = item?.occurrenceChecklist ?? getTaskPayload(item).checklist;
+    return Array.isArray(items)
+      ? items.map((entry, index) => ({...entry, id: String(entry?.id ?? `item-${index}`)}))
+        .filter((entry) => String(entry.text ?? "").trim())
+      : [];
+  });
   const [results, setResults] = useState(() => taskPayload.templateKey === "acquisition-meta-control" && !defaultResults.statsDate
     ? {...defaultResults, statsDate: addDays(taskDate, -1)}
     : defaultResults);
   const [comment, setComment] = useState(() => item?.occurrenceComment ?? "");
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState("idle");
-  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify({
-    checklist: item?.occurrenceChecklist ?? getTaskPayload(item).checklist ?? [],
-    comment: item?.occurrenceComment ?? "",
-    results: taskPayload.templateKey === "acquisition-meta-control" && !defaultResults.statsDate
-      ? {...defaultResults, statsDate: addDays(taskDate, -1)}
-      : defaultResults,
-  }));
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify({checklist, comment, results}));
+
+  const reviewSavedTask = (saved) =>
+    setReviewedTask(reviewedTask.isVirtualOccurrence ? createTaskOccurrence(saved, taskDate) : saved);
+
+  const handleTransferItemFromDialog = async (entry, targetDate) => {
+    if (!onTransferChecklistItem || saving) return;
+    setSaving(true);
+    try {
+      const saved = await onTransferChecklistItem(reviewedTask, entry, targetDate);
+      if (!saved) return;
+
+      reviewSavedTask(saved);
+      const keepEntry = (value) => value.id !== entry.id;
+      setChecklist((current) => current.filter(keepEntry));
+      setSavedSnapshot((snapshot) => {
+        const previous = JSON.parse(snapshot);
+        return JSON.stringify({...previous, checklist: previous.checklist.filter(keepEntry)});
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const visibleChecklist = checklist.filter((entry) => !(
     ACQUISITION_TEMPLATE_KEYS.includes(taskPayload.templateKey) &&
@@ -962,7 +978,7 @@ function TaskDetailsDialog({
   const incompleteActions = Math.max(0, progress.total - progress.done);
   const hasEnteredResults = valueResultFields.some((field) => String(results[field.id] ?? "").trim() !== "");
   const hasActivity = progress.done > 0 || hasEnteredResults || Boolean(comment.trim());
-  const isCompleted = isTaskCompleted(item);
+  const isCompleted = isTaskCompleted(reviewedTask);
   const currentStatus = isCompleted ? "Выполнена" : hasActivity ? "В работе" : "Не начата";
   const completionIssues = [
     ...(incompleteActions ? [`Выполните оставшиеся действия: ${incompleteActions}`] : []),
@@ -1000,7 +1016,7 @@ function TaskDetailsDialog({
     setSaving(true);
     setSaveState("saving");
     const normalizedComment = comment.trim();
-    const saved = await onSave?.(item, {
+    const saved = await onSave?.(reviewedTask, {
       checklist,
       comment: normalizedComment,
       results,
@@ -1011,6 +1027,7 @@ function TaskDetailsDialog({
       setSaveState("error");
       return;
     }
+    reviewSavedTask(saved);
     setComment(normalizedComment);
     setSavedSnapshot(JSON.stringify({checklist, comment: normalizedComment, results}));
     setSaveState("saved");

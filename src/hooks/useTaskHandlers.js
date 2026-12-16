@@ -652,9 +652,9 @@ export function useTaskHandlers({
       try {
         const response = await updateTask(storageTaskId, nextTask);
         const savedTask = response?.data ?? nextTask;
-        setTasks((current) => current.map((item) => String(item.id) === String(storageTaskId) ? savedTask : item));
+        setTasks((current) => applyTaskSave(current, savedTask, response?.demotedTasks));
         pushNotification({title: "Результат сохранён", message: task.title});
-        return true;
+        return savedTask;
       } catch (error) {
         pushNotification({title: "Результат не сохранён", message: error?.message || "Backend не принял данные", persist: false});
         return false;
@@ -1037,30 +1037,20 @@ export function useTaskHandlers({
           sourceTaskId,
           sourceDate,
           checklistItemId,
-          sourceUpdatedAt: task?.updatedAt,
+          sourceUpdatedAt: task?.baseUpdatedAt ?? task?.updatedAt,
           targetDate: date,
         });
         const sourceTask = response?.data?.sourceTask;
         const newTask = response?.data?.newTask;
 
-        setTasks((current) => {
-          let updated = current;
-          if (sourceTask) {
-            updated = updated.map((t) =>
-              String(t.id) === String(sourceTaskId) ? sourceTask : t,
-            );
-          }
-          if (newTask) {
-            updated = [newTask, ...updated];
-          }
-          return updated;
-        });
+        if (!sourceTask || !newTask) throw new Error("Сервер не вернул результат переноса");
+        setTasks((current) => applyTaskSave(applyTaskSave(current, sourceTask), newTask));
 
         pushNotification({
           title: "Пункт перенесён в задачу",
           message: `«${item?.text}» → ${date}`,
         });
-        return true;
+        return sourceTask;
       } catch (error) {
         pushNotification({
           title: "Пункт не перенесён",

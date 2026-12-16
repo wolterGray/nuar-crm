@@ -11,6 +11,7 @@ const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLife
 const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = require('../services/idempotencyService');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
+const {planChecklistTransfer, readChecklistDate} = require('../domain/taskChecklistTransfer');
 const {recordAuditLog} = require('../services/loggingService');
 const {
   assertRecordVersion,
@@ -436,135 +437,37 @@ router.post('/tasks', async (req, res) => {
 
 router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
   try {
-    const { sourceTaskId, sourceDate, checklistItemId, sourceUpdatedAt, targetDate } = req.body ?? {};
-    if (!sourceTaskId || !checklistItemId || !targetDate) {
-      return res.status(400).json({ success: false, error: 'sourceTaskId, checklistItemId, and targetDate are required' });
+    const {sourceTaskId, sourceDate, checklistItemId, sourceUpdatedAt, targetDate} = req.body ?? {};
+    const id = Number(sourceTaskId);
+    const itemId = String(checklistItemId ?? '');
+    const cleanTargetDate = readChecklistDate(targetDate);
+    const cleanSourceDate = readChecklistDate(sourceDate);
+    if (!Number.isSafeInteger(id) || id <= 0 || !itemId.trim() || !cleanTargetDate || (sourceDate && !cleanSourceDate)) {
+      return res.status(400).json({success: false, error: 'Укажите задачу, пункт и действительную дату переноса'});
     }
-    const cleanTargetDate = String(targetDate).trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanTargetDate)) {
-      return res.status(400).json({ success: false, error: 'targetDate must be in YYYY-MM-DD format' });
-    }
-    const cleanSourceDate = sourceDate ? String(sourceDate).trim() : null;
+    const sourceVersion = parseRecordVersion(sourceUpdatedAt, 'sourceUpdatedAt') ?? getRequestVersion(req);
 
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'transfer-checklist-item', async (tx) => {
-      const existing = await tx.task.findUnique({ where: { id: Number(sourceTaskId) } });
-      if (!existing) {
-        const error = new Error('Source task not found');
-        error.status = 404;
-        throw error;
+      const existing = await tx.task.findUnique({where: {id}});
+      if (!existing) throw Object.assign(new Error('Source task not found'), {status: 404});
+      if (isNote(existing) && (!isOwnerAuth(req.auth) || !canAccessNote(req.auth, existing))) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
       }
-      if (isNote(existing) && !isOwnerAuth(req.auth)) {
-        const error = new Error('Owner role required');
-        error.status = 403;
-        throw error;
-      }
-      const sourceVersion = parseRecordVersion(sourceUpdatedAt, 'sourceUpdatedAt') ?? getRequestVersion(req);
       assertRecordVersion(existing, sourceVersion);
 
-      const rawPayload = objectPayload(existing.payload);
-      const nestedPayload = objectPayload(rawPayload.payload);
-      const payload = Object.keys(nestedPayload).length ? { ...rawPayload, ...nestedPayload } : rawPayload;
-
-      const isRepeating = payload.repeat?.enabled === true || payload.taskKind === 'daily';
-      let foundItem;
-      let nextChecklist;
-      let updatedPayload;
-      let updatedStatus = null;
-      let updatedCompleted = undefined;
-
-      if (isRepeating && cleanSourceDate) {
-        // Occurrence-specific checklist override
-        const occurrence = objectPayload(payload.occurrences?.[cleanSourceDate]);
-        const checklist = Array.isArray(occurrence.checklist)
-          ? occurrence.checklist
-          : Array.isArray(payload.checklist)
-            ? payload.checklist
-            : [];
-
-        foundItem = checklist.find((i) => String(i?.id) === String(checklistItemId));
-        if (!foundItem) {
-          const error = new Error('Checklist item not found');
-          error.status = 400;
-          throw error;
-        }
-
-        nextChecklist = checklist.filter((i) => String(i?.id) !== String(checklistItemId));
-        const transferRecord = {
-          id: foundItem.id,
-          text: foundItem.text,
-          targetDate: cleanTargetDate,
-          sourceDate: cleanSourceDate,
-          transferredAt: new Date().toISOString(),
-        };
-
-        const allDone = nextChecklist.length > 0 && nextChecklist.every((i) => i.done);
-        const nextOccurrence = {
-          ...occurrence,
-          checklist: nextChecklist,
-          transferredItems: [
-            ...(Array.isArray(occurrence.transferredItems) ? occurrence.transferredItems : []),
-            transferRecord,
-          ],
-          ...(allDone && occurrence.status !== 'completed' ? { status: 'completed', completedAt: new Date().toISOString() } : {}),
-        };
-
-        updatedPayload = {
-          ...payload,
-          occurrences: {
-            ...(payload.occurrences || {}),
-            [cleanSourceDate]: nextOccurrence,
-          },
-        };
-      } else {
-        // Regular task checklist
-        const checklist = Array.isArray(payload.checklist) ? payload.checklist : [];
-        foundItem = checklist.find((i) => String(i?.id) === String(checklistItemId));
-        if (!foundItem) {
-          const error = new Error('Checklist item not found');
-          error.status = 400;
-          throw error;
-        }
-
-        nextChecklist = checklist.filter((i) => String(i?.id) !== String(checklistItemId));
-        const transferRecord = {
-          id: foundItem.id,
-          text: foundItem.text,
-          targetDate: cleanTargetDate,
-          sourceDate: cleanSourceDate || (existing.dueDate ? existing.dueDate.toISOString().slice(0, 10) : ''),
-          transferredAt: new Date().toISOString(),
-        };
-
-        const allDone = nextChecklist.length > 0 && nextChecklist.every((i) => i.done);
-        updatedPayload = {
-          ...payload,
-          checklist: nextChecklist,
-          transferredItems: [
-            ...(Array.isArray(payload.transferredItems) ? payload.transferredItems : []),
-            transferRecord,
-          ],
-        };
-        if (allDone && existing.status !== 'completed') {
-          updatedStatus = 'completed';
-          updatedCompleted = true;
-        }
-      }
-
-      // 1. Update source task
-      const updateData = { payload: updatedPayload };
-      if (updatedStatus) updateData.status = updatedStatus;
-      if (updatedCompleted !== undefined) updateData.completed = updatedCompleted;
-
+      const {date, item, payload, update} = planChecklistTransfer(existing, {
+        sourceDate: cleanSourceDate, targetDate: cleanTargetDate, itemId, now: new Date().toISOString(),
+      });
       const updatedSourceTask = await updateWithVersion(tx.task, {
         id: existing.id,
-        data: updateData,
+        data: {...update, updatedAt: getNextTaskUpdatedAt(existing)},
         payload: {expectedUpdatedAt: existing.updatedAt},
       });
 
-      // 2. Create target standalone task
       const newTaskData = {
         type: 'task',
-        title: String(foundItem.text || '').trim(),
-        description: `Перенесено из задачи «${existing.title}»${cleanSourceDate ? ` (${cleanSourceDate})` : ''}`,
+        title: String(item.text).trim(),
+        description: `Перенесено из задачи «${existing.title}»${date ? ` (${date})` : ''}`,
         note: `Перенесено из задачи «${existing.title}»`,
         dueDate: toDate(cleanTargetDate),
         priority: existing.priority || 'medium',
@@ -578,8 +481,8 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
           assigneeName: payload.assigneeName || '',
           originTaskId: existing.id,
           originTaskTitle: existing.title,
-          originChecklistItemId: foundItem.id,
-          originDate: cleanSourceDate || '',
+          originChecklistItemId: item.id,
+          originDate: date,
           transferredFromChecklist: true,
           dueDate: cleanTargetDate,
         },
@@ -609,7 +512,7 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
     });
   } catch (err) {
     const response = getHttpErrorResponse(err);
-    console.error('Transfer checklist item error:', err);
+    if (response.status >= 500) console.error('Transfer checklist item error:', err);
     res.status(response.status || 500).json({ success: false, error: response.message });
   }
 });

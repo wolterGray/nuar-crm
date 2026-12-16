@@ -559,6 +559,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The API stores undo data with the confirmed move. Undo restores the prior date, occurrence data and displaced main-task assignment in one transaction. If an affected task changed or a new main assignment occupies the original date, undo returns a conflict. Retrying a confirmed move or undo replays its original result.
 - Chrome verified dragging and undo on desktop, and moving through the row menu and undo at 393 CSS pixels. Authenticated checks on isolated PostgreSQL verified exact restoration, concurrent edits, recurring history, main-task restoration, and retries. ESLint, 481 frontend tests, 221 backend tests and the production build passed.
 
+### Checklist transfers from the work planner (2026-12-16)
+
+- Transfers use the checklist shown on the source date for ordinary and recurring tasks. They keep the base template and other dates intact, preserve legacy item identifiers, and check required results before completing a source occurrence. Cancelled or archived sources and invalid dates receive a conflict or validation response.
+- The task details dialog uses the returned version for subsequent edits or transfers and keeps unsaved comments and results. The planner applies a retried transfer by task ID so the destination appears once.
+- Authenticated checks on isolated PostgreSQL covered source and date validation, required results, stale writes, same-key replay and concurrent transfers. Chrome verified consecutive transfers and draft preservation on desktop and a transfer at 393 CSS pixels. ESLint, 481 frontend tests, 224 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
