@@ -377,6 +377,14 @@ const getServiceOptions = (service, employee, catalog) => {
   });
 };
 
+const getLinkedBookingCatalogService = (service) => {
+  const explicitSlug = normalizeText(service.payload?.slug);
+  const title = cleanServiceTitle(service.name);
+  return SITE_SERVICE_PRICE_FALLBACKS.find((item) =>
+    explicitSlug ? item.slug === explicitSlug : cleanServiceTitle(item.title) === title,
+  );
+};
+
 const getBookingServices = (employee, services) => {
   const topMaster = isTopMasterEmployee(employee);
   const assigned = services.filter((service) => isServiceAssignedToEmployee(service, employee));
@@ -385,14 +393,11 @@ const getBookingServices = (employee, services) => {
 
   const groups = new Map();
   for (const service of assigned) {
-    const explicitSlug = cleanString(service.payload?.slug);
-    const catalog = explicitSlug
-      ? SITE_SERVICE_PRICE_FALLBACKS.find(({slug}) => slug === explicitSlug)
-      : getCatalogService({serviceName: service.name});
-    const slug = explicitSlug || catalog?.slug || `crm-service-${service.id}`;
+    const catalog = getLinkedBookingCatalogService(service);
+    const slug = catalog?.slug || `crm-service-${service.id}`;
     const options = getServiceOptions(service, employee, catalog);
     if (!options.length) continue;
-    if (!groups.has(slug)) groups.set(slug, {slug, title: catalog?.title || service.name, durations: []});
+    if (!groups.has(slug)) groups.set(slug, {slug, title: service.name, durations: []});
     const group = groups.get(slug);
     for (const option of options) {
       if (!group.durations.some(({minutes}) => minutes === option.minutes)) group.durations.push(option);
@@ -525,6 +530,20 @@ const getPendingIntervals = (rows, date, master, employees = [], services = []) 
       };
     });
 
+const findBookingService = (services, {serviceId, serviceName, serviceSlug}) => {
+  if (serviceSlug) return services.find(({slug}) => slug === serviceSlug);
+  if (serviceId != null) {
+    return services.find(({durations}) => durations.some((option) => String(option.serviceId) === String(serviceId)));
+  }
+
+  const title = cleanServiceTitle(serviceName);
+  if (!title) return null;
+  const exactMatches = services.filter((service) => cleanServiceTitle(service.title) === title);
+  if (exactMatches.length) return exactMatches.length === 1 ? exactMatches[0] : null;
+  const catalog = getCatalogService({serviceName});
+  return services.find(({slug}) => slug === catalog?.slug);
+};
+
 const getServicesByMaster = (employees, services) => {
   const result = {};
   for (const employee of employees) {
@@ -586,14 +605,14 @@ const buildSlots = async ({
   const services = serviceRows.map(toPublicService).filter((service) => service.siteVisible && !['Архив', 'Удален'].includes(service.status));
   const warsawNow = getWarsawNow();
 
-  const requestedSlug = cleanString(serviceSlug) || (serviceId == null ? getCatalogService({serviceName})?.slug : null);
+  const requestedSlug = cleanString(serviceSlug);
   const slots = employees.flatMap((employee) => {
     const master = cleanString(employee.name);
-    const group = getBookingServices(employee, services).find((item) =>
-      requestedSlug ? item.slug === requestedSlug : (serviceId != null
-        ? item.durations.some((option) => String(option.serviceId) === String(serviceId))
-        : cleanServiceTitle(item.title) === cleanServiceTitle(serviceName)),
-    );
+    const group = findBookingService(getBookingServices(employee, services), {
+      serviceId,
+      serviceName,
+      serviceSlug: requestedSlug,
+    });
     const option = group?.durations.find((item) =>
       item.minutes === duration && (serviceId == null || String(item.serviceId) === String(serviceId)),
     );

@@ -154,3 +154,46 @@ describe('public booking service catalog', () => {
     assert.deepEqual(groups.flatMap(({durations}) => durations.map(({minutes}) => minutes)), [60, 90]);
   });
 });
+
+it('keeps new CRM treatments with overlapping names separate without website translations', async () => {
+  const employee = {id: 2, name: 'Oksana'};
+  const services = [
+    {id: 30, name: 'Masaż klasyczny', price: 200, duration: 60},
+    {id: 31, name: 'Masaż klasyczny dla dzieci', price: 130, duration: 45},
+    {id: 32, name: 'Kobido dla dwojga', price: 390, duration: 70},
+    {id: 33, name: 'Массаж ломи-ломи', price: 230, duration: 60},
+    {id: 34, name: 'Массаж ломи-ломи', price: 290, duration: 60},
+    {id: 35, name: 'Masaż balijski', price: 270, duration: 90},
+  ].map(({id, name, price, duration}) => ({
+    id, name, price, siteVisible: true,
+    variants: [{duration, price}],
+    payload: {assignedEmployeeIds: [2]},
+  }));
+
+  const groups = _test.getBookingServices(employee, services);
+  assert.deepEqual(groups.map(({slug}) => slug), [
+    'masaz-klasyczny', 'crm-service-31', 'crm-service-32',
+    'crm-service-33', 'crm-service-34', 'crm-service-35',
+  ]);
+  assert.equal(groups[2].title, 'Kobido dla dwojga');
+  assert.equal(groups[3].title, 'Массаж ломи-ломи');
+  const db = {
+    employee: {findMany: async () => [employee, {id: 1, name: 'Olha'}]},
+    service: {findMany: async () => services},
+    calendarEntry: {findMany: async () => []},
+    $queryRaw: async () => [],
+  };
+  const lookup = (overrides) => _test.buildSlots({
+    db, preferredDate: '2099-12-16', preferredMaster: 'Oksana',
+    serviceName: 'Массаж ломи-ломи', durationMinutes: 60, ...overrides,
+  });
+
+  assert.deepEqual((await lookup({})).slots, []);
+  const {slots} = await lookup({serviceId: 34, serviceSlug: 'crm-service-34'});
+  assert.ok(slots.length);
+  assert.ok(slots.every(({serviceId, basePrice}) => serviceId === 34 && basePrice === 290));
+  assert.deepEqual((await lookup({serviceId: 33, serviceSlug: 'crm-service-34'})).slots, []);
+  assert.deepEqual((await lookup({serviceId: 34, preferredMaster: 'Olha'})).slots, []);
+  const {slots: childMassage} = await lookup({serviceName: 'Masaż klasyczny dla dzieci', durationMinutes: 45});
+  assert.equal(childMassage[0]?.serviceId, 31);
+});
