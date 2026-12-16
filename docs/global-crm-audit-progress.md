@@ -571,6 +571,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The planner and task alerts read the dated checklist, status and results. An explicit reopened occurrence takes precedence over a completed base task, and subsequent completion uses results saved for that date.
 - Authenticated checks on isolated PostgreSQL covered missing and zero results, independent dates, stale writes, legacy edits, reopening, and retry replay. Chrome verified the desktop completion dialog and mobile reopen and complete controls at 393 CSS pixels. ESLint, 482 frontend tests, 227 backend tests and the production build passed.
 
+### Task direction renaming and templates (2026-12-16)
+
+- Direction renaming sends the reviewed version of every task in one request. The transaction verifies group membership and every version before editing labels. Related archived and legacy tasks are included, and notes, unrelated directions and task history are preserved. Repeating the request replays the confirmed result.
+- Task forms preserve a direction's label when adding tasks and use the destination label when changing direction.
+- Authenticated checks on isolated PostgreSQL covered stale versions, membership changes, default and legacy groups, archived rows, and retry replay. Chrome verified desktop and mobile renaming, reactivation from the archive, adding a task, and moving a template between directions. ESLint, 483 frontend tests, 227 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {createTask, deleteTask, transferChecklistItem, undoTaskMove, updateTask} from "./tasks.js";
+import {createTask, deleteTask, renameTaskArea, transferChecklistItem, undoTaskMove, updateTask} from "./tasks.js";
 
 describe("task mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -24,6 +24,25 @@ describe("task mutation safety", () => {
     await deleteTask(9, updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it("renames a direction with every reviewed task version and a stable retry key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true});
+    vi.stubGlobal("fetch", fetchMock);
+    const expectedVersions = [
+      {id: 9, updatedAt: "2026-12-16T12:00:00.000Z"},
+      {id: 15, updatedAt: "2026-12-16T12:02:00.000Z"},
+    ];
+
+    await renameTaskArea("studio", "Студия", expectedVersions);
+    await renameTaskArea("studio", "Студия", expectedVersions);
+
+    const [[path, first], [, second]] = fetchMock.mock.calls;
+    expect(path).toContain("/api/tasks/areas/rename");
+    expect(first.method).toBe("PATCH");
+    expect(JSON.parse(first.body)).toEqual({areaId: "studio", areaLabel: "Студия", expectedVersions});
+    expect(first.headers["Idempotency-Key"]).toBeTruthy();
+    expect(second.headers["Idempotency-Key"]).toBe(first.headers["Idempotency-Key"]);
   });
 
   it("binds task undo retries to the saved move", async () => {

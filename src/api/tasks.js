@@ -60,6 +60,19 @@ export const updateTask = async (id, task) => {
   return handleResponse(response, "Update task");
 };
 
+export const renameTaskArea = async (areaId, areaLabel, expectedVersions) => {
+  const headers = await authHeaders();
+  const body = {areaId, areaLabel, expectedVersions};
+  const path = "/api/tasks/areas/rename";
+  const response = await authenticatedFetch(`${API_URL}${path}`, {
+    method: "PATCH",
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`PATCH:${path}`, body)},
+    body: JSON.stringify(body),
+  });
+
+  return handleResponse(response, "Rename task area");
+};
+
 export const undoTaskMove = async (id, moveKey) => {
   const headers = await authHeaders();
   const body = {moveKey};

@@ -519,6 +519,76 @@ router.post('/tasks/transfer-checklist-item', requirePermission(PERMISSIONS.TASK
   }
 });
 
+router.patch('/tasks/areas/rename', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
+  const {areaId, areaLabel, expectedVersions} = req.body ?? {};
+  const id = typeof areaId === 'string' ? areaId.trim() : '';
+  const label = typeof areaLabel === 'string' ? areaLabel.trim() : '';
+  const invalid = () => res.status(400).json({success: false, error: 'Укажите направление, название и версии задач'});
+  if (!id || !label || !Array.isArray(expectedVersions) || !expectedVersions.length) return invalid();
+
+  try {
+    const versions = new Map();
+    for (const entry of expectedVersions) {
+      const taskId = Number(entry?.id);
+      const version = parseRecordVersion(entry?.updatedAt, 'task updatedAt');
+      if (!Number.isSafeInteger(taskId) || taskId <= 0 || !version || versions.has(taskId)) return invalid();
+      versions.set(taskId, version);
+    }
+
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'rename-task-area', async (tx) => {
+      const records = await tx.task.findMany({
+        where: {OR: [{type: null}, {type: {not: 'note'}}]},
+        orderBy: {id: 'asc'},
+      });
+      const group = records.flatMap((record) => {
+        if (isNote(record)) return [];
+        const raw = objectPayload(record.payload);
+        const nested = objectPayload(raw.payload);
+        const payload = {...raw, ...nested};
+        const recordAreaId = String(payload.areaId ?? '').trim() || 'general';
+        return recordAreaId === id ? [{record, raw, nested, payload}] : [];
+      });
+      if (group.length !== versions.size || group.some(({record}) => !versions.has(record.id))) {
+        throw staleWriteError();
+      }
+      group.forEach(({record}) => assertRecordVersion(record, versions.get(record.id)));
+
+      const saved = [];
+      const before = [];
+      for (const {record, raw, nested, payload} of group) {
+        if (payload.areaLabel === label) {
+          saved.push(withStoredId(record));
+          continue;
+        }
+        const updated = await tx.task.update({
+          where: {id: record.id},
+          data: {
+            payload: Object.keys(nested).length
+              ? {...raw, payload: {...nested, areaLabel: label}}
+              : {...raw, areaLabel: label},
+            updatedAt: getNextTaskUpdatedAt(record),
+          },
+        });
+        before.push({id: record.id, areaLabel: payload.areaLabel ?? ''});
+        saved.push(withStoredId(updated));
+      }
+      if (before.length) {
+        await recordAuditLog(tx, req, {
+          action: 'rename task area', entity: 'Task', entityId: id,
+          before, after: before.map(({id: taskId}) => ({id: taskId, areaLabel: label})),
+        });
+      }
+      return saved;
+    }, {runTransaction: runSerializableTransaction});
+
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
 router.get('/tasks/:id', (req, res) => {
   const id = Number(req.params.id);
   respond(res, prisma.task.findUnique({ where: { id } }).then((task) => {

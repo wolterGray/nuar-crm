@@ -2,6 +2,7 @@ import {useCallback} from "react";
 import {
   createTask,
   deleteTask,
+  renameTaskArea as renameTaskAreaRequest,
   transferChecklistItem,
   undoTaskMove as undoTaskMoveRequest,
   updateTask,
@@ -12,12 +13,14 @@ import {
   createTaskOccurrence,
   getChecklistProgress,
   getMissingTaskResults,
+  getTaskAreaId,
   getTaskDueDate,
   getTaskPayload,
   getTaskPriorityLabel,
   getTaskResultFields,
   getWarsawTodayInput,
   isTaskCompleted,
+  isTaskRepeating,
   normalizeInputDate,
   patchOccurrence,
 } from "../utils/operationsPlanner.js";
@@ -45,13 +48,17 @@ const getEmployeeName = (employees, id) =>
 
 const getTaskStorageId = (task) => task?.baseId ?? task?.id;
 
-const applyTaskSave = (tasks, saved, demotedTasks = []) => {
-  const updates = new Map([...demotedTasks, saved].map((task) => [String(task.id), task]));
-  const next = tasks.map((task) => {
-    const updated = updates.get(String(task.id));
+const applyTaskUpdates = (tasks, updates) => {
+  const updatesById = new Map(updates.map((task) => [String(task.id), task]));
+  return tasks.map((task) => {
+    const updated = updatesById.get(String(task.id));
     if (!updated || Date.parse(task.updatedAt) > Date.parse(updated.updatedAt)) return task;
     return updated;
   });
+};
+
+const applyTaskSave = (tasks, saved, demotedTasks = []) => {
+  const next = applyTaskUpdates(tasks, [...demotedTasks, saved]);
   return tasks.some((task) => String(task.id) === String(saved.id)) ? next : [saved, ...next];
 };
 
@@ -394,9 +401,15 @@ export function useTaskHandlers({
           return;
         }
 
+        const areaId = String(form.get("areaId") ?? "general");
+        const areaTask = tasks.find((task) => task.type !== "note" && getTaskAreaId(task) === areaId && getTaskPayload(task).areaLabel);
+        const previousPayload = getTaskPayload(editingTask);
+        const areaLabel = (getTaskAreaId(editingTask) === areaId ? previousPayload.areaLabel : "") ||
+          getTaskPayload(areaTask).areaLabel || "";
         const payload = {
-          ...getTaskPayload(editingTask),
-          areaId: String(form.get("areaId") ?? "general"),
+          ...previousPayload,
+          areaId,
+          areaLabel,
           assigneeId,
           assigneeName: getEmployeeName(employees, assigneeId),
           checklist,
@@ -447,8 +460,11 @@ export function useTaskHandlers({
               title,
             });
             const nextPayload = getTaskPayload(nextTask);
+            if (!isTaskRepeating(editingTask)) {
+              nextTask = {...nextTask, payload: {...nextPayload, areaId, areaLabel}};
+            }
             if (!payload.isMain && normalizeInputDate(nextPayload.mainDate ?? nextPayload.dueDate ?? nextTask.dueDate) === date) {
-              nextTask = {...nextTask, payload: {...nextPayload, isMain: false}};
+              nextTask = {...nextTask, payload: {...nextTask.payload, isMain: false}};
             }
             const response = await updateTask(baseId, {...nextTask, id: baseId});
             savedTask = response?.data ?? {...nextTask, id: baseId};
@@ -499,6 +515,7 @@ export function useTaskHandlers({
       setEditingTask,
       setTaskModalOpen,
       setTasks,
+      tasks,
     ],
   );
 
@@ -702,16 +719,12 @@ export function useTaskHandlers({
   }, [pushNotification, setTasks]);
 
   const renameTaskArea = useCallback(async (areaId, areaLabel) => {
-    const affected = tasks.filter((task) => getTaskPayload(task).areaId === areaId);
+    const affected = tasks.filter((task) => task.type !== "note" && getTaskAreaId(task) === areaId);
     if (!affected.length) return false;
     try {
-      const saved = await Promise.all(affected.map(async (task) => {
-        const nextTask = {...task, payload: {...getTaskPayload(task), areaLabel}, updatedAt: new Date().toISOString()};
-        const response = await updateTask(getTaskStorageId(task), nextTask);
-        return response?.data ?? nextTask;
-      }));
-      const byId = new Map(saved.map((task) => [String(task.id), task]));
-      setTasks((current) => current.map((task) => byId.get(String(task.id)) ?? task));
+      const expectedVersions = affected.map(({id, updatedAt}) => ({id, updatedAt}));
+      const {data: saved} = await renameTaskAreaRequest(areaId, areaLabel, expectedVersions);
+      setTasks((current) => applyTaskUpdates(current, saved));
       pushNotification({title: "Направление переименовано", message: areaLabel});
       return true;
     } catch (error) {
