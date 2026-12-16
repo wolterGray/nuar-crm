@@ -8,15 +8,16 @@ const {
   getClientReference,
   matchesVisitClient,
   syncVisitPaymentClient,
+  shouldUpdateVisitAssetDebits,
   isCertificateCompletePayment,
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
 const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
-const {assertVisitShiftOpen} = require('../services/closedShiftPayments');
+const {assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
-const {normalizeDayCloseDate} = require('../utils/financeHelpers');
+const {getVisitPayloadForDayClose, normalizeDayCloseDate} = require('../utils/financeHelpers');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {
   assertRecordVersion,
@@ -1774,16 +1775,26 @@ router.post('/visits/update-completed', async (req, res) => {
       }
       useCalendarPaymentDate(visitPayload, nextCalendarPayload.date);
       visitPayload.time = nextCalendarPayload.time;
-      const financialChanged = await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
+      const visitData = buildVisitData(visitPayload);
+      const financialChanged = await assertVisitShiftOpen(tx, visit, visitData);
+      const updateDebits = shouldUpdateVisitAssetDebits(visit, visitData, financialChanged);
+      if (updateDebits && !financialChanged) {
+        await assertPaymentDaysOpen(tx, [
+          getVisitPayloadForDayClose(visit).date,
+          getVisitPayloadForDayClose(visitData).date,
+        ]);
+      }
 
-      const [packageUsages, certificateUsages] = await Promise.all([
-        tx.clientPackageUsage.findMany({ where: { visitId } }),
-        tx.certificateUsage.findMany({ where: { visitId } }),
-      ]);
+      const [packageUsages, certificateUsages] = updateDebits
+        ? await Promise.all([
+            tx.clientPackageUsage.findMany({ where: { visitId } }),
+            tx.certificateUsage.findMany({ where: { visitId } }),
+          ])
+        : [[], []];
       const activePackageUsages = packageUsages.filter((item) => !item.revertedAt);
       const activeCertificateUsages = certificateUsages.filter((item) => !item.revertedAt);
-      const oldPayloadUsesPackage = isPackageCompletePayment(visit.payload);
-      const oldPayloadUsesCertificate = isCertificateCompletePayment(visit.payload);
+      const oldPayloadUsesPackage = updateDebits && isPackageCompletePayment(visit.payload);
+      const oldPayloadUsesCertificate = updateDebits && isCertificateCompletePayment(visit.payload);
       const oldUsesPackage = oldPayloadUsesPackage || activePackageUsages.length > 0;
       const oldUsesCertificate =
         oldPayloadUsesCertificate || activeCertificateUsages.length > 0;
@@ -1822,7 +1833,7 @@ router.post('/visits/update-completed', async (req, res) => {
         restoredPackageUsages = [...restoredPackageUsages, restored.clientPackageUsage];
       }
 
-      if (newUsesPackage) {
+      if (updateDebits && newUsesPackage) {
         ({ clientPackage, clientPackageUsage } = await applyPackageLedgerUsage(
           tx,
           req,
@@ -1891,7 +1902,7 @@ router.post('/visits/update-completed', async (req, res) => {
         });
       }
 
-      if (newUsesCertificate) {
+      if (updateDebits && newUsesCertificate) {
         const existingUsage = await tx.certificateUsage.findUnique({
           where: {
             certificateId_visitId: {
@@ -1994,7 +2005,7 @@ router.post('/visits/update-completed', async (req, res) => {
       const updatedVisit = await updateWithVersion(tx.visit, {
         id: visitId,
         payload: visitPayload,
-        data: buildVisitData(visitPayload),
+        data: visitData,
       });
       if (financialChanged) await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
       const visitWithEarning = await tx.visit.findUnique({

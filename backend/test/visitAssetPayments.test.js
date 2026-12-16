@@ -1,8 +1,41 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {assertAssetClient, assertNoActiveAssetUsage, assertNoAssetPayment, syncVisitPaymentClient} = require('../services/visitAssetPayments');
+const {
+  assertAssetClient,
+  assertNoActiveAssetUsage,
+  assertNoAssetPayment,
+  shouldUpdateVisitAssetDebits,
+  syncVisitPaymentClient,
+} = require('../services/visitAssetPayments');
 
 const assetPaymentConflict = {code: 'VISIT_ASSET_PAYMENT', status: 409};
+
+test('asset debit comparison preserves existing charges through unrelated visit edits', () => {
+  const payload = {
+    date: '01.05.2034',
+    client: 'Fixture client',
+    clientId: 5,
+    packageUsageId: 9,
+    certificateUsageId: 7,
+    certificateAmountUsed: 50,
+  };
+  const existing = {payload};
+  assert.equal(shouldUpdateVisitAssetDebits(existing, {payload: {
+    ...payload, date: '2034-05-01', packageSessionsUsed: 1, note: 'Updated', tip: 10,
+  }}, true), false);
+
+  for (const change of [
+    {clientId: 6}, {date: '2034-05-02'}, {packageSessionsUsed: 2},
+    {certificateUsageId: 8}, {certificateAmountUsed: 80},
+  ]) {
+    assert.equal(shouldUpdateVisitAssetDebits(existing, {payload: {...payload, ...change}}), true);
+  }
+  assert.equal(shouldUpdateVisitAssetDebits(existing, {payload: {payment: 'Cash'}}), true);
+  const cashVisit = {payload: {payment: 'Cash'}};
+  const cardVisit = {payload: {payment: 'Card'}};
+  assert.equal(shouldUpdateVisitAssetDebits(cashVisit, cardVisit, true), true);
+  assert.equal(shouldUpdateVisitAssetDebits(cashVisit, cashVisit, false), false);
+});
 
 test('ordinary changes cannot introduce a package or certificate payment', () => {
   for (const payload of [

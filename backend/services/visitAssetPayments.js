@@ -1,4 +1,4 @@
-const {objectPayload} = require('../utils/financeHelpers');
+const {getVisitPayloadForDayClose, normalizeDayCloseDate, objectPayload} = require('../utils/financeHelpers');
 
 const positiveId = (value) => {
   const id = Number(value);
@@ -96,6 +96,28 @@ const isCertificateCompletePayment = (payload) => {
   );
 };
 
+const getAssetDebitTerms = (record) => {
+  const visit = getVisitPayloadForDayClose(record);
+  const usesPackage = isPackageCompletePayment(visit);
+  const usesCertificate = isCertificateCompletePayment(visit);
+  if (!usesPackage && !usesCertificate) return null;
+
+  const client = getClientReference(record);
+  return {
+    date: normalizeDayCloseDate(visit.date),
+    client: client.id ?? client.name.toLowerCase(),
+    packageDebit: usesPackage ? [positiveId(visit.packageUsageId), Number(visit.packageSessionsUsed) || 1] : null,
+    certificateDebit: usesCertificate ? [positiveId(visit.certificateUsageId), Number(visit.certificateAmountUsed) || 0] : null,
+  };
+};
+
+const shouldUpdateVisitAssetDebits = (previous, next, financialChanged) => {
+  const nextTerms = getAssetDebitTerms(next);
+  // Imported visits can have active ledger entries without payment details in the payload.
+  if (financialChanged && !nextTerms) return true;
+  return JSON.stringify(getAssetDebitTerms(previous)) !== JSON.stringify(nextTerms);
+};
+
 function assertNoAssetPayment(payload) {
   const hasUsageDetails = Boolean(payload?.packageUsageId || payload?.certificateUsageId) ||
     Number(payload?.packageSessionsUsed) > 0 || Number(payload?.certificateAmountUsed) > 0;
@@ -131,6 +153,7 @@ module.exports = {
   isCertificateCompletePayment,
   isPackageCompletePayment,
   getClientReference,
+  shouldUpdateVisitAssetDebits,
   matchesVisitClient,
   resolveClientReferenceId,
   syncVisitPaymentClient,

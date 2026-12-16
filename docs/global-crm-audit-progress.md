@@ -517,6 +517,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The comparison includes legacy participant fields and compares package sales with the payload that will be saved. Real payment and assignment changes continue through the existing shift and payout checks.
 - Authenticated checks on isolated PostgreSQL covered ordinary and financial journal edits, completed calendar visits, package sales, paid and unpaid earnings after a rate change, and actual price changes on open and closed dates. Shift profit and receipt regression scenarios passed. ESLint, 477 frontend tests, 212 backend tests and the production build passed.
 
+### Visit edits and package or certificate debits (2026-12-16)
+
+- Financial journal edits and completed calendar edits compare the requested debit terms before restoring or applying usage. Saving a note or changing a tip leaves the existing debit, balance, write-off history and asset audit events intact.
+- A change to the client, date, linked asset or amount still follows the transactional restore and replacement workflow and checks the affected shift. The financial edit path retains support for older usage rows whose visit payload lacks payment details.
+- Authenticated checks on isolated PostgreSQL covered combined package and certificate payments, open and closed shifts, imported visits, same-key retries, stale edits, and reopening before changing a debit. The ownership, legacy finance and earnings regression scenarios passed. ESLint, 477 frontend tests, 213 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

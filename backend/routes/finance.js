@@ -11,6 +11,7 @@ const {
   assertAssetClient,
   assertNoActiveAssetUsage,
   getClientReference,
+  shouldUpdateVisitAssetDebits,
   resolveClientReferenceId,
   syncVisitPaymentClient,
   assertNoAssetPayment,
@@ -24,7 +25,7 @@ const {
   certificateSaleTerms,
   getLinkedCertificateSale,
 } = require('../services/certificateSale');
-const {assertPackageSaleShiftOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
+const {assertPackageSaleShiftOpen, assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -1543,15 +1544,25 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       await assertVisitIsNotCertificateSale(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
 
-      const financialChanged = await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
-      const [packageUsages, certificateUsages] = await Promise.all([
-        tx.clientPackageUsage.findMany({ where: { visitId } }),
-        tx.certificateUsage.findMany({ where: { visitId } }),
-      ]);
+      const visitData = buildVisitData(visitPayload);
+      const financialChanged = await assertVisitShiftOpen(tx, visit, visitData);
+      const updateDebits = shouldUpdateVisitAssetDebits(visit, visitData, financialChanged);
+      if (updateDebits && !financialChanged) {
+        await assertPaymentDaysOpen(tx, [
+          getVisitPayloadForDayClose(visit).date,
+          getVisitPayloadForDayClose(visitData).date,
+        ]);
+      }
+      const [packageUsages, certificateUsages] = updateDebits
+        ? await Promise.all([
+            tx.clientPackageUsage.findMany({ where: { visitId } }),
+            tx.certificateUsage.findMany({ where: { visitId } }),
+          ])
+        : [[], []];
       const activePackageUsages = packageUsages.filter((item) => !item.revertedAt);
       const activeCertificateUsages = certificateUsages.filter((item) => !item.revertedAt);
-      const oldPayloadUsesPackage = isPackageCompletePayment(visit.payload);
-      const oldPayloadUsesCertificate = isCertificateCompletePayment(visit.payload);
+      const oldPayloadUsesPackage = updateDebits && isPackageCompletePayment(visit.payload);
+      const oldPayloadUsesCertificate = updateDebits && isCertificateCompletePayment(visit.payload);
       let restoredClientPackages = [];
       let restoredPackageUsages = [];
       let restoredCertificates = [];
@@ -1583,7 +1594,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
         restoredCertificates = [...restoredCertificates, restored.certificate];
       }
 
-      if (newUsesPackage) {
+      if (updateDebits && newUsesPackage) {
         ({ clientPackage, clientPackageUsage } = await applyClientPackageUsage(
           tx,
           req,
@@ -1593,7 +1604,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
         ));
       }
 
-      if (newUsesCertificate) {
+      if (updateDebits && newUsesCertificate) {
         ({ certificate, certificateUsage } = await applyCertificateUsage(
           tx,
           req,
@@ -1606,7 +1617,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       const updatedVisit = await updateWithVersion(tx.visit, {
         id: visitId,
         payload: visitPayload,
-        data: buildVisitData(visitPayload),
+        data: visitData,
       });
       if (financialChanged && (visitPayload.status === 'completed' || visit?.payload?.status === 'completed')) {
         await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
