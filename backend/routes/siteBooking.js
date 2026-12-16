@@ -19,10 +19,10 @@ publicSiteBookingRouter.use((_req, res, next) => {
 });
 const siteBookingRouter = express.Router();
 
-const DEFAULT_MASTERS = ['Ольга', 'Максим'];
 const DEFAULT_WORKDAY_START = '08:00';
 const DEFAULT_WORKDAY_END = '22:00';
 const DEFAULT_SLOT_STEP = 15;
+const isBookableDuration = (minutes) => Number.isInteger(minutes) && minutes >= 15 && minutes !== 75;
 const SITE_SERVICE_PRICE_FALLBACKS = [
   { slug: 'masaz-klasyczny', title: 'Masaż klasyczny', time: [60, 75, 90, 120], price: [200, 250, 280, 360], priceTopMaster: [310, 350, 370, 470] },
   { slug: 'masaz-sportowy', title: 'Masaż sportowy', time: [60, 75, 90, 120], price: [200, 250, 280, 360], priceTopMaster: [310, 350, 370, 470] },
@@ -231,6 +231,11 @@ const toPublicEmployee = (row) => {
   };
 };
 
+const getSiteVisibleEmployees = (rows = []) =>
+  rows
+    .map(toPublicEmployee)
+    .filter((employee) => employee.siteVisible && employee.status !== 'Архив' && employee.status !== 'Удален');
+
 const toPublicService = (row) => {
   const payload = readPayload(row);
   return {
@@ -238,7 +243,8 @@ const toPublicService = (row) => {
     name: cleanString(row?.name ?? payload.name),
     buffers: row?.buffers && typeof row.buffers === 'object' ? row.buffers : {},
     payload,
-    price: Number(row?.price) || 0,
+    price: Number(row?.price ?? payload.price) || 0,
+    durationMin: Number(row?.durationMin ?? payload.durationMin ?? payload.duration) || 0,
     siteVisible: row?.siteVisible !== false && payload.siteBookingEnabled !== false,
     status: cleanString(row?.status ?? payload.status),
     variants: Array.isArray(row?.variants) ? row.variants : Array.isArray(payload.variants) ? payload.variants : [],
@@ -260,6 +266,7 @@ const getCatalogService = ({ serviceName, serviceSlug }) => {
   const normalizedName = cleanServiceTitle(serviceName);
   const bySlug = SITE_SERVICE_PRICE_FALLBACKS.find((item) => normalizeText(item.slug) === normalizedSlug);
   if (bySlug) return bySlug;
+  if (!normalizedName) return null;
 
   const byTitle = SITE_SERVICE_PRICE_FALLBACKS.find((item) => {
     const title = cleanServiceTitle(item.title);
@@ -356,28 +363,51 @@ const getServiceBuffers = (service) => {
   return { after: afterMinutes, before: beforeMinutes };
 };
 
-const getServiceBasePrice = ({ durationMinutes, employee, serviceName, serviceSlug, services = [] }) => {
-  const cleanName = cleanServiceTitle(serviceName);
-  const isTopMaster = isTopMasterEmployee(employee);
-  const preferredService = findPreferredService({ employee, requireAssigned: true, serviceName, serviceSlug, services });
+const getServiceOptions = (service, employee, catalog) => {
+  const historicalPrices = isTopMasterEmployee(employee) ? catalog?.priceTopMaster : catalog?.price;
+  const variants = service.variants.length > 0
+    ? service.variants
+    : (service.durationMin ? [service.durationMin] : catalog?.time ?? [])
+      .map((duration) => ({duration, price: service.price}));
+  return variants.flatMap((variant) => {
+    const minutes = Number(variant?.duration);
+    const historicalPrice = historicalPrices?.[catalog.time.indexOf(minutes)];
+    const price = Math.round(Number(variant?.price ?? historicalPrice ?? service.price) || 0);
+    return isBookableDuration(minutes) && price > 0 ? [{minutes, price, serviceId: service.id}] : [];
+  });
+};
 
-  if (preferredService) {
-    const variant = preferredService.variants?.find((item) => Number(item?.duration) === Number(durationMinutes));
-    const crmPrice = Math.max(0, Math.round(Number(variant?.price ?? preferredService.price ?? 0) || 0));
-    if (crmPrice > 0) return crmPrice;
+const getLinkedBookingCatalogService = (service) => {
+  const explicitSlug = normalizeText(service.payload?.slug);
+  const title = cleanServiceTitle(service.name);
+  return SITE_SERVICE_PRICE_FALLBACKS.find((item) =>
+    explicitSlug ? item.slug === explicitSlug : cleanServiceTitle(item.title) === title,
+  );
+};
+
+const getBookingServices = (employee, services) => {
+  const topMaster = isTopMasterEmployee(employee);
+  const assigned = services.filter((service) => isServiceAssignedToEmployee(service, employee));
+  const matchesTier = (service) => /top/i.test(service.name) === topMaster;
+  assigned.sort((a, b) => Number(matchesTier(b)) - Number(matchesTier(a)) || a.id - b.id);
+
+  const groups = new Map();
+  for (const service of assigned) {
+    const catalog = getLinkedBookingCatalogService(service);
+    const slug = catalog?.slug || `crm-service-${service.id}`;
+    const options = getServiceOptions(service, employee, catalog);
+    if (!options.length) continue;
+    if (!groups.has(slug)) groups.set(slug, {slug, title: service.name, durations: []});
+    const group = groups.get(slug);
+    for (const option of options) {
+      if (!group.durations.some(({minutes}) => minutes === option.minutes)) group.durations.push(option);
+    }
   }
 
-  const fallback = SITE_SERVICE_PRICE_FALLBACKS.find(
-    (item) =>
-      normalizeText(item.slug) === normalizeText(serviceSlug) ||
-      cleanServiceTitle(item.title) === cleanName,
-  );
-  if (!fallback) return 0;
-
-  const durationIndex = fallback.time.findIndex((minutes) => Number(minutes) === Number(durationMinutes));
-  const priceIndex = durationIndex >= 0 ? durationIndex : 0;
-  const priceList = isTopMaster && fallback.priceTopMaster ? fallback.priceTopMaster : fallback.price;
-  return Math.max(0, Math.round(Number(priceList[priceIndex]) || 0));
+  return [...groups.values()].map((group) => ({
+    ...group,
+    durations: group.durations.sort((a, b) => a.minutes - b.minutes),
+  }));
 };
 
 const rangesOverlap = (firstStart, firstEnd, secondStart, secondEnd) =>
@@ -488,6 +518,7 @@ const getPendingIntervals = (rows, date, master, employees = [], services = []) 
       );
       const buffers = getServiceBuffers(findPreferredService({
         employee,
+        serviceId: row.service_id,
         serviceName: row.service_name,
         serviceSlug: row.service_slug,
         services,
@@ -499,25 +530,29 @@ const getPendingIntervals = (rows, date, master, employees = [], services = []) 
       };
     });
 
+const findBookingService = (services, {serviceId, serviceName, serviceSlug}) => {
+  if (serviceSlug) return services.find(({slug}) => slug === serviceSlug);
+  if (serviceId != null) {
+    return services.find(({durations}) => durations.some((option) => String(option.serviceId) === String(serviceId)));
+  }
+
+  const title = cleanServiceTitle(serviceName);
+  if (!title) return null;
+  const exactMatches = services.filter((service) => cleanServiceTitle(service.title) === title);
+  if (exactMatches.length) return exactMatches.length === 1 ? exactMatches[0] : null;
+  const catalog = getCatalogService({serviceName});
+  return services.find(({slug}) => slug === catalog?.slug);
+};
+
 const getServicesByMaster = (employees, services) => {
   const result = {};
-  employees.forEach((employee) => {
+  for (const employee of employees) {
     const rawName = cleanString(employee.name);
-    const resolvedName = resolveMaster(rawName, employees) || rawName;
-    const slugs = [...new Set(
-      services
-        .filter((service) => isServiceAssignedToEmployee(service, employee))
-        .map((service) => getCatalogService({
-          serviceName: service.name,
-          serviceSlug: service.payload?.slug,
-        })?.slug)
-        .filter(Boolean),
-    )];
-    if (rawName) result[rawName] = slugs;
-    if (resolvedName) result[resolvedName] = slugs;
-    const alias = SITE_MASTER_ALIASES[normalizeText(rawName)];
-    if (alias) result[alias] = slugs;
-  });
+    const choices = getBookingServices(employee, services);
+    for (const name of [rawName, resolveMaster(rawName, employees), SITE_MASTER_ALIASES[normalizeText(rawName)]]) {
+      if (name) result[name] = choices;
+    }
+  }
   return result;
 };
 
@@ -526,19 +561,22 @@ const buildSlots = async ({
   durationMinutes,
   preferredDate,
   preferredMaster,
+  serviceId,
   serviceName,
   serviceSlug,
 }) => {
   if (!isInputDate(preferredDate)) throw validationError('preferredDate is invalid');
 
-  const duration = Math.max(15, Number(durationMinutes) || 60);
+  const duration = Number(durationMinutes);
+  if (!isBookableDuration(duration)) throw validationError('durationMinutes is unavailable');
   const [employeeRows, serviceRows, calendarRows, bookingRows] = await Promise.all([
     db.employee.findMany(),
     db.service.findMany(),
     db.calendarEntry.findMany({ where: { date: preferredDate } }),
     db.$queryRaw`
       select request.preferred_date, request.preferred_time, request.preferred_master,
-             request.duration_minutes, request.service_name, request.service_slug, request.status
+             request.duration_minutes, request.service_name, request.service_slug, request.status,
+             request.payload->>'serviceId' as service_id
       from site_booking_requests request
       where request.preferred_date = ${preferredDate}
         and request.status = 'pending'
@@ -552,49 +590,35 @@ const buildSlots = async ({
     `,
   ]);
 
-  const activeEmployees = employeeRows
-    .map(toPublicEmployee)
-    .filter((employee) => employee.siteVisible && employee.status !== 'Архив' && employee.status !== 'Удален');
+  const activeEmployees = getSiteVisibleEmployees(employeeRows);
 
   const availableMasters = [...new Set(activeEmployees.map((e) => cleanString(e.name)).filter(Boolean))];
-  const masterDirectory = activeEmployees.length ? activeEmployees : DEFAULT_MASTERS.map((name) => ({ name }));
+  const masterDirectory = activeEmployees;
 
   let employees = activeEmployees.filter((employee) => isEmployeeAvailableOnDate(employee, preferredDate));
-  if (!employees.length) {
-    employees = employeeRows.length
-      ? []
-      : DEFAULT_MASTERS.map((name) => ({
-          name,
-          shiftStart: DEFAULT_WORKDAY_START,
-          shiftEnd: DEFAULT_WORKDAY_END,
-          workingDaysOfWeek: [1, 2, 3, 4, 5, 6, 0],
-        }));
-  }
 
   if (preferredMaster) {
     const resolved = resolveMaster(preferredMaster, masterDirectory);
     employees = employees.filter((employee) => resolveMaster(employee.name, masterDirectory) === resolved);
   }
 
-  const services = serviceRows.map(toPublicService).filter((service) => service.siteVisible && service.status !== 'Архив');
+  const services = serviceRows.map(toPublicService).filter((service) => service.siteVisible && !['Архив', 'Удален'].includes(service.status));
   const warsawNow = getWarsawNow();
 
+  const requestedSlug = cleanString(serviceSlug);
   const slots = employees.flatMap((employee) => {
     const master = cleanString(employee.name);
-    const preferredService = findPreferredService({
-      employee,
-      requireAssigned: true,
+    const group = findBookingService(getBookingServices(employee, services), {
+      serviceId,
       serviceName,
-      serviceSlug,
-      services,
+      serviceSlug: requestedSlug,
     });
-    if (!preferredService) return [];
-    const requestedVariant = preferredService.variants?.find(
-      (item) => Number(item?.duration) === Number(duration),
+    const option = group?.durations.find((item) =>
+      item.minutes === duration && (serviceId == null || String(item.serviceId) === String(serviceId)),
     );
-    if (!requestedVariant && Number(preferredService.price) <= 0) return [];
-    const basePrice = getServiceBasePrice({ durationMinutes: duration, employee, serviceName, serviceSlug, services });
-    if (basePrice <= 0) return [];
+    if (!option) return [];
+    const preferredService = services.find((service) => service.id === option.serviceId);
+    const basePrice = option.price;
     const requestBuffers = getServiceBuffers(preferredService);
     const shift = getEmployeeShiftForDate(employee, preferredDate);
     const start = toMinutes(shift.start);
@@ -612,6 +636,9 @@ const buildSlots = async ({
       employeeSlots.push({
         employeeId: employee.id || null,
         master,
+        serviceId: preferredService.id,
+        serviceName: preferredService.name,
+        serviceSlug: group.slug,
         startTime,
         ...calculatePrice({ basePrice, date: preferredDate, durationMinutes: duration, employee, time: startTime }),
       });
@@ -620,7 +647,7 @@ const buildSlots = async ({
     return employeeSlots;
   });
 
-  return { slots, masters: availableMasters.length ? availableMasters : DEFAULT_MASTERS };
+  return { slots, masters: availableMasters };
 };
 
 const notifyOwnerAboutBooking = async (booking) => {
@@ -711,6 +738,7 @@ const createSiteBookingWaitlistEntry = (tx, booking, client) => {
         durationMinutes: booking.durationMinutes,
         premiumAmount: booking.premiumAmount,
         premiumPercent: booking.premiumPercent,
+        serviceId: booking.serviceId,
         source: 'site-booking',
         siteBookingRequestId: booking.id,
       },
@@ -757,18 +785,20 @@ publicSiteBookingRouter.get('/site-booking-masters', async (req, res) => {
       prisma.employee.findMany(),
       prisma.service.findMany(),
     ]);
-    const active = rows
-      .map(toPublicEmployee)
-      .filter((employee) => employee.siteVisible && employee.status !== 'Архив' && employee.status !== 'Удален');
+    const active = getSiteVisibleEmployees(rows);
     const services = serviceRows
       .map(toPublicService)
-      .filter((service) => service.siteVisible && service.status !== 'Архив');
+      .filter((service) => service.siteVisible && !['Архив', 'Удален'].includes(service.status));
     const masters = [...new Set(active.map((e) => cleanString(e.name)).filter(Boolean))];
+    const bookingServicesByMaster = getServicesByMaster(active, services);
     res.json({
       success: true,
       data: {
-        masters: masters.length ? masters : DEFAULT_MASTERS,
-        servicesByMaster: getServicesByMaster(active, services),
+        masters,
+        bookingServicesByMaster,
+        servicesByMaster: Object.fromEntries(
+          Object.entries(bookingServicesByMaster).map(([name, choices]) => [name, choices.map(({slug}) => slug)]),
+        ),
       },
     });
   } catch (error) {
@@ -783,6 +813,7 @@ publicSiteBookingRouter.post('/site-booking-availability', async (req, res) => {
       durationMinutes: req.body?.durationMinutes,
       preferredDate: cleanString(req.body?.preferredDate),
       preferredMaster: cleanString(req.body?.preferredMaster),
+      serviceId: req.body?.serviceId,
       serviceName: cleanString(req.body?.serviceName),
       serviceSlug: cleanString(req.body?.serviceSlug),
     });
@@ -798,12 +829,13 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
   const serviceName = cleanString(req.body?.serviceName);
   const preferredDate = cleanString(req.body?.preferredDate);
   const preferredTime = cleanString(req.body?.preferredTime).slice(0, 5);
-  const durationMinutes = Math.max(15, Number(req.body?.durationMinutes) || 60);
+  const durationMinutes = Number(req.body?.durationMinutes);
 
   try {
     if (clientName.length < 2) throw validationError('clientName is required');
     if (!clientPhone) throw validationError('clientPhone is required');
-    if (!serviceName) throw validationError('serviceName is required');
+    if (!serviceName && !req.body?.serviceId) throw validationError('serviceName is required');
+    if (!isBookableDuration(durationMinutes)) throw validationError('durationMinutes is unavailable');
     if (!isInputDate(preferredDate)) throw validationError('preferredDate is invalid');
     if (!/^\d{2}:\d{2}$/.test(preferredTime)) throw validationError('preferredTime is invalid');
 
@@ -812,6 +844,7 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
       durationMinutes,
       preferredDate,
       preferredMaster: cleanString(req.body?.preferredMaster),
+      serviceId: req.body?.serviceId,
       serviceName,
       serviceSlug: cleanString(req.body?.serviceSlug),
     });
@@ -841,8 +874,9 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
       preferredMaster: cleanString(requestedSlot.master),
       preferredMasterId: Number(requestedSlot.employeeId) || null,
       preferredTime,
-      serviceName,
-      serviceSlug: cleanString(req.body?.serviceSlug),
+      serviceId: requestedSlot.serviceId,
+      serviceName: requestedSlot.serviceName,
+      serviceSlug: requestedSlot.serviceSlug,
     };
     let businessEvent = null;
     let crmLinks = {};
@@ -855,7 +889,8 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
         durationMinutes,
         preferredDate,
         preferredMaster: booking.preferredMaster,
-        serviceName,
+        serviceId: booking.serviceId,
+        serviceName: booking.serviceName,
         serviceSlug: booking.serviceSlug,
       });
       const lockedSlot = lockedSlots.find(
@@ -885,7 +920,7 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
         )
         values (
           ${id}, ${clientName}, ${clientPhone}, ${booking.clientEmail || null},
-          ${booking.serviceSlug || null}, ${serviceName}, ${preferredDate},
+          ${booking.serviceSlug || null}, ${booking.serviceName}, ${preferredDate},
           ${preferredTime}, ${booking.preferredMaster || null}, ${durationMinutes},
           'pending', ${booking.note || null}, ${cleanString(req.body?.locale) || null},
           ${JSON.stringify({
@@ -894,6 +929,9 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
             discountAmount: booking.discountAmount,
             discountPercent: booking.discountPercent,
             finalPrice: booking.finalPrice,
+            serviceId: booking.serviceId,
+            serviceName: booking.serviceName,
+            serviceSlug: booking.serviceSlug,
             premiumAmount: booking.premiumAmount,
             premiumPercent: booking.premiumPercent,
             source: 'site-booking',
@@ -1071,8 +1109,11 @@ module.exports = {
   _test: {
     acquireBookingLock,
     buildBookingLockKey,
+    buildSlots,
+    getBookingServices,
     getCalendarIntervals,
     getPendingIntervals,
+    getSiteVisibleEmployees,
   },
   publicSiteBookingRouter,
   siteBookingRouter,
