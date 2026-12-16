@@ -381,11 +381,13 @@ export function useWaitlistHandlers({
   const bookWaitlistEntryFromPanel = useCallback(
     (entry) => {
       const details = parseWaitlistEntryDetails(entry, clientProfiles);
+      const requestedServiceId = entry.payload?.serviceId ?? entry.serviceId;
       const cleanServiceName = String(details.preferredService || "").toLowerCase().trim();
-      const matchedService = (serviceCatalog || []).find((s) => {
-        const sName = String(s.name || "").toLowerCase().trim();
-        return sName === cleanServiceName || sName.includes(cleanServiceName) || cleanServiceName.includes(sName);
-      });
+      const matchedService = (serviceCatalog || []).find((service) => String(service.id) === String(requestedServiceId))
+        ?? (cleanServiceName && (serviceCatalog || []).find((service) => {
+          const name = String(service.name || "").toLowerCase().trim();
+          return name && (name === cleanServiceName || name.includes(cleanServiceName) || cleanServiceName.includes(name));
+        }));
 
       openCreateCalendarEntry({
         amount: details.bookedPrice ?? "",
@@ -396,7 +398,7 @@ export function useWaitlistHandlers({
         kind: "visit",
         master: entry.preferredMaster || "",
         note: details.clientComment ? `Заявка: ${details.clientComment}` : "",
-        service: entry.preferredService || "",
+        service: matchedService?.name || entry.preferredService || "",
         serviceId: matchedService?.id || "",
         time: entry.preferredTimeFrom || "10:00",
         waitlistEntryId: entry.id,

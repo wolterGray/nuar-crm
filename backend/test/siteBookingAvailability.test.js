@@ -111,3 +111,46 @@ describe('site booking availability master isolation', () => {
     );
   });
 });
+
+describe('public booking service catalog', () => {
+  const fixtures = [
+    {id: 20, siteVisible: true, name: 'Masaż klasyczny', variants: [
+      {duration: 60, price: 200}, {duration: 75, price: 250},
+    ]},
+    {id: 21, siteVisible: true, name: 'Masaż klasyczny (Top Master)', variants: [
+      {duration: 60, price: 310}, {duration: 90, price: 370},
+    ], payload: {assignedEmployeeIds: [1]}},
+    {id: 22, siteVisible: true, name: 'Fixture bodywork', variants: [{duration: 45, price: 170}], payload: {assignedEmployeeIds: [2]}},
+    {id: 23, siteVisible: false, name: 'Hidden treatment', variants: [{duration: 60, price: 250}]},
+    {id: 24, siteVisible: true, name: '75 minute treatment', variants: [{duration: 75, price: 250}]},
+  ];
+  const db = {
+    employee: {findMany: async () => [{id: 1, name: 'Olha'}, {id: 2, name: 'Oksana'}]},
+    service: {findMany: async () => fixtures},
+    calendarEntry: {findMany: async () => []},
+    $queryRaw: async () => [],
+  };
+  const lookup = (overrides) => _test.buildSlots({
+    db, preferredDate: '2099-12-16', preferredMaster: 'Olha',
+    serviceSlug: 'masaz-klasyczny', durationMinutes: 60, ...overrides,
+  });
+
+  it('uses the assigned service and keeps its duration and price together', async () => {
+    const {slots} = await lookup({serviceId: 21});
+    assert.ok(slots.length);
+    assert.ok(slots.every(({basePrice, serviceId}) => basePrice === 310 && serviceId === 21));
+    assert.deepEqual((await lookup({serviceId: 21, durationMinutes: 120})).slots, []);
+    assert.deepEqual((await lookup({serviceId: 21, preferredMaster: 'Oksana'})).slots, []);
+  });
+
+  it('includes assigned CRM services outside the site catalog and excludes hidden services and 75 minutes', async () => {
+    const options = {preferredMaster: 'Oksana', serviceSlug: 'crm-service-22', serviceId: 22, durationMinutes: 45};
+    const {slots} = await lookup(options);
+    assert.ok(slots.length);
+    assert.equal(slots[0].basePrice, 170);
+    assert.deepEqual((await lookup({...options, serviceSlug: 'crm-service-23', serviceId: 23, durationMinutes: 60})).slots, []);
+    await assert.rejects(lookup({durationMinutes: 75}), /durationMinutes is unavailable/);
+    const groups = _test.getBookingServices({id: 1, name: 'Olha'}, fixtures.filter(({siteVisible}) => siteVisible).map((service) => ({...service, payload: service.payload ?? {}})));
+    assert.deepEqual(groups.flatMap(({durations}) => durations.map(({minutes}) => minutes)), [60, 90]);
+  });
+});
