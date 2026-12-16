@@ -474,6 +474,13 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Recorded usage protects sales against deletion and changes to client links, balances, and sold terms. Metadata edits preserve server-maintained write-off history and the link to the certificate sale operation. Balance validation rejects amounts above the sold limit.
 - Authenticated checks on isolated PostgreSQL confirmed scope, masked responses, sale linkage, stale update rejection, historical usage protection, and consistent results when payment and deletion compete. Existing visit payment and legacy financial checks also passed. ESLint, 475 frontend tests, 207 backend tests, and the production build passed.
 
+### Certificate sales and cash journal (2026-12-16)
+
+- Certificate sales derive the cash operation from the certificate's buyer, nominal value, payment method and date. The server verifies mixed cash and card amounts and includes each part under the correct payment method at shift close.
+- Eligible edits and deletions synchronize the certificate and linked cash operation in one transaction. Linked cash operations are managed through the certificate. A closed shift blocks changes to the recorded financial terms, while certificate notes remain editable.
+- Deletion confirmation identifies the linked cash operation and the UI removes it after the server confirms the transaction. Removed the certificate undo action that only restored local UI state.
+- Authenticated checks on isolated PostgreSQL covered sale terms, split totals, blocked direct journal changes, shift close and reopen, retries, and atomic deletion. Previous asset and payment scenarios passed. ESLint, 475 frontend tests, 208 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

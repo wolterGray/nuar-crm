@@ -399,8 +399,23 @@ const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visit
   );
 
   for (const visit of [...completedAppointments, ...incomeOperations]) {
-    const method = normalizeDayClosePaymentMethod(visit.payment);
     const received = getDayCloseVisitReceivedAmount(visit);
+    if (visit.recordType === 'operation' && visit.certificateId && normalizeDayCloseText(visit.payment) === 'наличные + карта') {
+      const split = {
+        cash: Math.max(0, dayCloseToFinanceNumber(visit.cashAmount)),
+        card: Math.max(0, dayCloseToFinanceNumber(visit.cardAmount)),
+      };
+      if (received > 0 && Math.round((split.cash + split.card) * 100) === Math.round(received * 100)) {
+        for (const [method, amount] of Object.entries(split)) {
+          if (amount > 0) {
+            paymentsByMethod[method] += amount;
+            paymentRecordsByMethod[method] += 1;
+          }
+        }
+        continue;
+      }
+    }
+    const method = normalizeDayClosePaymentMethod(visit.payment);
     paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + received;
     paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
   }

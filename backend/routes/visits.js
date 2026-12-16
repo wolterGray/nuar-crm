@@ -11,6 +11,7 @@ const {
   isCertificateCompletePayment,
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
+const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
@@ -2417,6 +2418,7 @@ router.put('/visits/:id', async (req, res) => {
       before = current;
       assertCashOperationAccess(req.auth, current);
       await assertStandaloneVisitMutation(tx, current);
+      await assertVisitIsNotCertificateSale(tx, current);
       await assertNoActiveAssetUsage(tx, current);
       const saved = await updateWithVersion(tx.visit, {
         id,
@@ -2449,6 +2451,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
       await assertCalendarDeleteScope(tx, req.auth, before);
       assertCashOperationAccess(req.auth, before);
       await assertStandaloneVisitMutation(tx, before);
+      await assertVisitIsNotCertificateSale(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);

@@ -140,7 +140,6 @@ export function useClientAlerts({
   setAlertSnoozes,
   setClientAlertsOpen,
   setClientPackages,
-  setCertificates,
   setDismissedClientAlertIds,
   setNotificationInbox,
   setPackagesCatalog,
@@ -497,21 +496,8 @@ export function useClientAlerts({
           persist: false,
         });
       } else if (notification.undoAction?.type === "restore-certificate") {
-        const certificate = notification.undoAction.payload;
-
-        setCertificates((current) =>
-          current.some((item) => item.id === certificate.id)
-            ? current
-            : [certificate, ...current],
-        );
-        setNotificationInbox((current) =>
-          current.filter((item) => item.id !== notification.id),
-        );
-        pushNotification({
-          title: "Сертификат восстановлен",
-          message: `${certificate.code} · ${certificate.client}`,
-          persist: false,
-        });
+        setNotificationInbox((current) => current.filter((item) => item.id !== notification.id));
+        pushNotification({title: "Восстановление сертификата недоступно", persist: false});
       } else if (notification.undoAction?.type === "restore-package-template") {
         const packageItem = notification.undoAction.payload;
 
@@ -530,7 +516,7 @@ export function useClientAlerts({
         });
       }
     },
-    [pushNotification, setCertificates, setClientPackages, setNotificationInbox, setPackagesCatalog],
+    [pushNotification, setClientPackages, setNotificationInbox, setPackagesCatalog],
   );
 
   const openClientMessageTemplates = useCallback(

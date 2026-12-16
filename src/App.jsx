@@ -990,7 +990,6 @@ function App() {
     setAlertSnoozes,
     setClientAlertsOpen,
     setClientPackages,
-    setCertificates,
     setDismissedClientAlertIds,
     setNotificationInbox,
     setPackagesCatalog,

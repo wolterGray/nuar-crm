@@ -51,7 +51,7 @@ export const getEntityDeleteDialogContent = (pendingDelete) => {
     case entityDeleteTypes.certificate:
       return {
         confirmLabel: "Удалить",
-        message: `${entity.code} · ${entity.client} будет удалён. Остаток ${entity.remainingBalance} zł пропадёт из CRM.`,
+        message: `${entity.code} · ${entity.client} будет удалён. Остаток ${entity.remainingBalance} zł пропадёт из CRM.${entity.saleVisitId ? " Связанная операция будет удалена из кассового журнала." : ""}`,
         title: "Удалить сертификат?",
       };
     case entityDeleteTypes.messageTemplate:

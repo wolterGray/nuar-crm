@@ -109,7 +109,11 @@ export function useCertificateHandlers({
         let savedCertificate;
         try {
           const response = await updateCertificate(editingCertificate.id, certificate);
-          savedCertificate = response?.data ?? certificate;
+          const {saleVisit, ...updatedCertificate} = response?.data ?? certificate;
+          savedCertificate = updatedCertificate;
+          if (saleVisit) {
+            setVisits((current) => current.map((item) => item.id === saleVisit.id ? saleVisit : item));
+          }
         } catch (error) {
           pushNotification({
             title: "Сертификат не обновлён",
@@ -207,7 +211,11 @@ export function useCertificateHandlers({
   const performDeleteCertificate = useCallback(
     async (certificate) => {
       try {
-        await deleteCertificate(certificate.id, certificate.updatedAt);
+        const response = await deleteCertificate(certificate.id, certificate.updatedAt);
+        const deletedSaleVisitId = response?.data?.deletedSaleVisitId;
+        if (deletedSaleVisitId) {
+          setVisits((current) => current.filter((item) => item.id !== deletedSaleVisitId));
+        }
       } catch (error) {
         pushNotification({
           title: "Сертификат не удалён",
@@ -223,13 +231,9 @@ export function useCertificateHandlers({
       pushNotification({
         title: "Сертификат удалён",
         message: `${certificate.code} · ${certificate.client}`,
-        undoAction: {
-          type: "restore-certificate",
-          payload: certificate,
-        },
       });
     },
-    [pushNotification, setCertificates],
+    [pushNotification, setCertificates, setVisits],
   );
 
   return {

@@ -17,6 +17,13 @@ const {
   isCertificateCompletePayment,
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
+const {
+  assertCertificateSaleDaysOpen,
+  assertVisitIsNotCertificateSale,
+  buildCertificateSaleVisit,
+  certificateSaleTerms,
+  getLinkedCertificateSale,
+} = require('../services/certificateSale');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -920,7 +927,12 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
   let certificateData;
 
   try {
-    certificateData = buildCertificateData(certificatePayload);
+    certificateData = buildCertificateData({
+      ...certificatePayload,
+      payment: certificatePayload.payment ?? visitPayload.payment,
+      purchaseDate: cleanOptionalString(certificatePayload.purchaseDate) ?? cleanOptionalString(visitPayload.date) ??
+        new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Warsaw'}).format(new Date()),
+    });
     validateCertificateData(certificateData);
     validateVisitPayload(visitPayload);
 
@@ -934,17 +946,15 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'sell-certificate', async (tx) => {
       await assertAssetSaleScope(tx, req.auth, certificateData, 'certificate');
-      const certificate = await tx.certificate.create({ data: certificateData });
-      const saleVisitPayload = {
-        ...visitPayload,
-        certificateId: certificate.id,
-        recordType: 'operation',
-        service: visitPayload.service || 'Продажа сертификата',
-      };
-      await syncVisitPaymentClient(tx, certificate, saleVisitPayload);
-      const visit = await tx.visit.create({
-        data: buildVisitData(saleVisitPayload),
+      const buyerCheck = {...visitPayload};
+      await syncVisitPaymentClient(tx, certificateData, buyerCheck);
+      await assertCertificateSaleDaysOpen(tx, certificateData.purchaseDate);
+      const certificate = await tx.certificate.create({data: certificateData});
+      const saleVisitPayload = buildCertificateSaleVisit(certificate, {
+        employeeId: visitPayload.employeeId,
+        master: visitPayload.master,
       });
+      const visit = await tx.visit.create({data: buildVisitData(saleVisitPayload)});
       const certificatePayloadWithSale =
         certificate.payload && typeof certificate.payload === 'object'
           ? certificate.payload
@@ -1079,19 +1089,42 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
       assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
       await assertHistoricalSale(tx, previous, data, 'certificate');
       const previousPayload = objectPayload(previous.payload);
-      const saved = await updateWithVersion(tx.certificate, {
-        data: {
-          ...data,
-          saleVisitId: previous.saleVisitId,
-          usedDate: previous.usedDate,
-          payload: {
-            ...previousPayload,
-            ...data.payload,
-            saleVisitId: previous.saleVisitId ?? previousPayload.saleVisitId ?? null,
-            usedDate: previous.usedDate ?? previousPayload.usedDate ?? null,
-          },
-          updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
+      const changes = {
+        ...data,
+        employeeId: Object.hasOwn(req.body ?? {}, 'employeeId') ? data.employeeId : previous.employeeId,
+        payment: data.payment ?? previous.payment,
+        purchaseDate: data.purchaseDate ?? previous.purchaseDate,
+        saleVisitId: previous.saleVisitId,
+        usedDate: previous.usedDate,
+        payload: {
+          ...previousPayload,
+          ...data.payload,
+          saleVisitId: previous.saleVisitId ?? previousPayload.saleVisitId ?? null,
+          usedDate: previous.usedDate ?? previousPayload.usedDate ?? null,
         },
+        updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
+      };
+      const next = {...previous, ...changes};
+      const currentTerms = certificateSaleTerms(previous);
+      const nextTerms = certificateSaleTerms(next);
+      const buyer = getClientReference(previous);
+      const nextBuyer = getClientReference(next);
+      const termsChanged = JSON.stringify(currentTerms) !== JSON.stringify(nextTerms) ||
+        buyer.id !== nextBuyer.id || buyer.name !== nextBuyer.name ||
+        previous.employeeId !== next.employeeId || previousPayload.master !== changes.payload.master;
+      const linkedSale = termsChanged ? await getLinkedCertificateSale(tx, previous) : null;
+      let saleVisit;
+      if (linkedSale) {
+        const updatedSale = buildCertificateSaleVisit(next, objectPayload(linkedSale.payload));
+        await assertCertificateSaleDaysOpen(tx, currentTerms.date, getVisitPayloadForDayClose(linkedSale).date, nextTerms.date);
+        saleVisit = await tx.visit.update({where: {id: linkedSale.id}, data: buildVisitData(updatedSale)});
+        await recordAuditLog(tx, req, {
+          action: 'update certificate sale payment', before: withStoredId(linkedSale),
+          after: withStoredId(saleVisit), entity: 'Visit', entityId: saleVisit.id,
+        });
+      }
+      const saved = await updateWithVersion(tx.certificate, {
+        data: changes,
         id,
         payload: {expectedUpdatedAt: previous.updatedAt},
       });
@@ -1102,7 +1135,7 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
         entity: 'Certificate',
         entityId: saved.id,
       });
-      return withStoredId(saved);
+      return {...withStoredId(saved), ...(saleVisit ? {saleVisit: withStoredId(saleVisit)} : {})};
     }, {runTransaction: runSerializableTransaction});
     await sendAssetSale(req, res, result, replayed, 'certificate');
   } catch (err) {
@@ -1120,6 +1153,19 @@ router.delete('/certificates/:id', requirePackageFinanceManage, async (req, res)
       const previous = await tx.certificate.findUnique({where: {id}});
       await assertAssetSaleScope(tx, req.auth, previous, 'certificate');
       await assertHistoricalSale(tx, previous, null, 'certificate');
+      const linkedSale = await getLinkedCertificateSale(tx, previous);
+      if (linkedSale) {
+        await assertCertificateSaleDaysOpen(tx, previous.purchaseDate, getVisitPayloadForDayClose(linkedSale).date);
+        await assertStandaloneVisitMutation(tx, linkedSale);
+        await assertNoActiveAssetUsage(tx, linkedSale);
+        await assertVisitCanBeRemoved(tx, linkedSale.id);
+        await removeUnpaidEmployeeEarningForVisit(tx, req, linkedSale.id);
+        await tx.visit.delete({where: {id: linkedSale.id}});
+        await recordAuditLog(tx, req, {
+          action: 'delete certificate sale payment', before: withStoredId(linkedSale),
+          after: null, entity: 'Visit', entityId: linkedSale.id,
+        });
+      }
       const deleted = await deleteWithVersion(tx.certificate, {
         expectedUpdatedAt: getRequestVersion(req),
         id,
@@ -1131,7 +1177,7 @@ router.delete('/certificates/:id', requirePackageFinanceManage, async (req, res)
         entity: 'Certificate',
         entityId: deleted.id,
       });
-      return withStoredId(deleted);
+      return {...withStoredId(deleted), deletedSaleVisitId: linkedSale?.id ?? null};
     }, {runTransaction: runSerializableTransaction});
     await sendAssetSale(req, res, result, replayed, 'certificate', {deleted: true});
   } catch (err) {
@@ -1438,6 +1484,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       if (newUsesPackage || newUsesCertificate) await assertJournalPaymentClientAccess(tx, req.auth, visitPayload);
 
       await assertStandaloneVisitMutation(tx, visit);
+      await assertVisitIsNotCertificateSale(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
 
       const [packageUsages, certificateUsages] = await Promise.all([
@@ -1576,6 +1623,7 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
       }
 
       await assertStandaloneVisitMutation(tx, visit);
+      await assertVisitIsNotCertificateSale(tx, visit);
 
       assertRecordVersion(visit, getRequestVersion(req));
 
@@ -1726,6 +1774,7 @@ router.put('/visits/journal/:id', async (req, res) => {
       }
       await assertJournalWriteAccess(tx, req.auth, payload, before);
       await assertStandaloneVisitMutation(tx, before);
+      await assertVisitIsNotCertificateSale(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       assertNoAssetPayment(payload);
       const updated = await updateWithVersion(tx.visit, {
@@ -1766,6 +1815,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-journal-visit', async (tx) => {
       const before = await tx.visit.findUnique({ where: { id } });
       await assertStandaloneVisitMutation(tx, before);
+      await assertVisitIsNotCertificateSale(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
