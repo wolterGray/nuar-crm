@@ -148,7 +148,8 @@ const getVisitPayloadForDayClose = (visit) => {
   return {
     ...payload,
     id: visit?.id,
-    date: payload.date ?? formatDateForDayClose(visit?.scheduledAt),
+    date: payload.date || payload.inputDate || formatDateForDayClose(visit?.scheduledAt),
+    recordType: visit?.recordType ?? payload.recordType,
     master: payload.master ?? payload.masterName ?? payload.employeeName ?? visit?.employee?.name ?? '',
     secondaryMaster: payload.secondaryMaster ?? payload.secondMaster ?? payload.parallelMaster ?? '',
     employeeId: payload.employeeId ?? visit?.employeeId ?? visit?.employee?.id ?? null,
@@ -398,33 +399,30 @@ const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visit
     Object.keys(paymentsByMethod).map((key) => [key, 0]),
   );
 
-  for (const visit of [...completedAppointments, ...incomeOperations]) {
-    const received = getDayCloseVisitReceivedAmount(visit);
-    if (visit.recordType === 'operation' && visit.certificateId && normalizeDayCloseText(visit.payment) === 'наличные + карта') {
-      const split = {
-        cash: Math.max(0, dayCloseToFinanceNumber(visit.cashAmount)),
-        card: Math.max(0, dayCloseToFinanceNumber(visit.cardAmount)),
-      };
-      if (received > 0 && Math.round((split.cash + split.card) * 100) === Math.round(received * 100)) {
-        for (const [method, amount] of Object.entries(split)) {
-          if (amount > 0) {
-            paymentsByMethod[method] += amount;
-            paymentRecordsByMethod[method] += 1;
-          }
-        }
-        continue;
+  const addPayment = (method, amount) => {
+    paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + amount;
+    paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
+  };
+
+  const addReceipt = (record, received) => {
+    if (normalizeDayCloseText(record.payment) === 'наличные + карта') {
+      const cash = Math.max(0, dayCloseToFinanceNumber(record.cashAmount));
+      const card = Math.max(0, dayCloseToFinanceNumber(record.cardAmount));
+      if (received > 0 && Math.round((cash + card) * 100) === Math.round(received * 100)) {
+        if (cash > 0) addPayment('cash', cash);
+        if (card > 0) addPayment('card', card);
+        return;
       }
     }
-    const method = normalizeDayClosePaymentMethod(visit.payment);
-    paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + received;
-    paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
+    addPayment(normalizeDayClosePaymentMethod(record.payment), received);
+  };
+
+  for (const visit of [...completedAppointments, ...incomeOperations]) {
+    addReceipt(visit, getDayCloseVisitReceivedAmount(visit));
   }
 
   for (const item of clientPackages) {
-    const method = normalizeDayClosePaymentMethod(item.payment);
-    paymentsByMethod[method] =
-      (paymentsByMethod[method] ?? 0) + Math.max(0, dayCloseToFinanceNumber(item.price));
-    paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
+    addReceipt(item, Math.max(0, dayCloseToFinanceNumber(item.price)));
   }
 
   const serviceReceived = completedAppointments.reduce(

@@ -1,5 +1,6 @@
 const {validationError} = require('../utils/crudHelpers');
 const {normalizeDayCloseDate, objectPayload} = require('../utils/financeHelpers');
+const {assertPaymentDaysOpen} = require('./closedShiftPayments');
 const {getClientReference, matchesVisitClient} = require('./visitAssetPayments');
 
 const CERTIFICATE_SALE_SERVICE = 'Продажа сертификата';
@@ -88,18 +89,8 @@ const assertVisitIsNotCertificateSale = async (tx, visit) => {
   if (linked) throw saleLinkConflict();
 };
 
-const assertCertificateSaleDaysOpen = async (tx, ...dates) => {
-  const normalized = [...new Set(dates.map(normalizeDayCloseDate).filter(Boolean))];
-  if (!normalized.length) return;
-  const closed = await tx.dayCloseRecord.findFirst({
-    where: {date: {in: normalized}},
-    select: {id: true},
-  });
-  if (closed) {
-    throw Object.assign(new Error('Смена закрыта. Откройте её перед правкой продажи сертификата.'),
-      {code: 'CERTIFICATE_SALE_SHIFT_CLOSED', status: 409});
-  }
-};
+const assertCertificateSaleDaysOpen = (tx, ...dates) =>
+  assertPaymentDaysOpen(tx, dates, 'CERTIFICATE_SALE_SHIFT_CLOSED');
 
 module.exports = {
   assertCertificateSaleDaysOpen,

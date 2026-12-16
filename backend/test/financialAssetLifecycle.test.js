@@ -41,3 +41,30 @@ test('certificate sale derives its amount from the certificate and splits the da
   assert.equal(summary.receivedRevenue, 150);
   assert.throws(() => buildCertificateSaleVisit({...certificate, nominal: 120}), {status: 422});
 });
+
+test('day close splits mixed visits and package sales and protects recorded totals', async () => {
+  const {buildServerDayCloseJournal} = require('../utils/financeHelpers');
+  const {assertVisitShiftOpen, assertPackageSaleShiftOpen} = require('../services/closedShiftPayments');
+  const visit = {payload: {date: '2034-05-01', status: 'completed', amount: 150,
+    payment: 'Наличные + карта', cashAmount: 50, cardAmount: 100}};
+  const pack = {purchaseDate: '2034-05-01', price: 250, payment: 'Наличные + карта',
+    payload: {cashAmount: 100, cardAmount: 150}};
+  const summary = buildServerDayCloseJournal({visits: [visit.payload], clientPackages: [
+    {...pack, ...pack.payload},
+  ]});
+  assert.equal(summary.cashReceived, 150);
+  assert.equal(summary.cardReceived, 250);
+  assert.equal(summary.receivedRevenue, 400);
+
+  const checks = [];
+  const tx = {dayCloseRecord: {findFirst: async ({where}) => {
+    checks.push(where.date.in);
+    return where.date.in.includes('2034-05-01') ? {id: 1} : null;
+  }}};
+  const closed = {status: 409, code: 'PAYMENT_SHIFT_CLOSED'};
+  await assertVisitShiftOpen(tx, visit, {payload: {...visit.payload, note: 'Metadata correction'}});
+  assert.deepEqual(checks, []);
+  await assert.rejects(assertVisitShiftOpen(tx, visit, {payload: {...visit.payload, date: '2034-05-02'}}), closed);
+  assert.deepEqual(checks[0], ['2034-05-01', '2034-05-02']);
+  await assert.rejects(assertPackageSaleShiftOpen(tx, pack, {...pack, payload: {cashAmount: 150, cardAmount: 100}}), closed);
+});

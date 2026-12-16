@@ -481,6 +481,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Deletion confirmation identifies the linked cash operation and the UI removes it after the server confirms the transaction. Removed the certificate undo action that only restored local UI state.
 - Authenticated checks on isolated PostgreSQL covered sale terms, split totals, blocked direct journal changes, shift close and reopen, retries, and atomic deletion. Previous asset and payment scenarios passed. ESLint, 475 frontend tests, 208 backend tests, and the production build passed.
 
+### Closed shift payment safeguards (2026-12-16)
+
+- Journal payments, completed calendar visits, and package sales check affected shift dates inside the financial transaction. A closed source or destination date blocks changes that alter recorded financial contributions. Notes and changes to unpaid calendar entries remain available.
+- Completed visit payments use the booking date. Shift summaries count valid mixed payments separately as cash and card for visits, journal operations, and package sales.
+- Authenticated checks on isolated PostgreSQL covered closed-day creation, edits, transfers and deletion, reopening, note edits, planned appointments, split totals, and competing close and payment requests. Certificate cash, asset payments, and payroll checks also passed. ESLint, 475 frontend tests, 209 backend tests, and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

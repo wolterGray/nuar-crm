@@ -24,6 +24,7 @@ const {
   certificateSaleTerms,
   getLinkedCertificateSale,
 } = require('../services/certificateSale');
+const {assertPackageSaleShiftOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -789,6 +790,7 @@ router.post('/client-packages', requirePackageFinanceManage, async (req, res) =>
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-client-package', async (tx) => {
       await assertAssetSaleScope(tx, req.auth, data, 'package');
+      await assertPackageSaleShiftOpen(tx, null, data);
       const saved = await tx.clientPackage.create({
         data: {...data, writeOffHistory: [], payload: {...data.payload, writeOffHistory: []}},
       });
@@ -846,6 +848,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
       await assertAssetSaleScope(tx, req.auth, data, 'package');
       assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
       await assertHistoricalSale(tx, previous, data, 'package');
+      await assertPackageSaleShiftOpen(tx, previous, data);
       const writeOffHistory = previous.writeOffHistory ?? previous.payload?.writeOffHistory ?? [];
       const saved = await updateWithVersion(tx.clientPackage, {
         data: {
@@ -883,6 +886,7 @@ router.delete('/client-packages/:id', requirePackageFinanceManage, async (req, r
       const previous = await tx.clientPackage.findUnique({ where: { id } });
       await assertAssetSaleScope(tx, req.auth, previous, 'package');
       await assertHistoricalSale(tx, previous, null, 'package');
+      await assertPackageSaleShiftOpen(tx, previous);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(previous, expectedUpdatedAt);
       await removeUnpaidEmployeeEarningForClientPackage(tx, req, id);
@@ -1376,6 +1380,7 @@ router.post('/visits/journal/financial', async (req, res) => {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-journal-financial-visit', async (tx) => {
       await assertJournalWriteAccess(tx, req.auth, visitPayload);
       await assertJournalPaymentClientAccess(tx, req.auth, visitPayload);
+      await assertVisitShiftOpen(tx, null, buildVisitData(visitPayload));
       const visit = await tx.visit.create({ data: buildVisitData(visitPayload) });
       let clientPackage = null;
       let clientPackageUsage = null;
@@ -1487,6 +1492,7 @@ router.put('/visits/journal/:id/financial', async (req, res) => {
       await assertVisitIsNotCertificateSale(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(visitPayload.expectedUpdatedAt ?? visitPayload.updatedAt));
 
+      await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
         tx.certificateUsage.findMany({ where: { visitId } }),
@@ -1624,6 +1630,7 @@ router.post('/visits/journal/:id/delete-financial', requirePermission(PERMISSION
 
       await assertStandaloneVisitMutation(tx, visit);
       await assertVisitIsNotCertificateSale(tx, visit);
+      await assertVisitShiftOpen(tx, visit);
 
       assertRecordVersion(visit, getRequestVersion(req));
 
@@ -1722,6 +1729,7 @@ router.post('/visits/journal', async (req, res) => {
   try {
     const { replayed, result } = await executeIdempotentMutation(prisma, req, 'create-journal-visit', async (tx) => {
       await assertJournalWriteAccess(tx, req.auth, payload);
+      await assertVisitShiftOpen(tx, null, buildVisitData(payload));
       const visit = await tx.visit.create({ data: buildVisitData(payload) });
       if (payload.status === 'completed') {
         await syncEmployeeEarningForCompletedVisit(tx, req, visit);
@@ -1739,7 +1747,7 @@ router.post('/visits/journal', async (req, res) => {
         entityId: visit.id,
       });
       return data;
-    });
+    }, {runTransaction: runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({ success: true, data: visitResponse(result, req.auth) });
   } catch (err) {
@@ -1777,6 +1785,7 @@ router.put('/visits/journal/:id', async (req, res) => {
       await assertVisitIsNotCertificateSale(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       assertNoAssetPayment(payload);
+      await assertVisitShiftOpen(tx, before, buildVisitData(payload));
       const updated = await updateWithVersion(tx.visit, {
         data: buildVisitData(payload),
         id,
@@ -1816,6 +1825,7 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
       const before = await tx.visit.findUnique({ where: { id } });
       await assertStandaloneVisitMutation(tx, before);
       await assertVisitIsNotCertificateSale(tx, before);
+      await assertVisitShiftOpen(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);

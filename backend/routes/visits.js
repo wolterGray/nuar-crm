@@ -12,9 +12,11 @@ const {
   isPackageCompletePayment,
 } = require('../services/visitAssetPayments');
 const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
+const {assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {normalizeDayCloseDate} = require('../utils/financeHelpers');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {
   assertRecordVersion,
@@ -320,6 +322,12 @@ const buildVisitData = ({expectedUpdatedAt: _expectedUpdatedAt, updatedAt: _upda
   recordType: cleanOptionalString(payload?.recordType),
   payload,
 });
+
+const useCalendarPaymentDate = (visit, date) => {
+  if (!date) return;
+  visit.inputDate = normalizeDayCloseDate(date);
+  if (normalizeDayCloseDate(visit.date) !== visit.inputDate) visit.date = date;
+};
 
 const validateVisitPayload = (payload) => {
   assertNonNegative(payload?.amount, 'amount');
@@ -714,6 +722,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
         if (!(await matchesVisitClient(tx, getClientReference(linkedVisit), getClientReference(data)))) {
           await assertNoActiveAssetUsage(tx, linkedVisit);
         }
+        await assertVisitShiftOpen(tx, linkedVisit, {...linkedVisit, ...data});
         await tx.visit.update({where: {id: linkedVisit.id}, data});
       }
 
@@ -782,6 +791,7 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
             {status: 409},
           );
         }
+        await assertVisitShiftOpen(tx, currentLinkedVisit);
         await assertVisitCanBeRemoved(tx, currentLinkedVisit.id);
         await reverseEarnForVisit(tx, currentLinkedVisit, {
           createdById: getActorUserId(req),
@@ -1020,6 +1030,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
       assertCashOperationAccess(req.auth, visit);
+      await assertVisitShiftOpen(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
       let restoredClientPackages = [];
@@ -1380,6 +1391,8 @@ router.post('/visits/complete', async (req, res) => {
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
       if (usesPackage || usesCertificate) await syncVisitPaymentClient(tx, calendarEntry, visitPayload);
+      useCalendarPaymentDate(visitPayload, calendarEntry.date ?? calendarEntry.payload?.date);
+      await assertVisitShiftOpen(tx, existingVisit, buildVisitData(visitPayload));
       let visit = existingVisit;
       if (!visit) {
         [visit] = await tx.visit.createManyAndReturn({
@@ -1759,8 +1772,9 @@ router.post('/visits/update-completed', async (req, res) => {
       ) {
         await assertCalendarEntryAvailable(tx, nextCalendarPayload, calendarEntryId);
       }
-      visitPayload.inputDate = nextCalendarPayload.date;
+      useCalendarPaymentDate(visitPayload, nextCalendarPayload.date);
       visitPayload.time = nextCalendarPayload.time;
+      await assertVisitShiftOpen(tx, visit, buildVisitData(visitPayload));
 
       const [packageUsages, certificateUsages] = await Promise.all([
         tx.clientPackageUsage.findMany({ where: { visitId } }),
@@ -2084,6 +2098,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
 
       const visit = await findLinkedCalendarVisit(tx, calendarEntry, requestedVisitId);
       assertCashOperationAccess(req.auth, visit);
+      await assertVisitShiftOpen(tx, visit);
       assertRecordVersion(visit, parseRecordVersion(body.expectedVisitUpdatedAt, 'expectedVisitUpdatedAt'));
 
       const calendarEntryPatch = employee && body.calendarEntryPatch
@@ -2420,10 +2435,13 @@ router.put('/visits/:id', async (req, res) => {
       await assertStandaloneVisitMutation(tx, current);
       await assertVisitIsNotCertificateSale(tx, current);
       await assertNoActiveAssetUsage(tx, current);
+      const data = {clientId, serviceId, employeeId, scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined, notes};
+      const suppliedFields = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
+      await assertVisitShiftOpen(tx, current, {...current, ...suppliedFields});
       const saved = await updateWithVersion(tx.visit, {
         id,
         payload: req.body,
-        data: {clientId, serviceId, employeeId, scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined, notes},
+        data,
       });
       await recordAuditLog(tx, req, {action: 'update visit', after: withStoredId(saved), before: withStoredId(current), entity: 'Visit', entityId: id});
       return saved;
@@ -2452,6 +2470,7 @@ router.delete('/visits/:id', requirePermission(PERMISSIONS.CALENDAR_DELETE), asy
       assertCashOperationAccess(req.auth, before);
       await assertStandaloneVisitMutation(tx, before);
       await assertVisitIsNotCertificateSale(tx, before);
+      await assertVisitShiftOpen(tx, before);
       await assertNoActiveAssetUsage(tx, before);
       const expectedUpdatedAt = getRequestVersion(req);
       assertRecordVersion(before, expectedUpdatedAt);
