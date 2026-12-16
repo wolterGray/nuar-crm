@@ -9,7 +9,6 @@ import {patchNote} from "../api/notes.js";
 import {
   buildMovedTask,
   getChecklistProgress,
-  getTaskAssigneeId,
   getTaskDueDate,
   getTaskPayload,
   getTaskPriorityLabel,
@@ -42,6 +41,16 @@ const getEmployeeName = (employees, id) =>
   employees.find((employee) => String(employee.id) === String(id))?.name ?? "";
 
 const getTaskStorageId = (task) => task?.baseId ?? task?.id;
+
+const applyTaskSave = (tasks, saved, demotedTasks = []) => {
+  const updates = new Map([...demotedTasks, saved].map((task) => [String(task.id), task]));
+  const next = tasks.map((task) => {
+    const updated = updates.get(String(task.id));
+    if (!updated || Date.parse(task.updatedAt) > Date.parse(updated.updatedAt)) return task;
+    return updated;
+  });
+  return tasks.some((task) => String(task.id) === String(saved.id)) ? next : [saved, ...next];
+};
 
 const ACQUISITION_TASK_TEMPLATES = [
   {
@@ -335,8 +344,11 @@ export function useTaskHandlers({
       }
 
       let savedTask;
+      let demotedTasks;
       const task = {
-        ...(storageTaskId ? {id: storageTaskId} : {}),
+        ...(storageTaskId
+          ? {id: storageTaskId, updatedAt: editingTask.baseUpdatedAt ?? editingTask.updatedAt}
+          : {}),
         type,
         title,
         dueDate: "",
@@ -431,17 +443,13 @@ export function useTaskHandlers({
             title,
           });
           const nextPayload = getTaskPayload(nextTask);
-          nextTask = {
-            ...nextTask,
-            payload: {
-              ...nextPayload,
-              isMain: payload.isMain,
-              mainDate: payload.isMain ? targetDate : nextPayload.mainDate === date ? "" : nextPayload.mainDate,
-            },
-          };
+          if (!payload.isMain && normalizeInputDate(nextPayload.mainDate ?? nextPayload.dueDate ?? nextTask.dueDate) === date) {
+            nextTask = {...nextTask, payload: {...nextPayload, isMain: false}};
+          }
           try {
             const response = await updateTask(baseId, {...nextTask, id: baseId});
             savedTask = response?.data ?? {...nextTask, id: baseId};
+            demotedTasks = response?.demotedTasks;
           } catch (error) {
             pushNotification({
               title: "Задача не сохранена",
@@ -451,9 +459,7 @@ export function useTaskHandlers({
             return;
           }
 
-          setTasks((current) =>
-            current.map((item) => (String(item.id) === String(baseId) ? savedTask : item)),
-          );
+          setTasks((current) => applyTaskSave(current, savedTask, demotedTasks));
           setTaskModalOpen(false);
           setEditingTask(null);
           pushNotification({title: "Задача сохранена", message: savedTask.title});
@@ -465,6 +471,7 @@ export function useTaskHandlers({
           ? await updateTask(storageTaskId, task)
           : await createTask(task);
         savedTask = response?.data ?? task;
+        demotedTasks = response?.demotedTasks;
       } catch (error) {
         pushNotification({
           title: type === "note" ? "Заметка не сохранена" : "Задача не сохранена",
@@ -474,11 +481,7 @@ export function useTaskHandlers({
         return;
       }
 
-      setTasks((current) =>
-        isEditingExisting
-          ? current.map((item) => (String(item.id) === String(savedTask.id) ? savedTask : item))
-          : [savedTask, ...current],
-      );
+      setTasks((current) => applyTaskSave(current, savedTask, demotedTasks));
       setTaskModalOpen(false);
       setEditingTask(null);
       pushNotification({
@@ -669,12 +672,11 @@ export function useTaskHandlers({
           ...getTaskPayload(task),
           templateArchived: archived === true,
         },
-        updatedAt: new Date().toISOString(),
       };
       try {
         const response = await updateTask(storageTaskId, nextTask);
         const savedTask = response?.data ?? nextTask;
-        setTasks((current) => current.map((item) => String(item.id) === String(storageTaskId) ? savedTask : item));
+        setTasks((current) => applyTaskSave(current, savedTask, response?.demotedTasks));
         pushNotification({
           title: archived ? "Шаблон перенесён в архив" : "Шаблон активирован",
           message: task.title,
@@ -939,8 +941,7 @@ export function useTaskHandlers({
         return false;
       }
 
-      const assigneeId = getTaskAssigneeId(task);
-      const patchedTask = task.isVirtualOccurrence
+      const nextTask = task.isVirtualOccurrence
         ? patchOccurrence(task, date, {isMain: true})
         : {
             ...task,
@@ -950,22 +951,10 @@ export function useTaskHandlers({
               mainDate: date,
             },
           };
-      const nextTask = task.isVirtualOccurrence
-        ? {
-            ...patchedTask,
-            payload: {
-              ...getTaskPayload(patchedTask),
-              isMain: true,
-              mainDate: date,
-            },
-          }
-        : patchedTask;
       const storageTaskId = getTaskStorageId(task);
-      let savedTask;
-
       try {
-        const response = await updateTask(storageTaskId, nextTask);
-        savedTask = response?.data ?? nextTask;
+        const response = await updateTask(storageTaskId, {...nextTask, mainTaskDate: date});
+        setTasks((current) => applyTaskSave(current, response?.data ?? nextTask, response?.demotedTasks));
       } catch (error) {
         pushNotification({
           title: "Главная задача не сохранена",
@@ -975,20 +964,6 @@ export function useTaskHandlers({
         return false;
       }
 
-      setTasks((current) =>
-        current.map((item) => {
-          const payload = getTaskPayload(item);
-          const sameDate = payload.mainDate === date;
-          const sameAssignee = String(payload.assigneeId ?? "") === String(assigneeId ?? "");
-          if (sameDate && sameAssignee && String(item.id) !== String(task.baseId ?? task.id)) {
-            return {...item, payload: {...payload, isMain: false}};
-          }
-          if (String(item.id) === String(storageTaskId)) {
-            return savedTask;
-          }
-          return item;
-        }),
-      );
       pushNotification({title: "Главная задача дня назначена", message: task.title});
     },
     [pushNotification, setTasks],
@@ -1008,10 +983,9 @@ export function useTaskHandlers({
 
       const nextTask = buildMovedTask(task, date);
       const storageTaskId = getTaskStorageId(task);
-      let savedTask;
       try {
         const response = await updateTask(storageTaskId, nextTask);
-        savedTask = response?.data ?? nextTask;
+        setTasks((current) => applyTaskSave(current, response?.data ?? nextTask, response?.demotedTasks));
       } catch (error) {
         pushNotification({
           title: "Задача не перенесена",
@@ -1021,11 +995,6 @@ export function useTaskHandlers({
         return;
       }
 
-      setTasks((current) =>
-        current.map((item) =>
-          String(item.id) === String(storageTaskId) ? savedTask : item,
-        ),
-      );
       pushNotification({title: "Задача перенесена", message: `${task.title} → ${date}`});
       return true;
     },

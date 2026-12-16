@@ -8,6 +8,8 @@ const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
 const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
+const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
 const {recordAuditLog} = require('../services/loggingService');
 const {
   assertRecordVersion,
@@ -126,12 +128,6 @@ const toDate = (date) => {
 const objectPayload = (value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
-const getTaskPlannerPayload = (value) => {
-  const raw = objectPayload(value?.payload ?? value);
-  const nested = objectPayload(raw.payload);
-  return Object.keys(nested).length ? { ...raw, ...nested } : raw;
-};
-
 const buildTaskPayload = (payload) => {
   const explicitPayload = objectPayload(payload?.payload);
   return Object.keys(explicitPayload).length ? explicitPayload : objectPayload(payload);
@@ -156,39 +152,43 @@ const buildTaskData = (payload) => ({
   payload: buildTaskPayload(payload),
 });
 
-const clearOtherMainTasks = async (tx, savedTask) => {
-  const savedPayload = getTaskPlannerPayload(savedTask);
-  if (savedPayload.isMain !== true || !savedPayload.mainDate) return;
+const getNextTaskUpdatedAt = (task) => new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
 
-  const mainDate = String(savedPayload.mainDate);
-  const assigneeId = String(savedPayload.assigneeId ?? '');
+const clearOtherMainTasks = async (tx, savedTask, previousTask, selectedDate) => {
+  const assigneeId = getTaskAssigneeId(savedTask);
+  const previousDates = new Set(
+    getTaskAssigneeId(previousTask) === assigneeId ? getMainTaskDates(previousTask) : [],
+  );
+  const addedDates = new Set(getMainTaskDates(savedTask).filter((date) => date === selectedDate || !previousDates.has(date)));
+  if (!addedDates.size) return [];
+
   const records = await tx.task.findMany({
-    where: { id: { not: savedTask.id } },
-    select: { id: true, payload: true },
+    where: {id: {not: savedTask.id}, OR: [{type: null}, {type: {not: 'note'}}]},
+    select: {id: true, type: true, status: true, dueDate: true, payload: true, updatedAt: true},
   });
-  const updates = records
-    .filter((record) => {
-      const payload = getTaskPlannerPayload(record);
-      return (
-        payload.isMain === true &&
-        String(payload.mainDate ?? '') === mainDate &&
-        String(payload.assigneeId ?? '') === assigneeId
-      );
-    })
-    .map((record) => {
-      const rawPayload = objectPayload(record.payload);
-      const nestedPayload = objectPayload(rawPayload.payload);
-      const nextPayload = Object.keys(nestedPayload).length
-        ? { ...rawPayload, payload: { ...nestedPayload, isMain: false } }
-        : { ...rawPayload, isMain: false };
-      return tx.task.update({
-        where: { id: record.id },
-        data: { payload: nextPayload },
-      });
+  const updates = [];
+  for (const record of records) {
+    if (getTaskAssigneeId(record) !== assigneeId) continue;
+    const dates = new Set(getMainTaskDates(record).filter((date) => addedDates.has(date)));
+    if (!dates.size) continue;
+    const updated = await tx.task.update({
+      where: {id: record.id},
+      data: {payload: clearTaskMainDates(record, dates), updatedAt: getNextTaskUpdatedAt(record)},
     });
-
-  await Promise.all(updates);
+    updates.push(withStoredId(updated));
+  }
+  return updates;
 };
+
+const sendTaskSave = (res, {replayed, result}) => {
+  // Older mutation receipts contain only the saved task.
+  const [data, demotedTasks] = Array.isArray(result) ? result : [result, []];
+  if (replayed) res.set('Idempotency-Replayed', 'true');
+  return res.json({success: true, data, demotedTasks});
+};
+
+const canEditTask = (auth, task) =>
+  isNote(task) ? canAccessNote(auth, task) : hasPermission(auth, PERMISSIONS.TASKS_MANAGE);
 
 const buildWaitlistEntryData = (payload) => ({
   clientId: payload?.clientId ? Number(payload.clientId) : null,
@@ -416,14 +416,16 @@ router.post('/tasks', async (req, res) => {
   }
 
   try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
+    const mutation = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
       const saved = await tx.task.create({data});
-      await clearOtherMainTasks(tx, saved);
-      await recordAuditLog(tx, req, {action: 'create task', after: saved, entity: 'Task', entityId: saved.id});
-      return withStoredId(saved);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+      const demotedTasks = await clearOtherMainTasks(tx, saved);
+      await recordAuditLog(tx, req, {
+        action: 'create task', after: saved, entity: 'Task', entityId: saved.id,
+        metadata: {demotedTaskIds: demotedTasks.map(({id}) => id)},
+      });
+      return [withStoredId(saved), demotedTasks];
+    }, {runTransaction: runSerializableTransaction});
+    sendTaskSave(res, mutation);
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -628,27 +630,37 @@ router.get('/tasks/:id', (req, res) => {
 });
 
 router.put('/tasks/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  const existing = await prisma.task.findUnique({where: {id}});
-  if (isNote(existing) && !canAccessNote(req.auth, existing)) return denyAccess(res);
-  if (!isNote(existing) && !hasPermission(req.auth, PERMISSIONS.TASKS_MANAGE)) return denyAccess(res);
-  let data = buildTaskData({ ...(req.body ?? {}), id });
-  if (isNote(existing)) {
-    data = {...data, payload: {...notePayload(existing), ...notePayload(data)}};
-  }
-  if (!data.title) {
-    return res.status(400).json({ success: false, error: 'Task title is required' });
-  }
+  const id = getRouteId(req, res);
+  if (id === null) return;
 
   try {
-    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-task', async (tx) => {
+    const target = await prisma.task.findUnique({where: {id}});
+    if (!canEditTask(req.auth, target)) return denyAccess(res);
+
+    const mutation = await executeIdempotentMutation(prisma, req, 'update-task', async (tx) => {
+      const existing = await tx.task.findUnique({where: {id}});
+      if (!existing) throw Object.assign(new Error('Task not found'), {status: 404});
+      if (!canEditTask(req.auth, existing)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
+      }
+      let data = {...buildTaskData({...req.body, id}), updatedAt: getNextTaskUpdatedAt(existing)};
+      if (isNote(existing) !== isNote(data)) {
+        throw Object.assign(new Error('Task type cannot be changed'), {status: 400});
+      }
+      if (isNote(existing)) {
+        data = {...data, payload: {...notePayload(existing), ...notePayload(data)}};
+      }
+      if (!data.title) throw Object.assign(new Error('Task title is required'), {status: 400});
+
       const saved = await updateWithVersion(tx.task, {data, id, payload: req.body});
-      await clearOtherMainTasks(tx, saved);
-      await recordAuditLog(tx, req, {action: 'update task', after: saved, before: existing, entity: 'Task', entityId: id});
-      return withStoredId(saved);
-    });
-    if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+      const demotedTasks = await clearOtherMainTasks(tx, saved, existing, req.body?.mainTaskDate);
+      await recordAuditLog(tx, req, {
+        action: 'update task', after: saved, before: existing, entity: 'Task', entityId: id,
+        metadata: {demotedTaskIds: demotedTasks.map(({id}) => id)},
+      });
+      return [withStoredId(saved), demotedTasks];
+    }, {runTransaction: runSerializableTransaction});
+    sendTaskSave(res, mutation);
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});

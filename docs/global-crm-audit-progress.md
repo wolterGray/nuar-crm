@@ -547,6 +547,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Card edits send the reviewed `updatedAt`. Quick stock changes write only the stock column and use the confirmed response to refresh the displayed quantity and version. Older clients can continue calling the existing supply update endpoint with their previous request shape.
 - Authenticated checks on isolated PostgreSQL covered restricted and manage views, low-stock notifications, saved procurement fields, stale writes and retry behavior. Chrome verified successive stock changes, stale card edits, and mobile stock changes at 393 CSS pixels. ESLint, 478 frontend tests, 219 backend tests and the production build passed.
 
+### Main task assignment in the work planner (2026-12-16)
+
+- Creating or updating a main task now resolves competing assignments for the same employee and date in one serializable transaction. Ordinary tasks and individual dates of recurring tasks share the rule. Other dates and their checklist data remain intact.
+- Task forms send the reviewed version. The planner applies the confirmed versions of the selected task and any tasks that lost the main marker. Older mutation receipts still replay their original task response.
+- Authenticated checks on isolated PostgreSQL covered concurrent creation and promotion, stale edits, separate employees and dates, archived templates, reselecting a legacy assignment, and retries. Chrome verified switching the main marker without a reload and follow-up saves on desktop and at 393 CSS pixels. ESLint, 478 frontend tests, 221 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
