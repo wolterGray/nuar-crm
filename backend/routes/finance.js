@@ -30,6 +30,8 @@ const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const { executeIdempotentMutation } = require('../services/idempotencyService');
 const {
+  EARNING_SOURCE_PACKAGE_SALE,
+  EARNING_SOURCE_VISIT,
   VISIT_WITH_EARNING_INCLUDE,
   assertVisitCanBeRemoved,
   removeUnpaidEmployeeEarningForClientPackage,
@@ -1219,12 +1221,29 @@ const loadDayCloseJournal = async (tx, date) => {
     tx.clientPackage.findMany(),
     tx.employee.findMany(),
   ]);
+  const dayVisits = visits.map(getVisitPayloadForDayClose)
+    .filter((visit) => isSameDayCloseDate(visit.date, date));
+  const dayClientPackages = clientPackages.map(getPackagePayloadForDayClose)
+    .filter((item) => isSameDayCloseDate(item.purchaseDate, date));
+  const [visitEarnings, packageSaleEarnings] = await Promise.all([
+    tx.employeeEarning.groupBy({
+      by: ['visitId'],
+      where: {visitId: {in: dayVisits.map((visit) => visit.id)}, sourceType: EARNING_SOURCE_VISIT},
+      _sum: {amount: true},
+    }),
+    tx.employeeEarning.groupBy({
+      by: ['clientPackageId'],
+      where: {clientPackageId: {in: dayClientPackages.map((item) => item.id)}, sourceType: EARNING_SOURCE_PACKAGE_SALE},
+      _sum: {amount: true},
+    }),
+  ]);
+
   return buildServerDayCloseJournal({
-    visits: visits.map(getVisitPayloadForDayClose)
-      .filter((visit) => isSameDayCloseDate(visit.date, date)),
-    clientPackages: clientPackages.map(getPackagePayloadForDayClose)
-      .filter((clientPackage) => isSameDayCloseDate(clientPackage.purchaseDate, date)),
+    visits: dayVisits,
+    clientPackages: dayClientPackages,
     employees: employees.map(withStoredId),
+    visitEarnings: new Map(visitEarnings.map((row) => [row.visitId, Number(row._sum.amount)])),
+    packageSaleEarnings: new Map(packageSaleEarnings.map((row) => [row.clientPackageId, Number(row._sum.amount)])),
   });
 };
 

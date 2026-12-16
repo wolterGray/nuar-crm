@@ -333,29 +333,6 @@ const getDayClosePackageSaleEmployeePayout = (clientPackage, employees = []) => 
   return Math.round(Math.max(0, dayCloseToFinanceNumber(clientPackage?.price)) * (rate / 100));
 };
 
-const getDayClosePackageVisitEmployeePayout = (visit = null, employees = [], clientPackages = []) => {
-  const packageItem = clientPackages.find(
-    (item) => String(item.id) === String(visit?.packageUsageId),
-  );
-  const totalVisits = dayCloseToFinanceNumber(packageItem?.totalVisits);
-  const packagePrice = dayCloseToFinanceNumber(packageItem?.price);
-  const sessionsUsed = Math.max(1, dayCloseToFinanceNumber(visit?.packageSessionsUsed) || 1);
-  const serviceName = String(visit?.service ?? visit?.serviceName ?? '').toLowerCase();
-  const isPair =
-    Boolean(visit?.isParallel) ||
-    Boolean(visit?.secondaryMaster) ||
-    Number(visit?.parallelParticipants) > 1 ||
-    isPairDayCloseService(serviceName);
-  const participantCount = isPair ? Math.max(2, Number(visit?.parallelParticipants) || 2) : 1;
-  const base =
-    packagePrice > 0 && totalVisits > 0
-      ? (packagePrice / totalVisits) * sessionsUsed
-      : getDayCloseDiscountedAmount(visit);
-  const rate = getDayCloseEmployeeRate(employees, visit?.master);
-
-  return Math.round(Math.max(0, base / participantCount) * (rate / 100));
-};
-
 const isDayCloseCompletedVisit = (visit) => {
   if (isDayCloseCancelledVisit(visit)) {
     return false;
@@ -375,7 +352,13 @@ const isDayCloseExpenseOperation = (visit) =>
     dayCloseToFinanceNumber(visit.extra) < 0 ||
     dayCloseToFinanceNumber(visit.amount) < 0);
 
-const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visits = [] }) => {
+const buildServerDayCloseJournal = ({
+  clientPackages = [],
+  employees = [],
+  packageSaleEarnings = new Map(),
+  visitEarnings = new Map(),
+  visits = [],
+}) => {
   const completedVisits = visits.filter(isDayCloseCompletedVisit);
   const completedAppointments = completedVisits.filter((visit) => visit.recordType !== 'operation');
   const financialOperations = completedVisits.filter((visit) => visit.recordType === 'operation');
@@ -454,18 +437,13 @@ const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visit
     0,
   );
   const packageSalePayouts = clientPackages.reduce(
-    (sum, item) => sum + getDayClosePackageSaleEmployeePayout(item, employees),
+    (sum, item) => sum + (packageSaleEarnings.get(item.id) ?? getDayClosePackageSaleEmployeePayout(item, employees)),
     0,
   );
-  const employeePayouts =
-    completedAppointments.reduce(
-      (sum, visit) =>
-        sum +
-        (isDayClosePackageVisit(visit)
-          ? getDayClosePackageVisitEmployeePayout(visit, employees, clientPackages)
-          : getDayCloseEmployeePayout(visit, employees)),
-      0,
-    ) + packageSalePayouts;
+  const visitPayouts = completedAppointments
+    .filter((visit) => !isDayClosePackageVisit(visit) && !isDayCloseBarterVisit(visit))
+    .reduce((sum, visit) => sum + (visitEarnings.get(visit.id) ?? getDayCloseEmployeePayout(visit, employees)), 0);
+  const employeePayouts = visitPayouts + packageSalePayouts;
   const receivedRevenue = serviceReceived + packageIncome + operationsIncome;
   const netProfit = receivedRevenue - platformCommission - employeePayouts - expenses;
 
@@ -776,7 +754,6 @@ module.exports = {
   getDayCloseEmployeeRate,
   getDayCloseEmployeePayout,
   getDayClosePackageSaleEmployeePayout,
-  getDayClosePackageVisitEmployeePayout,
   isDayCloseCompletedVisit,
   isDayCloseExpenseOperation,
   buildServerDayCloseJournal,

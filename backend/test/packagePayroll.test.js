@@ -5,7 +5,7 @@ const {
   buildPackageSaleEarningSnapshot,
   isCompletedEarningEligibleVisit,
 } = require('../services/employeeEarningsService');
-const {buildServerPayrollReport} = require('../utils/financeHelpers');
+const {buildServerDayCloseJournal, buildServerPayrollReport} = require('../utils/financeHelpers');
 
 test('package visit never creates a massage earning', async () => {
   const visit = {
@@ -73,4 +73,32 @@ test('payroll summary pays package sale but not package massage', () => {
   assert.equal(report.totals.servicePayout, 0);
   assert.equal(report.totals.packageSalePayout, 400);
   assert.equal(report.totals.totalPayout, 400);
+});
+
+test('shift profit uses recorded visit and sale earnings, with estimates for legacy records', () => {
+  const employees = [{id: 1, name: 'Max', commissionRate: 40}];
+  const visits = [
+    {id: 1, amount: 400, service: 'Masaż dla dwojga'},
+    {id: 2, amount: 100},
+    {id: 3, amount: 200, packageUsageId: 99, payment: 'Пакет'},
+    {id: 4, amount: 100, payment: 'Бартер'},
+    {id: 5, amount: 100},
+  ].map((visit) => ({master: 'Max', status: 'completed', payment: 'Cash', ...visit}));
+  const clientPackages = [
+    {id: 1, price: 250},
+    {id: 2, price: 100},
+    {id: 3, price: 100},
+  ].map((item) => ({master: 'Max', payment: 'Cash', ...item}));
+
+  const journal = buildServerDayCloseJournal({
+    employees,
+    visits,
+    clientPackages,
+    visitEarnings: new Map([[1, 145.67], [2, 0], [3, 500], [4, 500]]),
+    packageSaleEarnings: new Map([[1, 100.25], [2, 0]]),
+  });
+
+  assert.equal(journal.receivedRevenue, 1050);
+  assert.equal(journal.cashReceived, 1050);
+  assert.equal(journal.netProfit, 724.08);
 });

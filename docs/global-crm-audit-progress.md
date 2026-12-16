@@ -505,6 +505,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Shift reports and financial statistics assign only verified cash and card amounts to those methods. Tips and extras recorded outside a valid mixed split, plus receipts with a missing or inconsistent split, appear under mixed payments without a breakdown.
 - Authenticated checks on isolated PostgreSQL verified statistics, preview and close totals from the same API records, including legacy imports and explicit zero amounts. Prior certificate, shift and payroll scenarios passed. Chrome checked the mixed-payment line at 1280 and 393 CSS pixels. ESLint, 477 frontend tests, 211 backend tests and the production build passed.
 
+### Recorded earnings in shift profit (2026-12-16)
+
+- Shift previews and new closures calculate profit using the recorded visit and package-sale commissions. All recorded participants in a paired visit are included, and a recorded zero is preserved. Historical records without earnings use the existing rate-based estimate.
+- Package redemptions do not deduct an additional commission. The cashier response includes aggregate profit only, with no individual earning rows or rates.
+- Authenticated checks on isolated PostgreSQL covered unequal shares in paired visits, a subsequent change of rates, package sales and redemptions, legacy estimates, shift correction and reopening. The previous cash receipt, close and payroll scenarios passed. ESLint, 477 frontend tests, 212 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
