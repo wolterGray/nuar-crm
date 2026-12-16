@@ -565,6 +565,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The task details dialog uses the returned version for subsequent edits or transfers and keeps unsaved comments and results. The planner applies a retried transfer by task ID so the destination appears once.
 - Authenticated checks on isolated PostgreSQL covered source and date validation, required results, stale writes, same-key replay and concurrent transfers. Chrome verified consecutive transfers and draft preservation on desktop and a transfer at 393 CSS pixels. ESLint, 481 frontend tests, 224 backend tests and the production build passed.
 
+### Task completion and required results (2026-12-16)
+
+- Task creation and edits validate required results on the backend before completing a one-off task or an occurrence. Checklist transfers use the same result rule. Zero is a valid result. Historical completed records remain editable while their existing missing fields stay unchanged.
+- The planner and task alerts read the dated checklist, status and results. An explicit reopened occurrence takes precedence over a completed base task, and subsequent completion uses results saved for that date.
+- Authenticated checks on isolated PostgreSQL covered missing and zero results, independent dates, stale writes, legacy edits, reopening, and retry replay. Chrome verified the desktop completion dialog and mobile reopen and complete controls at 393 CSS pixels. ESLint, 482 frontend tests, 227 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

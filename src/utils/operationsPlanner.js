@@ -271,6 +271,14 @@ export const getTaskResultFields = (task = {}) => {
 export const getTaskOccurrenceRecord = (task = {}, date = getTaskDueDate(task)) =>
   getTaskPayload(task).occurrences?.[date] ?? {};
 
+export const getTaskResultValues = (task = {}) => objectPayload(
+  task?.occurrenceResults ?? getTaskOccurrenceRecord(task).results ??
+    (!isTaskRepeating(task) ? getTaskPayload(task).results : undefined),
+);
+
+export const getMissingTaskResults = (task, results = getTaskResultValues(task)) =>
+  getTaskResultFields(task).filter((field) => field.required && !String(results[field.id] ?? "").trim());
+
 export const getTaskAssigneeId = (task = {}) => {
   const record = taskRecord(task);
   return String(getTaskPayload(record).assigneeId ?? record.assigneeId ?? "").trim();
@@ -307,7 +315,7 @@ export const getTaskPriorityLabel = (task = {}) =>
 export const getTaskChecklist = (task = {}) => {
   const record = taskRecord(task);
   const payload = getTaskPayload(record);
-  const list = record.occurrenceChecklist ?? payload.checklist;
+  const list = record.occurrenceChecklist ?? getTaskOccurrenceRecord(record).checklist ?? payload.checklist;
   return Array.isArray(list)
     ? list.map((item, index) => ({
         done: item?.done === true,
@@ -326,10 +334,13 @@ export const getChecklistProgress = (task = {}) => {
   };
 };
 
-export const isTaskCompleted = (task = {}) =>
-  taskRecord(task).occurrenceStatus === "completed" ||
-  taskRecord(task).status === "completed" ||
-  taskRecord(task).completed === true;
+export const isTaskCompleted = (task = {}) => {
+  const record = taskRecord(task);
+  const occurrenceStatus = record.occurrenceStatus ?? getTaskOccurrenceRecord(record).status;
+  return occurrenceStatus
+    ? occurrenceStatus === "completed"
+    : record.status === "completed" || record.completed === true;
+};
 
 export const isTaskUnfinished = (task = {}) => {
   if (!task) return false;
@@ -422,6 +433,7 @@ export const createTaskOccurrence = (task = {}, date) => {
   const payload = getTaskPayload(record);
   const occurrence = payload.occurrences?.[date] ?? {};
   const checklist = occurrence.checklist ?? payload.checklist;
+  const status = occurrence.status ?? (record.completed === true ? "completed" : record.status ?? "active");
   return {
     ...record,
     baseCompleted: record.completed,
@@ -442,17 +454,18 @@ export const createTaskOccurrence = (task = {}, date) => {
     occurrenceDueTime: occurrence.dueTime ?? payload.dueTime ?? "",
     occurrenceEstimateMinutes: occurrence.estimateMinutes ?? payload.estimateMinutes ?? 0,
     occurrenceKey: date,
-    occurrenceStatus: occurrence.status ?? record.status ?? "active",
+    occurrenceStatus: status,
     occurrenceChecklist: checklist,
     occurrenceComment: occurrence.comment ?? "",
-    occurrenceResults: objectPayload(occurrence.results),
+    occurrenceResults: objectPayload(occurrence.results ?? (!isTaskRepeating(record) ? payload.results : undefined)),
     note: occurrence.note ?? record.note,
     payload: {
       ...payload,
       isMain: occurrence.isMain === true || (payload.isMain === true && payload.mainDate === date),
       mainDate: date,
     },
-    status: occurrence.status ?? record.status ?? "active",
+    status,
+    completed: status === "completed",
     title: occurrence.title ?? record.title,
   };
 };

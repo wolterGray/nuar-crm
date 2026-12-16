@@ -31,6 +31,7 @@ import {
   formatHumanWeekRange,
   getChecklistProgress,
   getDayStats,
+  getMissingTaskResults,
   getOverdueTasks,
   getTaskAssigneeName,
   getTaskAreaId,
@@ -44,6 +45,7 @@ import {
   getTaskPayload,
   getTaskPriorityId,
   getTaskResultFields,
+  getTaskResultValues,
   getWarsawTime,
   getWarsawTodayInput,
   getWeekDays,
@@ -927,7 +929,7 @@ function TaskDetailsDialog({
   const tomorrow = addDays(taskDate, 1);
   const dayAfter = addDays(taskDate, 2);
   const taskPayload = getTaskPayload(item);
-  const defaultResults = item?.occurrenceResults ?? {};
+  const defaultResults = getTaskResultValues(item);
   const [reviewedTask, setReviewedTask] = useState(item);
   const [checklist, setChecklist] = useState(() => {
     const items = item?.occurrenceChecklist ?? getTaskPayload(item).checklist;
@@ -974,7 +976,7 @@ function TaskDetailsDialog({
   const resultFields = getTaskResultFields(item);
   const dateResultFields = resultFields.filter((field) => field.type === "date");
   const valueResultFields = resultFields.filter((field) => field.type !== "date");
-  const missingRequiredFields = resultFields.filter((field) => field.required && String(results[field.id] ?? "").trim() === "");
+  const missingRequiredFields = getMissingTaskResults(reviewedTask, results);
   const incompleteActions = Math.max(0, progress.total - progress.done);
   const hasEnteredResults = valueResultFields.some((field) => String(results[field.id] ?? "").trim() !== "");
   const hasActivity = progress.done > 0 || hasEnteredResults || Boolean(comment.trim());
@@ -1515,11 +1517,7 @@ function OperationsPage({
 
   const handleTaskCompletionRequest = (task) => {
     const listProgress = getChecklistProgress(task);
-    const resultFields = getTaskResultFields(task);
-    const results = task.occurrenceResults ?? {};
-    const missingRequiredFields = resultFields.filter((field) => (
-      field.required && String(results[field.id] ?? "").trim() === ""
-    ));
+    const missingRequiredFields = getMissingTaskResults(task);
     const hasUncheckedItems = listProgress.total > 0 && listProgress.done < listProgress.total;
     const isDone = isTaskCompleted(task);
 

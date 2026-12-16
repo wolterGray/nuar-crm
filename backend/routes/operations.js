@@ -12,6 +12,7 @@ const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = requ
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
 const {planChecklistTransfer, readChecklistDate} = require('../domain/taskChecklistTransfer');
+const {assertTaskCompletionResults} = require('../domain/taskCompletion');
 const {recordAuditLog} = require('../services/loggingService');
 const {
   assertRecordVersion,
@@ -420,6 +421,7 @@ router.post('/tasks', async (req, res) => {
 
   try {
     const mutation = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
+      if (!isNote(data)) assertTaskCompletionResults(null, data);
       const saved = await tx.task.create({data});
       const demotedTasks = (await clearOtherMainTasks(tx, saved)).map(({after}) => withStoredId(after));
       await recordAuditLog(tx, req, {
@@ -569,6 +571,11 @@ router.put('/tasks/:id', async (req, res) => {
         data = {dueDate: data.dueDate, payload: data.payload, updatedAt: data.updatedAt};
       }
 
+      if (!isNote(existing)) {
+        const version = parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt);
+        assertRecordVersion(existing, version);
+        assertTaskCompletionResults(existing, {...existing, ...data});
+      }
       const saved = await updateWithVersion(tx.task, {data, id, payload: req.body});
       const demotions = await clearOtherMainTasks(tx, saved, existing, {selectedDate: req.body?.mainTaskDate});
       const demotedTasks = demotions.map(({after}) => withStoredId(after));

@@ -1,3 +1,5 @@
+const {getMissingTaskResults} = require('./taskCompletion');
+
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
 const checklistTransferError = (message, status = 400) => Object.assign(new Error(message), {status});
@@ -7,14 +9,6 @@ const readChecklistDate = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
   const instant = new Date(`${date}T00:00:00.000Z`);
   return Number.isNaN(instant.getTime()) || instant.toISOString().slice(0, 10) !== date ? '' : date;
-};
-
-const hasRequiredResults = (payload, results) => {
-  const fields = Array.isArray(payload.resultFields) ? payload.resultFields : [];
-  return fields.every((field, index) => {
-    if (field?.required !== true || !String(field.label ?? 'Результат').trim()) return true;
-    return Boolean(String(results[field.id ?? `result-${index}`] ?? '').trim());
-  });
 };
 
 const planChecklistTransfer = (task, {sourceDate, targetDate, itemId, now}) => {
@@ -32,7 +26,7 @@ const planChecklistTransfer = (task, {sourceDate, targetDate, itemId, now}) => {
 
   const occurrences = object(payload.occurrences);
   const occurrence = object(occurrences[date]);
-  const status = occurrence.status ?? task.status;
+  const status = occurrence.status ?? (task.completed === true ? 'completed' : task.status);
   if (status === 'cancelled' || payload.templateArchived === true) {
     throw checklistTransferError('Задача на эту дату недоступна. Обновите план.', 409);
   }
@@ -53,8 +47,9 @@ const planChecklistTransfer = (task, {sourceDate, targetDate, itemId, now}) => {
   if (item.done === true) throw checklistTransferError('Выполненный пункт нельзя перенести', 409);
   const remaining = indexed.filter((entry, pos) => pos !== index);
   const visible = remaining.filter((entry) => String(entry.text ?? '').trim());
+  const results = occurrence.results ?? (!isRepeating ? payload.results : {});
   const canComplete = status !== 'completed' && visible.length > 0 &&
-    visible.every((entry) => entry.done === true) && hasRequiredResults(payload, object(source.results));
+    visible.every((entry) => entry.done === true) && !getMissingTaskResults(payload, results).length;
   const history = Array.isArray(source.transferredItems) ? source.transferredItems : [];
   const patch = {
     checklist: remaining,

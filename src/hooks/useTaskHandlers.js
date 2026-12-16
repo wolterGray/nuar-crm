@@ -9,7 +9,9 @@ import {
 import {patchNote} from "../api/notes.js";
 import {
   buildMovedTask,
+  createTaskOccurrence,
   getChecklistProgress,
+  getMissingTaskResults,
   getTaskDueDate,
   getTaskPayload,
   getTaskPriorityLabel,
@@ -590,16 +592,7 @@ export function useTaskHandlers({
   const completeTask = useCallback(
     async (task) => {
       const isCompleted = isTaskCompleted(task);
-      const checklist = getChecklistProgress(task);
-      if (!isCompleted && checklist.total > 0 && checklist.done < checklist.total) {
-        const confirmed = window.confirm("В чек-листе есть незакрытые пункты. Завершить задачу?");
-        if (!confirmed) return;
-      }
-      const missingResult = getTaskResultFields(task).find((field) => {
-        if (!field.required) return false;
-        const value = task.occurrenceResults?.[field.id];
-        return value === undefined || value === null || String(value).trim() === "";
-      });
+      const [missingResult] = getMissingTaskResults(task);
       if (!isCompleted && missingResult) {
         pushNotification({
           title: "Заполните результат",
@@ -609,18 +602,20 @@ export function useTaskHandlers({
         return;
       }
 
-      const nextStatus = isCompleted ? "active" : "completed";
-      const nextTask = task.isVirtualOccurrence
-        ? patchOccurrence(task, task.occurrenceDate, {
-            completedAt: nextStatus === "completed" ? new Date().toISOString() : "",
-            status: nextStatus,
-          })
-        : {...task, completed: nextStatus === "completed", status: nextStatus};
-      const storageTaskId = getTaskStorageId(task);
-      let savedTask;
+      const checklist = getChecklistProgress(task);
+      if (!isCompleted && checklist.done < checklist.total) {
+        if (!window.confirm("В чек-листе есть незакрытые пункты. Завершить задачу?")) return;
+      }
+
+      const status = isCompleted ? "active" : "completed";
+      const date = getTaskDueDate(task);
+      const occurrence = task.isVirtualOccurrence ? task : date ? createTaskOccurrence(task, date) : null;
+      const nextTask = occurrence
+        ? patchOccurrence(occurrence, date, {completedAt: isCompleted ? "" : new Date().toISOString(), status})
+        : {...task, completed: !isCompleted, status};
       try {
-        const response = await updateTask(storageTaskId, nextTask);
-        savedTask = response?.data ?? nextTask;
+        const response = await updateTask(getTaskStorageId(task), nextTask);
+        setTasks((current) => applyTaskSave(current, response?.data ?? nextTask, response?.demotedTasks));
       } catch (error) {
         pushNotification({
           title: "Задача не обновлена",
@@ -630,11 +625,6 @@ export function useTaskHandlers({
         return;
       }
 
-      setTasks((current) =>
-        current.map((item) =>
-          String(item.id) === String(storageTaskId) ? savedTask : item,
-        ),
-      );
       pushNotification({
         title: isCompleted ? "Задача возвращена" : "Задача выполнена",
         message: task.title,

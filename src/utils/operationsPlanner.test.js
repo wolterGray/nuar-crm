@@ -8,6 +8,7 @@ import {
   formatDayMonthShort,
   getChecklistProgress,
   getDayStats,
+  getMissingTaskResults,
   getOverdueTasks,
   getTaskAreaShortLabel,
   getTaskAssigneeId,
@@ -139,6 +140,24 @@ describe("operationsPlanner", () => {
     const occupied = {...series, payload: {...series.payload, occurrences: {[from]: progress, [to]: {comment: "Keep"}}}};
     const [occupiedSource] = expandTasksForRange([occupied], from, from);
     expect(() => buildMovedTask(occupiedSource, to)).toThrow("уже есть сохранённые данные");
+  });
+
+  it("uses a reopened day's status and reads the saved results on raw tasks and occurrences", () => {
+    const day = "2026-10-12";
+    const task = {...repeatingTask, status: "completed", completed: true, payload: {
+      dueDate: day,
+      taskKind: "development",
+      results: {total: 0},
+      resultFields: [{id: "total", required: true}],
+      occurrences: {[day]: {status: "active", checklist: []}},
+    }};
+    const [dayTask] = expandTasksForRange([task], day, day);
+    expect(isTaskCompleted(task)).toBe(false);
+    expect(isTaskCompleted(dayTask)).toBe(false);
+    expect(getChecklistProgress(task)).toEqual({done: 0, total: 0});
+    expect(getMissingTaskResults(task)).toEqual([]);
+    expect(getMissingTaskResults(dayTask)).toEqual([]);
+    expect(getMissingTaskResults(dayTask, {total: ""}).map(({id}) => id)).toEqual(["total"]);
   });
 
   it("patches one occurrence without completing the next one", () => {
