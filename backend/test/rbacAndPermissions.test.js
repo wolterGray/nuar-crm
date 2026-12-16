@@ -410,6 +410,48 @@ test('operations supply stock access permits known operational roles and fails c
   assert.equal(canAdjustSupplyStock(null), false);
 });
 
+test('supply responses expose procurement data only with task management permission', () => {
+  const {serializeSupply} = require('../routes/operations');
+  const {serializeNotificationEvent} = require('../routes/notificationEvents');
+  const auth = {role: 'admin', permissions: {[PERMISSIONS.TASKS_MANAGE]: false}};
+  const owner = {role: 'owner'};
+  const orderUrl = 'https://supplier.example.test/order';
+  const supply = {
+    id: 7,
+    name: 'Massage oil',
+    stock: 3,
+    updatedAt: new Date('2026-12-16T12:00:00Z'),
+    cost: null,
+    orderUrl: null,
+    payload: {minStock: 5, cost: 70, orderUrl, previous: {cost: 60, orderUrl}},
+  };
+  const publicSupply = serializeSupply(supply, auth);
+  assert.deepEqual(publicSupply, {
+    id: 7, name: 'Massage oil', stock: 3, minStock: 5, updatedAt: supply.updatedAt,
+    unit: undefined, note: undefined, createdAt: undefined, cost: null, orderUrl: null, payload: null,
+  });
+  assert.equal(serializeSupply(null, auth), null);
+  const fullSupply = serializeSupply(supply, owner);
+  assert.equal(fullSupply.cost, 70);
+  assert.equal(fullSupply.orderUrl, orderUrl);
+  assert.deepEqual(serializeSupply(fullSupply, auth), publicSupply);
+
+  const event = {
+    entityType: 'supply',
+    type: 'supply_low_stock',
+    payload: {stock: 3, minStock: 5, unit: 'bottles', orderUrl, cost: 70},
+    recommendedAction: 'order_supply',
+  };
+  assert.deepEqual(serializeNotificationEvent(event, auth), {
+    ...event,
+    payload: {stock: 3, minStock: 5, unit: 'bottles'},
+    recommendedAction: 'open_supply',
+  });
+  assert.equal(serializeNotificationEvent(event, owner), event);
+  const taskEvent = {entityType: 'task', type: 'task_overdue', payload: {assigneeId: 7}};
+  assert.equal(serializeNotificationEvent(taskEvent, auth), taskEvent);
+});
+
 test('loyalty card search preserves assigned-client isolation for staff', () => {
   const {buildLoyaltyCardsWhere} = require('../routes/loyalty');
   const where = buildLoyaltyCardsWhere(

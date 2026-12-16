@@ -250,8 +250,10 @@ const buildSupplyData = (payload) => ({
 
 const serializeSupply = (record, auth) => {
   const base = withStoredId(record);
-  if (hasPermission(auth, PERMISSIONS.TASKS_MANAGE)) return base;
-  return {...base, cost: null, orderUrl: null};
+  if (!base || hasPermission(auth, PERMISSIONS.TASKS_MANAGE)) return base;
+
+  const {id, name, stock, minStock, unit, note, createdAt, updatedAt} = base;
+  return {id, name, stock, minStock, unit, note, createdAt, updatedAt, cost: null, orderUrl: null, payload: null};
 };
 
 const buildMessageTemplateData = (payload) => ({
@@ -1287,7 +1289,7 @@ router.put('/supplies/:id', async (req, res) => {
   if (!canAdjustSupplyStock(req.auth)) return denyAccess(res);
 
   const id = Number(req.params.id);
-  const canManage = hasPermission(req.auth, PERMISSIONS.TASKS_MANAGE);
+  const editCard = hasPermission(req.auth, PERMISSIONS.TASKS_MANAGE) && req.body?.stockOnly !== true;
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-supply', async (tx) => {
       const existing = await tx.supply.findUnique({where: {id}});
@@ -1296,10 +1298,10 @@ router.put('/supplies/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
-      const data = canManage
+      const data = editCard
         ? buildSupplyData({ ...(req.body ?? {}), id })
         : {stock: Math.max(0, Number(req.body?.stock ?? existing.stock) || 0)};
-      if (canManage && !data.name) {
+      if (editCard && !data.name) {
         const error = new Error('Supply name is required');
         error.status = 400;
         throw error;
@@ -1307,7 +1309,7 @@ router.put('/supplies/:id', async (req, res) => {
 
       const saved = await updateWithVersion(tx.supply, {data, id, payload: req.body});
       await recordAuditLog(tx, req, {
-        action: canManage ? 'update supply' : 'adjust supply stock',
+        action: editCard ? 'update supply' : 'adjust supply stock',
         after: withStoredId(saved),
         before: withStoredId(existing),
         entity: 'Supply',
@@ -1316,7 +1318,7 @@ router.put('/supplies/:id', async (req, res) => {
       return serializeSupply(saved, req.auth);
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: serializeSupply(result, req.auth)});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -1423,5 +1425,6 @@ router.get('/message-templates', requirePermission(PERMISSIONS.TASKS_MANAGE), (r
 router.canAccessNote = canAccessNote;
 router.canAdjustSupplyStock = canAdjustSupplyStock;
 router.getNoteAccess = getNoteAccess;
+router.serializeSupply = serializeSupply;
 
 module.exports = router;

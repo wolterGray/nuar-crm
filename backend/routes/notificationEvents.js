@@ -10,7 +10,7 @@ const {
   updateNotificationRecipient,
   upsertNotificationEvent,
 } = require('../services/notificationEventsService');
-const {requirePermission, PERMISSIONS} = require('../middleware/auth');
+const {hasPermission, requirePermission, PERMISSIONS} = require('../middleware/auth');
 const {getHttpErrorResponse} = require('../utils/httpErrors');
 
 const router = express.Router();
@@ -31,6 +31,23 @@ const resolveAuthenticatedUser = async (req) => {
   return user;
 };
 
+const serializeNotificationEvent = (event, auth) => {
+  if (
+    !event ||
+    (event.entityType !== 'supply' && !event.type?.startsWith('supply_')) ||
+    hasPermission(auth, PERMISSIONS.TASKS_MANAGE)
+  ) {
+    return event;
+  }
+
+  const {stock, minStock, unit} = event.payload ?? {};
+  return {
+    ...event,
+    payload: {stock, minStock, unit},
+    recommendedAction: event.recommendedAction === 'order_supply' ? 'open_supply' : event.recommendedAction,
+  };
+};
+
 router.get('/notification-events', async (req, res) => {
   try {
     const user = await resolveAuthenticatedUser(req);
@@ -39,7 +56,7 @@ router.get('/notification-events', async (req, res) => {
       offset: req.query.offset,
       status: req.query.status || 'active',
     });
-    res.json({success: true, data: events});
+    res.json({success: true, data: events.map((event) => serializeNotificationEvent(event, req.auth))});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -152,7 +169,7 @@ router.patch('/notification-events/:id', async (req, res) => {
       return event;
     });
     if (replayed) res.set('Idempotency-Replayed', 'true');
-    res.json({success: true, data: result});
+    res.json({success: true, data: serializeNotificationEvent(result, req.auth)});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     await recordErrorEvent(prisma, {
@@ -164,5 +181,7 @@ router.patch('/notification-events/:id', async (req, res) => {
     res.status(response.status).json({success: false, error: response.message});
   }
 });
+
+router.serializeNotificationEvent = serializeNotificationEvent;
 
 module.exports = router;

@@ -541,6 +541,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Existing rows use their existing `updatedAt` version. A missing row can be created with a null expected version. The API accepts unversioned requests during rollout and replays successful versioned requests with their original results.
 - Authenticated checks on isolated PostgreSQL covered concurrent creation and updates, independent changes, stale batch rollback, protected fields, and idempotent retries. Chrome verified initial load without writes, a settings edit that sends only its section, the conflict notice, and reloading the saved value. ESLint, 478 frontend tests, 218 backend tests and the production build passed.
 
+### Supply procurement visibility and stock updates (2026-12-16)
+
+- Supply lists, cards, operations state and stock-update responses expose costs, supplier links and stored procurement data only with `tasks.manage`. The current permission also applies when replaying a previous write. Supply notification reads and recipient updates preserve stock information and expose the order link only with the same permission.
+- Card edits send the reviewed `updatedAt`. Quick stock changes write only the stock column and use the confirmed response to refresh the displayed quantity and version. Older clients can continue calling the existing supply update endpoint with their previous request shape.
+- Authenticated checks on isolated PostgreSQL covered restricted and manage views, low-stock notifications, saved procurement fields, stale writes and retry behavior. Chrome verified successive stock changes, stale card edits, and mobile stock changes at 393 CSS pixels. ESLint, 478 frontend tests, 219 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

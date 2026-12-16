@@ -37,7 +37,7 @@ export function useSupplyHandlers({
       }
 
       const supply = {
-        ...(editingSupply?.id ? {id: editingSupply.id} : {}),
+        ...(editingSupply ? {id: editingSupply.id, updatedAt: editingSupply.updatedAt} : {}),
         name,
         stock: Math.max(0, Number(form.get("stock")) || 0),
         minStock: Math.max(0, Number(form.get("minStock")) || 0),
@@ -82,12 +82,14 @@ export function useSupplyHandlers({
 
   const changeSupplyStock = useCallback(
     async (supply, difference) => {
-      const nextSupply = {
-        ...supply,
-        stock: Math.max(0, Number(supply.stock) + difference),
-      };
+      let savedSupply;
       try {
-        await updateSupply(supply.id, nextSupply);
+        const response = await updateSupply(supply.id, {
+          stock: Math.max(0, Number(supply.stock) + difference),
+          stockOnly: true,
+          updatedAt: supply.updatedAt,
+        });
+        savedSupply = response.data;
       } catch (error) {
         pushNotification({
           title: "Остаток не обновлён",
@@ -99,7 +101,7 @@ export function useSupplyHandlers({
 
       setSupplies((current) =>
         current.map((item) =>
-          item.id === supply.id ? nextSupply : item,
+          item.id === supply.id ? savedSupply : item,
         ),
       );
     },
