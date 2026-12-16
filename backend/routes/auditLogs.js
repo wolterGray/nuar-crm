@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('path');
 const {prisma} = require('../services/prismaClient');
-const {requirePermission, PERMISSIONS} = require('../middleware/auth');
+const {isOwnerAuth, requirePermission, PERMISSIONS} = require('../middleware/auth');
 const {buildAuditLogWhere, parseAuditLogQuery} = require('../domain/auditLogQuery');
 const {recordErrorEvent, redactSensitiveData} = require('../services/loggingService');
 const {sanitizeAuditSnapshot} = require('../domain/systemStateSecurity');
@@ -30,16 +30,37 @@ router.post('/client-errors', clientErrorLimiter, async (req, res, next) => {
   }
 });
 
+const auditMetadataSelect = {id: true, action: true, actorId: true, createdAt: true, entity: true, entityId: true};
+const publicAuditId = (id) => (/^\d+$/.test(id ?? '') ? id : null);
+const summarizeWorker = ({active, isRunning, lastError, lastRunAt}) => ({
+  active, isRunning, lastError: lastError ? 'Ошибка обработки' : null, lastRunAt,
+});
+
 router.get('/audit-logs', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, res, next) => {
   try {
+    const isOwner = isOwnerAuth(req.auth);
     const filters = parseAuditLogQuery(req.query);
     const records = await prisma.auditLog.findMany({
-      where: buildAuditLogWhere(filters),
+      where: buildAuditLogWhere(filters, {includePrivateIdentifiers: isOwner}),
       orderBy: {id: 'desc'},
       take: filters.limit + 1,
+      ...(isOwner ? {} : {select: auditMetadataSelect}),
     });
     const hasMore = records.length > filters.limit;
     const items = records.slice(0, filters.limit);
+    const nextCursor = hasMore ? String(items.at(-1)?.id || '') : null;
+    if (!isOwner) {
+      return res.json({
+        items: items.map((item) => ({
+          ...item,
+          actorId: publicAuditId(item.actorId),
+          entityId: publicAuditId(item.entityId),
+        })),
+        nextCursor,
+        detailsRestricted: true,
+      });
+    }
+
     const numericActorIds = [...new Set(items
       .map((item) => Number(item.actorId))
       .filter((id) => Number.isInteger(id) && id > 0))];
@@ -51,7 +72,7 @@ router.get('/audit-logs', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, 
       : [];
     const usersById = new Map(users.map((user) => [String(user.id), user]));
 
-    res.json({
+    return res.json({
       items: items.map((item) => ({
         ...item,
         ...(item.entity === 'SystemState' ? {
@@ -60,15 +81,16 @@ router.get('/audit-logs', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, 
         } : {}),
         actor: usersById.get(String(item.actorId)) || null,
       })),
-      nextCursor: hasMore ? String(items.at(-1)?.id || '') : null,
+      nextCursor,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
-router.get('/error-events/summary', requirePermission(PERMISSIONS.LOGS_VIEW), async (_req, res, next) => {
+router.get('/error-events/summary', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, res, next) => {
   try {
+    const isOwner = isOwnerAuth(req.auth);
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const [errorCount24h, warningCount24h, pendingDeliveries, retryingDeliveries, failedDeliveries24h, recent] = await Promise.all([
       prisma.errorEvent.count({where: {createdAt: {gte: since}, severity: 'error'}}),
@@ -76,22 +98,28 @@ router.get('/error-events/summary', requirePermission(PERMISSIONS.LOGS_VIEW), as
       prisma.notificationDelivery.count({where: {status: 'pending'}}),
       prisma.notificationDelivery.count({where: {status: 'retrying'}}),
       prisma.notificationDelivery.count({where: {status: 'failed', updatedAt: {gte: since}}}),
-      prisma.errorEvent.findMany({
+      isOwner ? prisma.errorEvent.findMany({
         orderBy: {id: 'desc'},
         select: {context: true, createdAt: true, id: true, message: true, severity: true, source: true, stack: true},
         take: 12,
-      }),
+      }) : [],
     ]);
 
+    const retention = getDataRetentionStatus();
+    const worker = getWorkerStatus();
     res.json({
+      detailsRestricted: !isOwner,
       counts: {errorCount24h, failedDeliveries24h, pendingDeliveries, retryingDeliveries, warningCount24h},
       recent: recent.map((event) => ({
         ...event,
         context: redactSensitiveData(event.context),
         stack: redactSensitiveData(event.stack),
       })),
-      retention: getDataRetentionStatus(),
-      worker: getWorkerStatus(),
+      retention: isOwner ? retention : {
+        ...summarizeWorker(retention),
+        lastResult: retention.lastResult ? {totalDeleted: retention.lastResult.totalDeleted} : null,
+      },
+      worker: isOwner ? worker : summarizeWorker(worker),
     });
   } catch (error) {
     next(error);
@@ -123,9 +151,15 @@ router.get('/backup/status', requirePermission(PERMISSIONS.LOGS_VIEW), (_req, re
   }
 });
 
-router.get('/data-integrity/status', requirePermission(PERMISSIONS.LOGS_VIEW), async (_req, res, next) => {
+router.get('/data-integrity/status', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, res, next) => {
   try {
-    res.json({...await checkDataIntegrity(prisma), automation: getDataIntegrityWorkerStatus()});
+    const report = await checkDataIntegrity(prisma);
+    const automation = getDataIntegrityWorkerStatus();
+    if (isOwnerAuth(req.auth)) return res.json({...report, automation});
+    const checks = Object.fromEntries(Object.entries(report.checks).map(([key, {count, severity}]) =>
+      [key, {count, severity}],
+    ));
+    return res.json({...report, checks, automation: summarizeWorker(automation)});
   } catch (error) {
     next(error);
   }

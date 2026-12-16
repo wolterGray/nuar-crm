@@ -47,6 +47,7 @@ export default function AuditLogPanel() {
   const [search, setSearch] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
   const [expandedId, setExpandedId] = useState(null);
+  const [detailsRestricted, setDetailsRestricted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -57,6 +58,7 @@ export default function AuditLogPanel() {
       const result = await fetchAuditLogs({cursor: nextCursor, entity, search});
       setItems((current) => append ? [...current, ...(result.items || [])] : (result.items || []));
       setCursor(result.nextCursor || null);
+      setDetailsRestricted(result.detailsRestricted === true);
     } catch (loadError) {
       setError(loadError.message || "Не удалось загрузить историю");
     } finally {
@@ -89,7 +91,7 @@ export default function AuditLogPanel() {
                 setSearch(searchDraft.trim());
               }
             }}
-            placeholder="Действие, объект или сотрудник"
+            placeholder={detailsRestricted ? "Действие, раздел или ID" : "Действие, объект или сотрудник"}
             value={searchDraft}
           />
           <Button onClick={() => setSearch(searchDraft.trim())} size="sm" type="button" variant="secondary">Найти</Button>
@@ -114,7 +116,7 @@ export default function AuditLogPanel() {
           const expanded = expandedId === item.id;
           return (
             <article className="audit-log-row" key={item.id}>
-              <button className="audit-log-row-main" onClick={() => setExpandedId(expanded ? null : item.id)} type="button">
+              <button aria-expanded={expanded} className="audit-log-row-main" onClick={() => setExpandedId(expanded ? null : item.id)} type="button">
                 <span className="audit-log-icon"><AppIcon name="history" size="sm" /></span>
                 <span className="audit-log-copy">
                   <strong>{getActionLabel(item.action)} · {getEntityLabel(item.entity)}</strong>
@@ -125,7 +127,7 @@ export default function AuditLogPanel() {
               </button>
               {expanded ? (
                 <div className="audit-log-details">
-                  {changedKeys.length ? changedKeys.map((key) => (
+                  {detailsRestricted ? <span>Подробности доступны владельцу.</span> : changedKeys.length ? changedKeys.map((key) => (
                     <div className="audit-log-change" key={key}>
                       <b>{key}</b>
                       <span>{formatValue(item.before?.[key])}</span>

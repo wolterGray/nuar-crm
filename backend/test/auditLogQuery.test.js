@@ -27,6 +27,14 @@ test('audit log query builds exact filters and text search', () => {
   assert.equal(where.AND[4].OR.length, 4);
 });
 
+test('delegated audit searches avoid hidden actor and entity identifiers', () => {
+  const options = {includePrivateIdentifiers: false};
+  const text = buildAuditLogWhere(parseAuditLogQuery({actorId: 'private@example.test', search: 'private@example.test'}), options);
+  assert.deepEqual(text.AND[0].OR.map((item) => Object.keys(item)[0]), ['action', 'entity']);
+  const number = buildAuditLogWhere(parseAuditLogQuery({search: '42'}), options);
+  assert.deepEqual(number.AND[0].OR.slice(-2), [{actorId: '42'}, {entityId: '42'}]);
+});
+
 test('audit log date-only upper bound includes the whole UTC day', () => {
   const filters = parseAuditLogQuery({dateTo: '2026-11-02'});
   assert.equal(filters.dateTo.toISOString(), '2026-11-02T23:59:59.999Z');

@@ -529,6 +529,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Internal mutation receipts are excluded from settings listings and blocked on single and bulk settings endpoints for all roles. Normal mutation retries still use those receipts internally.
 - New system-state audit events record sanitized settings, and reading older events applies the same projection. Verified owner and delegated administrator access, bulk updates, preserved secrets, protected receipts, audit history and retry behavior on isolated PostgreSQL. ESLint, 477 frontend tests, 217 backend tests and the production build passed.
 
+### Delegated audit and diagnostics visibility (2026-12-16)
+
+- Delegated log readers see event history, timestamps and numeric identifiers. Historical snapshots, actor contact data and request metadata require owner access. Search for delegated readers uses event fields and visible numeric identifiers, and pagination works in both views.
+- Delegated diagnostics show error counts, worker health and integrity check totals. Raw error details, worker errors and integrity samples require owner access. The UI explains the restricted details.
+- Authenticated checks on isolated PostgreSQL covered owner and delegated views, role denial, private identifier search, cursor pagination, error counts and integrity samples. Chrome verified delegated Settings history at 1280 and 393 CSS pixels. ESLint, 477 frontend tests, 218 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

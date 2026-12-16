@@ -33,11 +33,13 @@ function parseAuditLogQuery(query = {}) {
   };
 }
 
-function buildAuditLogWhere(filters) {
+function buildAuditLogWhere(filters, {includePrivateIdentifiers = true} = {}) {
   const clauses = [];
   if (filters.cursor) clauses.push({id: {lt: filters.cursor}});
   if (filters.action) clauses.push({action: filters.action});
-  if (filters.actorId) clauses.push({actorId: filters.actorId});
+  if (filters.actorId && (includePrivateIdentifiers || /^\d+$/.test(filters.actorId))) {
+    clauses.push({actorId: filters.actorId});
+  }
   if (filters.entity) clauses.push({entity: filters.entity});
   if (filters.dateFrom || filters.dateTo) {
     clauses.push({
@@ -48,11 +50,14 @@ function buildAuditLogWhere(filters) {
     });
   }
   if (filters.search) {
-    clauses.push({
-      OR: ['action', 'actorId', 'entity', 'entityId'].map((field) => ({
-        [field]: {contains: filters.search, mode: 'insensitive'},
-      })),
-    });
+    const fields = includePrivateIdentifiers ? ['action', 'actorId', 'entity', 'entityId'] : ['action', 'entity'];
+    const searchClauses = fields.map((field) => ({
+      [field]: {contains: filters.search, mode: 'insensitive'},
+    }));
+    if (!includePrivateIdentifiers && /^\d+$/.test(filters.search)) {
+      searchClauses.push({actorId: filters.search}, {entityId: filters.search});
+    }
+    clauses.push({OR: searchClauses});
   }
   return clauses.length ? {AND: clauses} : {};
 }

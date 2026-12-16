@@ -113,7 +113,11 @@ export default function ErrorMonitoringPanel() {
             );
           })}
         </div>
-      ) : !loading && !error ? <div className="audit-log-empty">Недавних ошибок нет.</div> : null}
+      ) : !loading && !error ? (
+        <div className="audit-log-empty">
+          {summary.detailsRestricted ? "Подробности ошибок доступны владельцу." : "Недавних ошибок нет."}
+        </div>
+      ) : null}
     </section>
   );
 }
