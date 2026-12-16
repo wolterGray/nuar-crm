@@ -348,3 +348,41 @@ test('RBAC Audit: System state sanitization strips sensitive secrets for non-own
 });
 
 
+
+test('active appSettings protects credentials and preserves them during public edits', () => {
+  const {
+    getStateWritePayload,
+    isSensitiveStateEntry,
+    sanitizeAuditSnapshot,
+    sanitizeEntries,
+    sanitizePayload,
+  } = require('../domain/systemStateSecurity');
+  const current = {
+    theme: 'dark',
+    telegramBotToken: 'fixture-telegram-token',
+    integration: {enabled: false, api_key: 'fixture-integration-key'},
+  };
+  const publicEdit = {theme: 'light', integration: {enabled: true}};
+
+  assert.deepEqual(sanitizePayload('appSettings', current, false), {
+    theme: 'dark', integration: {enabled: false},
+  });
+  assert.equal(isSensitiveStateEntry('appSettings', {integration: {api_key: ''}}), true);
+  assert.deepEqual(getStateWritePayload('appSettings', current, publicEdit, false), {
+    ...publicEdit,
+    telegramBotToken: current.telegramBotToken,
+    integration: {...publicEdit.integration, api_key: current.integration.api_key},
+  });
+  assert.throws(() => getStateWritePayload('appSettings', current, {integration: null}, false), {status: 422});
+  assert.equal(sanitizePayload('appSettings', current, true), current);
+  assert.deepEqual(sanitizeAuditSnapshot('bulk', {
+    appSettings: current,
+    backupSecret: 'fixture-backup',
+    'idempotency:fixture': {response: 'fixture-receipt'},
+    serviceCategories: ['Massage'],
+  }), {
+    appSettings: {theme: 'dark', integration: {enabled: false}},
+    serviceCategories: ['Massage'],
+  });
+  assert.deepEqual(sanitizeEntries({'idempotency:fixture': {}, settings: current}, true), {settings: current});
+});

@@ -523,6 +523,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - A change to the client, date, linked asset or amount still follows the transactional restore and replacement workflow and checks the affected shift. The financial edit path retains support for older usage rows whose visit payload lacks payment details.
 - Authenticated checks on isolated PostgreSQL covered combined package and certificate payments, open and closed shifts, imported visits, same-key retries, stale edits, and reopening before changing a debit. The ownership, legacy finance and earnings regression scenarios passed. ESLint, 477 frontend tests, 213 backend tests and the production build passed.
 
+### Settings and internal receipt access (2026-12-16)
+
+- System-state reads and writes protect owner-only secrets under both the active `appSettings` key and legacy `settings`. Allowed public edits preserve stored secrets, including nested settings, inside the transaction.
+- Internal mutation receipts are excluded from settings listings and blocked on single and bulk settings endpoints for all roles. Normal mutation retries still use those receipts internally.
+- New system-state audit events record sanitized settings, and reading older events applies the same projection. Verified owner and delegated administrator access, bulk updates, preserved secrets, protected receipts, audit history and retry behavior on isolated PostgreSQL. ESLint, 477 frontend tests, 217 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

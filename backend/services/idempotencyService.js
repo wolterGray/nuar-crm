@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 
 const IDEMPOTENCY_HEADER = 'idempotency-key';
+const RECEIPT_KEY_PREFIX = 'idempotency:';
 const MAX_KEY_LENGTH = 128;
 const VALID_KEY = /^[A-Za-z0-9._:-]+$/;
 
@@ -25,7 +26,7 @@ const buildReceiptKey = ({ actorId, key, operation }) => {
     .createHash('sha256')
     .update(`${operation}\n${actorId}\n${key}`)
     .digest('hex');
-  return `idempotency:${digest}`;
+  return `${RECEIPT_KEY_PREFIX}${digest}`;
 };
 
 const getRequestFingerprint = (req) => {
@@ -114,6 +115,7 @@ async function executeIdempotentMutation(prisma, req, operation, mutation, optio
 }
 
 module.exports = {
+  RECEIPT_KEY_PREFIX,
   buildReceiptKey,
   executeIdempotentMutation,
   getIdempotencyKey,

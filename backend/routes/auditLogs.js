@@ -4,6 +4,7 @@ const {prisma} = require('../services/prismaClient');
 const {requirePermission, PERMISSIONS} = require('../middleware/auth');
 const {buildAuditLogWhere, parseAuditLogQuery} = require('../domain/auditLogQuery');
 const {recordErrorEvent, redactSensitiveData} = require('../services/loggingService');
+const {sanitizeAuditSnapshot} = require('../domain/systemStateSecurity');
 const {normalizeClientErrorReport} = require('../domain/clientErrorReport');
 const {clientErrorLimiter} = require('../middleware/rateLimiter');
 const {getWorkerStatus} = require('../services/notificationWorker');
@@ -53,6 +54,10 @@ router.get('/audit-logs', requirePermission(PERMISSIONS.LOGS_VIEW), async (req, 
     res.json({
       items: items.map((item) => ({
         ...item,
+        ...(item.entity === 'SystemState' ? {
+          before: sanitizeAuditSnapshot(item.entityId, item.before),
+          after: sanitizeAuditSnapshot(item.entityId, item.after),
+        } : {}),
         actor: usersById.get(String(item.actorId)) || null,
       })),
       nextCursor: hasMore ? String(items.at(-1)?.id || '') : null,
