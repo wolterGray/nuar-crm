@@ -46,44 +46,13 @@ export const normalizePaymentMethod = (method) => {
     return "mono";
   }
 
-  if (
-    (value.includes("cash") ||
-      value.includes("нал") ||
-      value.includes("gotowka") ||
-      value.includes("готів")) &&
-    (value.includes("terminal") ||
-      value.includes("терминал") ||
-      value.includes("термінал") ||
-      value.includes("karta") ||
-      value.includes("card") ||
-      value.includes("карта"))
-  ) {
-    return "mixed";
-  }
-
-  if (value.includes("ukr") || value.includes("укр")) {
-    return "ukrainianCard";
-  }
-
-  if (
-    value.includes("gotowka") ||
-    value.includes("cash") ||
-    value.includes("нал") ||
-    value.includes("готів")
-  ) {
-    return "cash";
-  }
-
-  if (
-    value.includes("terminal") ||
-    value.includes("терминал") ||
-    value.includes("термінал") ||
-    value.includes("karta") ||
-    value.includes("card") ||
-    value.includes("карта")
-  ) {
-    return "card";
-  }
+  const isCash = ["gotowka", "cash", "нал", "готів"].some((part) => value.includes(part));
+  const isCard = ["terminal", "терминал", "термінал", "karta", "card", "карта"]
+    .some((part) => value.includes(part));
+  if (value === "mixed" || (isCash && isCard)) return "mixed";
+  if (value.includes("ukr") || value.includes("укр")) return "ukrainianCard";
+  if (isCash) return "cash";
+  if (isCard) return "card";
 
   if (
     value.includes("package") ||
@@ -138,19 +107,16 @@ const hasExplicitPaidAmount = (visit) =>
   visit?.paidAmount !== null &&
   String(visit.paidAmount).trim() !== "";
 
-const hasSplitPaymentAmount = (visit, key) =>
-  visit?.[key] !== undefined &&
-  visit?.[key] !== null &&
-  String(visit[key]).trim() !== "";
+const getRecordedVisitPayment = (visit) => {
+  if (hasExplicitPaidAmount(visit)) {
+    return Math.max(0, toFinanceNumber(visit.paidAmount));
+  }
+  if (normalizePaymentMethod(visit?.payment) !== "mixed") return null;
 
-const hasMixedPayment = (visit) =>
-  normalizePaymentMethod(visit?.payment) === "mixed" ||
-  hasSplitPaymentAmount(visit, "cashAmount") ||
-  hasSplitPaymentAmount(visit, "cardAmount");
-
-const getSplitPaymentReceivedAmount = (visit) =>
-  Math.max(0, toFinanceNumber(visit?.cashAmount)) +
-  Math.max(0, toFinanceNumber(visit?.cardAmount));
+  const cash = toFinanceNumber(visit.cashAmount);
+  const card = toFinanceNumber(visit.cardAmount);
+  return cash >= 0 && card >= 0 && cash + card > 0 ? cash + card : null;
+};
 
 export const getVisitGrossAmount = (visit) => toFinanceNumber(visit?.amount);
 
@@ -161,17 +127,8 @@ export const getVisitStandardDiscountedAmount = (visit) =>
       getVisitGrossAmount(visit) * (toFinanceNumber(visit?.discount) / 100),
   );
 
-export const getVisitDiscountedAmount = (visit) => {
-  if (hasMixedPayment(visit)) {
-    return Math.max(0, getSplitPaymentReceivedAmount(visit));
-  }
-
-  if (hasExplicitPaidAmount(visit)) {
-    return Math.max(0, toFinanceNumber(visit.paidAmount));
-  }
-
-  return getVisitStandardDiscountedAmount(visit);
-};
+export const getVisitDiscountedAmount = (visit) =>
+  getRecordedVisitPayment(visit) ?? getVisitStandardDiscountedAmount(visit);
 
 export const getVisitDiscountAmount = (visit) =>
   Math.max(0, getVisitGrossAmount(visit) - getVisitDiscountedAmount(visit));
@@ -195,15 +152,8 @@ export const getVisitServiceReceivedAmount = (visit) => {
     return 0;
   }
 
-  if (hasMixedPayment(visit)) {
-    return Math.max(0, getSplitPaymentReceivedAmount(visit));
-  }
-
-  if (hasExplicitPaidAmount(visit)) {
-    return Math.max(0, toFinanceNumber(visit.paidAmount));
-  }
-
-  return Math.max(0, getVisitDiscountedAmount(visit) - getVisitDebtAmount(visit));
+  return getRecordedVisitPayment(visit) ??
+    Math.max(0, getVisitStandardDiscountedAmount(visit) - getVisitDebtAmount(visit));
 };
 
 export const getVisitReceivedAmount = (visit) => {
@@ -220,6 +170,24 @@ export const getVisitReceivedAmount = (visit) => {
     getVisitTipAmount(visit) +
     getVisitExtraAmount(visit)
   );
+};
+
+const getReceiptPayments = (record, received, splitTotal = received) => {
+  const method = normalizePaymentMethod(record.payment);
+  if (method === "mixed") {
+    const cash = toFinanceNumber(record.cashAmount);
+    const card = toFinanceNumber(record.cardAmount);
+    const cents = (amount) => Math.round(amount * 100);
+    if (cash >= 0 && card >= 0 && splitTotal > 0 && cents(cash) + cents(card) === cents(splitTotal)) {
+      const payments = [];
+      if (cash > 0) payments.push(["cash", cash]);
+      if (card > 0) payments.push(["card", card]);
+      const unallocated = cents(received - splitTotal) / 100;
+      if (unallocated > 0) payments.push(["mixed", unallocated]);
+      return payments;
+    }
+  }
+  return [[method, received]];
 };
 
 export const getVisitPlatformCommission = (visit) => {
@@ -565,75 +533,28 @@ export const buildFinanceStats = ({
     Object.keys(packagePaymentsByMethod).map((key) => [key, 0]),
   );
 
-  for (const visit of [...completedAppointments, ...incomeOperations]) {
-    const method = normalizePaymentMethod(visit.payment);
-    const received = getVisitReceivedAmount(visit);
-
-    if (hasMixedPayment(visit)) {
-      const cashAmount = Math.max(0, toFinanceNumber(visit.cashAmount));
-      const cardAmount = Math.max(0, toFinanceNumber(visit.cardAmount));
-
-      if (cashAmount > 0) {
-        paymentsByMethod.cash += cashAmount;
-        paymentRecordsByMethod.cash += 1;
-        visitPaymentsByMethod.cash += cashAmount;
-        visitPaymentRecordsByMethod.cash += 1;
-      }
-      if (cardAmount > 0) {
-        paymentsByMethod.card += cardAmount;
-        paymentRecordsByMethod.card += 1;
-        visitPaymentsByMethod.card += cardAmount;
-        visitPaymentRecordsByMethod.card += 1;
-      }
-      if (cashAmount === 0 && cardAmount === 0) {
-        paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + received;
-        paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
-        visitPaymentsByMethod[method] =
-          (visitPaymentsByMethod[method] ?? 0) + received;
-        visitPaymentRecordsByMethod[method] =
-          (visitPaymentRecordsByMethod[method] ?? 0) + 1;
-      }
-      continue;
+  const addPayments = (payments, amounts, counts) => {
+    for (const [method, amount] of payments) {
+      paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + amount;
+      paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
+      amounts[method] = (amounts[method] ?? 0) + amount;
+      counts[method] = (counts[method] ?? 0) + 1;
     }
+  };
 
-    paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + received;
-    paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
-    visitPaymentsByMethod[method] = (visitPaymentsByMethod[method] ?? 0) + received;
-    visitPaymentRecordsByMethod[method] =
-      (visitPaymentRecordsByMethod[method] ?? 0) + 1;
+  for (const visit of completedAppointments) {
+    const payments = getReceiptPayments(visit, getVisitReceivedAmount(visit), getVisitServiceReceivedAmount(visit));
+    addPayments(payments, visitPaymentsByMethod, visitPaymentRecordsByMethod);
+  }
+
+  for (const operation of incomeOperations) {
+    const payments = getReceiptPayments(operation, getVisitReceivedAmount(operation));
+    addPayments(payments, visitPaymentsByMethod, visitPaymentRecordsByMethod);
   }
 
   for (const item of filteredPackages) {
-    const method = normalizePaymentMethod(item.payment);
-    const price = Math.max(0, toFinanceNumber(item.price));
-
-    if (method === "mixed") {
-      const cashAmount = Math.max(0, toFinanceNumber(item.cashAmount));
-      const cardAmount = Math.max(0, toFinanceNumber(item.cardAmount));
-
-      if (cashAmount > 0) {
-        paymentsByMethod.cash += cashAmount;
-        paymentRecordsByMethod.cash += 1;
-        packagePaymentsByMethod.cash += cashAmount;
-        packagePaymentRecordsByMethod.cash += 1;
-      }
-      if (cardAmount > 0) {
-        paymentsByMethod.card += cardAmount;
-        paymentRecordsByMethod.card += 1;
-        packagePaymentsByMethod.card += cardAmount;
-        packagePaymentRecordsByMethod.card += 1;
-      }
-      if (cashAmount > 0 || cardAmount > 0) {
-        continue;
-      }
-    }
-
-    paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + price;
-    paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
-    packagePaymentsByMethod[method] =
-      (packagePaymentsByMethod[method] ?? 0) + price;
-    packagePaymentRecordsByMethod[method] =
-      (packagePaymentRecordsByMethod[method] ?? 0) + 1;
+    const payments = getReceiptPayments(item, Math.max(0, toFinanceNumber(item.price)));
+    addPayments(payments, packagePaymentsByMethod, packagePaymentRecordsByMethod);
   }
 
   const paidVisitAmounts = completedAppointments

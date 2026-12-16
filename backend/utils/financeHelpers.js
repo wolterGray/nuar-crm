@@ -34,22 +34,13 @@ const normalizeDayClosePaymentMethod = (method) => {
   if (value === 'mono' || value.includes('monobank') || (value.includes('mono') && !value.includes('monochrome'))) {
     return 'mono';
   }
-  if (value.includes('ukr') || value.includes('укр')) {
-    return 'ukrainianCard';
-  }
-  if (value.includes('gotowka') || value.includes('cash') || value.includes('нал') || value.includes('готів')) {
-    return 'cash';
-  }
-  if (
-    value.includes('terminal') ||
-    value.includes('терминал') ||
-    value.includes('термінал') ||
-    value.includes('karta') ||
-    value.includes('card') ||
-    value.includes('карта')
-  ) {
-    return 'card';
-  }
+  const isCash = ['gotowka', 'cash', 'нал', 'готів'].some((part) => value.includes(part));
+  const isCard = ['terminal', 'терминал', 'термінал', 'karta', 'card', 'карта']
+    .some((part) => value.includes(part));
+  if (value === 'mixed' || (isCash && isCard)) return 'mixed';
+  if (value.includes('ukr') || value.includes('укр')) return 'ukrainianCard';
+  if (isCash) return 'cash';
+  if (isCard) return 'card';
   if (value.includes('package') || value.includes('pakiet') || value.includes('пакет')) {
     return 'package';
   }
@@ -158,7 +149,7 @@ const getVisitPayloadForDayClose = (visit) => {
     service: payload.service ?? payload.serviceName ?? visit?.service?.name ?? '',
     serviceId: payload.serviceId ?? visit?.serviceId ?? visit?.service?.id ?? null,
     amount: payload.amount ?? visit?.amount ?? 0,
-    paidAmount: payload.paidAmount ?? visit?.paidAmount ?? payload.amount ?? visit?.amount ?? 0,
+    paidAmount: payload.paidAmount ?? visit?.paidAmount,
     client: payload.client ?? payload.clientName ?? visit?.client?.name ?? '',
     clientId: payload.clientId ?? visit?.clientId ?? visit?.client?.id ?? null,
   };
@@ -200,20 +191,30 @@ const hasExplicitDayClosePaidAmount = (visit) =>
   visit?.paidAmount !== null &&
   String(visit.paidAmount).trim() !== '';
 
+const getDayCloseRecordedPayment = (visit) => {
+  if (hasExplicitDayClosePaidAmount(visit)) {
+    return Math.max(0, dayCloseToFinanceNumber(visit.paidAmount));
+  }
+  if (normalizeDayClosePaymentMethod(visit?.payment) !== 'mixed') return null;
+
+  const cash = dayCloseToFinanceNumber(visit.cashAmount);
+  const card = dayCloseToFinanceNumber(visit.cardAmount);
+  return cash >= 0 && card >= 0 && cash + card > 0 ? cash + card : null;
+};
+
 const getDayCloseGrossAmount = (visit) => dayCloseToFinanceNumber(visit?.amount);
 const getDayCloseTipAmount = (visit) => Math.max(0, dayCloseToFinanceNumber(visit?.tip));
 const getDayCloseExtraAmount = (visit) => Math.max(0, dayCloseToFinanceNumber(visit?.extra));
 const getDayCloseDebtAmount = (visit) => Math.max(0, dayCloseToFinanceNumber(visit?.debt));
 
-const getDayCloseDiscountedAmount = (visit) => {
-  if (hasExplicitDayClosePaidAmount(visit)) {
-    return Math.max(0, dayCloseToFinanceNumber(visit.paidAmount));
-  }
-
+const getDayCloseStandardDiscountedAmount = (visit) => {
   const amount = getDayCloseGrossAmount(visit);
   const discount = dayCloseToFinanceNumber(visit?.discount);
   return Math.max(0, amount - amount * (discount / 100));
 };
+
+const getDayCloseDiscountedAmount = (visit) =>
+  getDayCloseRecordedPayment(visit) ?? getDayCloseStandardDiscountedAmount(visit);
 
 const getDayCloseServiceReceivedAmount = (visit) => {
   if (
@@ -225,11 +226,8 @@ const getDayCloseServiceReceivedAmount = (visit) => {
     return 0;
   }
 
-  if (hasExplicitDayClosePaidAmount(visit)) {
-    return Math.max(0, dayCloseToFinanceNumber(visit.paidAmount));
-  }
-
-  return Math.max(0, getDayCloseDiscountedAmount(visit) - getDayCloseDebtAmount(visit));
+  return getDayCloseRecordedPayment(visit) ??
+    Math.max(0, getDayCloseStandardDiscountedAmount(visit) - getDayCloseDebtAmount(visit));
 };
 
 const getDayCloseVisitReceivedAmount = (visit) => {
@@ -386,6 +384,7 @@ const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visit
   const paymentsByMethod = {
     cash: 0,
     card: 0,
+    mixed: 0,
     ukrainianCard: 0,
     mono: 0,
     package: 0,
@@ -404,21 +403,29 @@ const buildServerDayCloseJournal = ({ clientPackages = [], employees = [], visit
     paymentRecordsByMethod[method] = (paymentRecordsByMethod[method] ?? 0) + 1;
   };
 
-  const addReceipt = (record, received) => {
-    if (normalizeDayCloseText(record.payment) === 'наличные + карта') {
-      const cash = Math.max(0, dayCloseToFinanceNumber(record.cashAmount));
-      const card = Math.max(0, dayCloseToFinanceNumber(record.cardAmount));
-      if (received > 0 && Math.round((cash + card) * 100) === Math.round(received * 100)) {
+  const addReceipt = (record, received, splitTotal = received) => {
+    const method = normalizeDayClosePaymentMethod(record.payment);
+    if (method === 'mixed') {
+      const cash = dayCloseToFinanceNumber(record.cashAmount);
+      const card = dayCloseToFinanceNumber(record.cardAmount);
+      const cents = (amount) => Math.round(amount * 100);
+      if (cash >= 0 && card >= 0 && splitTotal > 0 && cents(cash) + cents(card) === cents(splitTotal)) {
         if (cash > 0) addPayment('cash', cash);
         if (card > 0) addPayment('card', card);
+        const unallocated = cents(received - splitTotal) / 100;
+        if (unallocated > 0) addPayment('mixed', unallocated);
         return;
       }
     }
-    addPayment(normalizeDayClosePaymentMethod(record.payment), received);
+    addPayment(method, received);
   };
 
-  for (const visit of [...completedAppointments, ...incomeOperations]) {
-    addReceipt(visit, getDayCloseVisitReceivedAmount(visit));
+  for (const visit of completedAppointments) {
+    addReceipt(visit, getDayCloseVisitReceivedAmount(visit), getDayCloseServiceReceivedAmount(visit));
+  }
+
+  for (const operation of incomeOperations) {
+    addReceipt(operation, getDayCloseVisitReceivedAmount(operation));
   }
 
   for (const item of clientPackages) {

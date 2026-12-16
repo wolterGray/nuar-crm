@@ -3,6 +3,7 @@ import {normalizePaymentMethod} from "./finance.js";
 export const paymentGroups = [
   {key: "cash", label: "Наличные", color: "var(--color-chart-cash)"},
   {key: "card", label: "Карта", color: "var(--color-chart-card)"},
+  {key: "mixed", label: "Смешанная без разбивки", color: "var(--color-chart-unspecified)"},
   {key: "ukrainianCard", label: "Укр. карта", color: "var(--color-chart-ukrainian-card)"},
   {key: "mono", label: "Mono", color: "var(--color-chart-mono)"},
   {key: "crypto", label: "Крипта", color: "var(--color-chart-crypto)"},

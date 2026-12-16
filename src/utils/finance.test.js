@@ -147,6 +147,25 @@ describe("buildFinanceStats", () => {
     expect(stats.receivedRevenue).toBe(370);
   });
 
+  it("keeps unallocated mixed payments out of cash and card totals", () => {
+    const stats = buildStats({
+      visits: [
+        completedVisit({amount: 200, discount: 10, debt: 30, payment: "Cash", cashAmount: 0, cardAmount: 0}),
+        completedVisit({amount: 200, paidAmount: 180, payment: "Gotówka + karta", cashAmount: 60, cardAmount: 120, tip: 20, extra: 10}),
+        completedVisit({amount: 100, paidAmount: 0, payment: "Cash"}),
+        completedVisit({amount: 100, paidAmount: 80, payment: "Наличные + карта", cashAmount: 20, cardAmount: 10}),
+      ],
+      clientPackages: [
+        {purchaseDate: "04.06.2026", price: 250, payment: "Наличные + карта", cashAmount: 100, cardAmount: 100},
+      ],
+    });
+
+    expect(stats.receivedRevenue).toBe(690);
+    expect(stats.paymentsByMethod).toMatchObject({cash: 210, card: 120, mixed: 360});
+    expect(stats.visitPaymentsByMethod.mixed).toBe(110);
+    expect(stats.packagePaymentsByMethod.mixed).toBe(250);
+  });
+
   it("filters by master", () => {
     const stats = buildStats({
       master: "Anna",

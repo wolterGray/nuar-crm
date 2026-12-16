@@ -69,6 +69,25 @@ test('day close splits mixed visits and package sales and protects recorded tota
   await assert.rejects(assertPackageSaleShiftOpen(tx, pack, {...pack, payload: {cashAmount: 150, cardAmount: 100}}), closed);
 });
 
+test('shift totals retain legacy discounts and separate unallocated mixed receipts from cash', () => {
+  const {buildServerDayCloseJournal, getVisitPayloadForDayClose} = require('../utils/financeHelpers');
+  const visits = [
+    {amount: 200, discount: 10, debt: 30, payment: 'Cash'},
+    {amount: 200, paidAmount: 180, payment: 'Gotówka + karta', cashAmount: 60, cardAmount: 120, tip: 20, extra: 10},
+    {amount: 100, paidAmount: 0, payment: 'Cash'},
+    {amount: 100, paidAmount: 80, payment: 'Наличные + карта', cashAmount: 20, cardAmount: 10},
+  ].map((payload) => getVisitPayloadForDayClose({payload: {...payload, status: 'completed'}}));
+  const clientPackages = [{price: 250, payment: 'Наличные + карта', cashAmount: 100, cardAmount: 100}];
+
+  const journal = buildServerDayCloseJournal({visits, clientPackages});
+
+  assert.equal(journal.receivedRevenue, 690);
+  assert.equal(journal.cashReceived, 210);
+  assert.equal(journal.cardReceived, 120);
+  assert.equal(journal.paymentsByMethod.mixed, 360);
+  assert.equal(journal.paymentRecordsByMethod.mixed, 3);
+});
+
 test('day close correction preserves the journal and leaves unknown cash balances unavailable', () => {
   const {buildServerDayCloseAdjustment} = require('../utils/financeHelpers');
   const actual = {cashInDrawer: 175, cashWithdrawal: 20};

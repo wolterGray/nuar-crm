@@ -499,6 +499,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Date changes load the selected shift and discard older responses. If another device has already closed that date, the server returns the saved report. The date field stays available during loading and the screen offers a retry after an error.
 - Authenticated checks on isolated PostgreSQL verified preview and close totals, permission boundaries, invalid dates, saved reports, reopening and competing payments. Chrome at 1280 and 393 CSS pixels verified the cashier flow, error recovery, date switching and closing. ESLint, 476 frontend tests, 210 backend tests and the production build passed.
 
+### Visit receipts and mixed payment allocation (2026-12-16)
+
+- Visit receipts without an explicit paid amount use the discounted price less outstanding debt. An explicit payment of zero is preserved. For a mixed visit with no explicit paid amount, the recorded cash and card amounts can supply the paid total.
+- Shift reports and financial statistics assign only verified cash and card amounts to those methods. Tips and extras recorded outside a valid mixed split, plus receipts with a missing or inconsistent split, appear under mixed payments without a breakdown.
+- Authenticated checks on isolated PostgreSQL verified statistics, preview and close totals from the same API records, including legacy imports and explicit zero amounts. Prior certificate, shift and payroll scenarios passed. Chrome checked the mixed-payment line at 1280 and 393 CSS pixels. ESLint, 477 frontend tests, 211 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
