@@ -493,6 +493,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Legacy records fall back to stored totals and leave unavailable figures blank. Users with shift-close permission can load the close history with that permission alone.
 - Authenticated checks on isolated PostgreSQL covered rate changes, cash and note corrections, stale edits, retries, legacy records, cashier permissions and reopening. The previous closed shift payment scenarios, ESLint, 476 frontend tests, 210 backend tests and the production build passed.
 
+### Open shift report preview (2026-12-16)
+
+- The Payments screen loads the same server-calculated journal that the close operation uses. Cashiers see all receipts for the selected shift, including package sales and cash/card splits, within the shift-close permission.
+- Date changes load the selected shift and discard older responses. If another device has already closed that date, the server returns the saved report. The date field stays available during loading and the screen offers a retry after an error.
+- Authenticated checks on isolated PostgreSQL verified preview and close totals, permission boundaries, invalid dates, saved reports, reopening and competing payments. Chrome at 1280 and 393 CSS pixels verified the cashier flow, error recovery, date switching and closing. ESLint, 476 frontend tests, 210 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

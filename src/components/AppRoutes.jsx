@@ -150,7 +150,6 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             completedVisits={props.visits}
             dayCloseRecords={props.dayCloseRecords}
             filters={props.paymentFilters}
-            getDayCloseJournal={props.getDayCloseJournal}
             masters={props.masters}
             openActionMenuId={props.openPaymentActionMenuId}
             qualityFocusToken={props.paymentQualityFocusToken}

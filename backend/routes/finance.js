@@ -1213,6 +1213,37 @@ router.get('/certificates', requireClientOrFinanceView, async (req, res) => {
 });
 
 // ==================== Day Close Records ====================
+const loadDayCloseJournal = async (tx, date) => {
+  const [visits, clientPackages, employees] = await Promise.all([
+    tx.visit.findMany(),
+    tx.clientPackage.findMany(),
+    tx.employee.findMany(),
+  ]);
+  return buildServerDayCloseJournal({
+    visits: visits.map(getVisitPayloadForDayClose)
+      .filter((visit) => isSameDayCloseDate(visit.date, date)),
+    clientPackages: clientPackages.map(getPackagePayloadForDayClose)
+      .filter((clientPackage) => isSameDayCloseDate(clientPackage.purchaseDate, date)),
+    employees: employees.map(withStoredId),
+  });
+};
+
+router.get('/day-close-records/preview', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), (req, res) => {
+  const date = normalizeDayCloseDate(req.query.date);
+  const day = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) {
+    return res.status(400).json({success: false, error: 'Укажите дату смены'});
+  }
+
+  return respond(res, runSerializableTransaction(async (tx) => {
+    const existing = await tx.dayCloseRecord.findUnique({where: {date}});
+    if (existing) {
+      return {record: withStoredId(existing)};
+    }
+    return {journal: await loadDayCloseJournal(tx, date)};
+  }));
+});
+
 router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), async (req, res) => {
   const body = req.body ?? {};
   const date = normalizeDayCloseDate(body.date);
@@ -1248,20 +1279,7 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
             payload: {expectedUpdatedAt: existing.updatedAt},
           });
         } else {
-          const [visits, clientPackages, employees] = await Promise.all([
-            tx.visit.findMany(),
-            tx.clientPackage.findMany(),
-            tx.employee.findMany(),
-          ]);
-          const dayVisits = visits.map(getVisitPayloadForDayClose)
-            .filter((visit) => isSameDayCloseDate(visit.date, date));
-          const dayClientPackages = clientPackages.map(getPackagePayloadForDayClose)
-            .filter((clientPackage) => isSameDayCloseDate(clientPackage.purchaseDate, date));
-          const journal = buildServerDayCloseJournal({
-            clientPackages: dayClientPackages,
-            employees: employees.map(withStoredId),
-            visits: dayVisits,
-          });
+          const journal = await loadDayCloseJournal(tx, date);
           const data = buildServerDayCloseRecordData({
             actualCashInDrawer: body.actualCashInDrawer,
             cashWithdrawal: body.cashWithdrawal,

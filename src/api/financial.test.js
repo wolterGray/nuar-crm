@@ -8,6 +8,7 @@ import {
   deletePackage,
   deleteDayCloseRecord,
   deletePayrollRecord,
+  fetchDayClosePreview,
   markPayrollPaidRecord,
   updateCertificate,
   updateClientPackage,
@@ -39,6 +40,17 @@ describe("financial mutation safety", () => {
     const firstKey = fetchMock.mock.calls[0][1].headers["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
+  });
+
+  it("loads the requested shift preview without a mutation", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => successfulResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchDayClosePreview("2026-12-16");
+
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/day-close-records\/preview\?date=2026-12-16$/);
+    expect(options).toMatchObject({method: "GET", cache: "no-store"});
   });
 
   it("keeps the reviewed version in close and payroll requests, including expected absence", async () => {

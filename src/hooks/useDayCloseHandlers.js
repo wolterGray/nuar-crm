@@ -1,6 +1,5 @@
 import {useCallback} from "react";
 import {
-  buildDayCloseJournal,
   findDayCloseRecord,
   formatDayCloseLabel,
   formatDayCloseVariance,
@@ -13,28 +12,10 @@ import {
 } from "../api/financial.js";
 
 export function useDayCloseHandlers({
-  calendarEntries,
-  certificates,
-  clientPackages,
   dayCloseRecords,
-  employees,
   pushNotification,
   setDayCloseRecords,
-  visits,
 }) {
-  const getJournalForDate = useCallback(
-    (date) =>
-      buildDayCloseJournal({
-        calendarEntries,
-        certificates,
-        clientPackages,
-        date,
-        employees,
-        visits,
-      }),
-    [calendarEntries, certificates, clientPackages, employees, visits],
-  );
-
   const closeDay = useCallback(
     async ({actualCashInDrawer, cashWithdrawal = 0, date, expectedUpdatedAt, note = ""}) => {
       const normalizedDate = normalizeCloseDate(date);
@@ -43,7 +24,7 @@ export function useDayCloseHandlers({
         return;
       }
 
-      const existing = findDayCloseRecord(dayCloseRecords, normalizedDate);
+      const existing = findDayCloseRecord(dayCloseRecords, normalizedDate) || expectedUpdatedAt;
       let savedRecord;
 
       try {
@@ -114,6 +95,7 @@ export function useDayCloseHandlers({
         message: formatDayCloseLabel(record.date),
         title: "Закрытие дня удалено",
       });
+      return true;
     },
     [pushNotification, setDayCloseRecords],
   );
@@ -132,13 +114,13 @@ export function useDayCloseHandlers({
       }
 
       setDayCloseRecords((current) => current.filter((item) => item.id !== record.id));
+      return true;
     },
     [pushNotification, setDayCloseRecords],
   );
 
   return {
     closeDay,
-    getJournalForDate,
     removeDayClose,
     reopenDayClose,
   };

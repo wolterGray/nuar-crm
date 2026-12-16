@@ -1,4 +1,5 @@
-import {useMemo, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
+import {fetchDayClosePreview} from "../api/financial.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {getTodayInput} from "../utils/dateHelpers.js";
 import {
@@ -13,7 +14,7 @@ import {
   parseDayCloseAmount,
 } from "../utils/dayClose.js";
 import {formatMoney} from "../utils/formatters.jsx";
-import {AppIcon, Button, Field, Input, Textarea} from "./ui/index.js";
+import {AppIcon, Button, Field, Input, LoadingState, Textarea} from "./ui/index.js";
 
 const formatJournalAmount = (value) => value == null ? "—" : formatMoney(value);
 
@@ -193,7 +194,6 @@ function DayCloseForm({
 
 function DayClosePanel({
   dayCloseRecords = [],
-  getJournalForDate,
   onCloseDay,
   onReopenDayClose,
   onRemoveDayClose,
@@ -205,14 +205,36 @@ function DayClosePanel({
     () => findDayCloseRecord(dayCloseRecords, selectedDate),
     [dayCloseRecords, selectedDate],
   );
-  const journal = useMemo(
-    () => getClosedDayJournal(existingRecord) ?? getJournalForDate?.(selectedDate),
-    [existingRecord, getJournalForDate, selectedDate],
-  );
-  const breakdown = useMemo(
-    () => (journal ? buildDayCloseBreakdown(journal) : []),
-    [journal],
-  );
+  const [preview, setPreview] = useState(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const activePreview = preview?.date === selectedDate && preview.attempt === previewAttempt ? preview : null;
+  const record = existingRecord ?? activePreview?.record;
+  const journal = getClosedDayJournal(record) ?? activePreview?.journal;
+  const breakdown = journal ? buildDayCloseBreakdown(journal) : [];
+
+  useEffect(() => {
+    if (!selectedDate || existingRecord) return undefined;
+    let active = true;
+    fetchDayClosePreview(selectedDate).then(({data}) => {
+      if (!active) return;
+      setPreview({...data, date: selectedDate, attempt: previewAttempt});
+    }).catch((error) => {
+      if (active) setPreview({date: selectedDate, attempt: previewAttempt, error: error.message});
+    });
+    return () => { active = false; };
+  }, [existingRecord, selectedDate, previewAttempt]);
+
+  const selectDate = (date) => {
+    setPreviewAttempt((attempt) => attempt + 1);
+    setSelectedDate(date);
+  };
+
+  const refreshAfterRemoval = async (closedRecord, remove) => {
+    if (await remove?.(closedRecord)) {
+      setPreviewAttempt((attempt) => attempt + 1);
+    }
+  };
+
   const recentRecords = useMemo(
     () =>
       getRecentDayCloseRecords(dayCloseRecords, 10).filter(
@@ -221,27 +243,23 @@ function DayClosePanel({
     [dayCloseRecords, selectedDate],
   );
 
-  if (!journal || !getJournalForDate) {
-    return null;
-  }
-
-  const statusBadge = existingRecord ? (
+  const statusBadge = record ? (
     <span className="day-close-status is-closed">
       <AppIcon name="lock" size="sm" />
       Закрыт{" "}
-      {new Date(existingRecord.closedAt ?? existingRecord.createdAt).toLocaleString("ru-RU", {
+      {new Date(record.closedAt ?? record.createdAt).toLocaleString("ru-RU", {
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
         month: "2-digit",
       })}
     </span>
-  ) : (
+  ) : journal ? (
     <span className="day-close-status is-open">
       <AppIcon name="unlock" size="sm" />
       Открыт
     </span>
-  );
+  ) : null;
 
   const content = (
     <section className="panel day-close-panel day-close-tab-panel flex-1 min-h-0 h-full overflow-y-auto">
@@ -253,17 +271,33 @@ function DayClosePanel({
         <div className="day-close-tab-status-wrap">{statusBadge}</div>
       </div>
 
-      <DayCloseForm
-        key={`${selectedDate}-${existingRecord?.id ?? "open"}-${existingRecord?.updatedAt ?? ""}`}
-        breakdown={breakdown}
-        existingRecord={existingRecord}
-        journal={journal}
-        selectedDate={selectedDate}
-        onCloseDay={onCloseDay}
-        onReopenDayClose={onReopenDayClose}
-        onRemoveDayClose={onRemoveDayClose}
-        onSelectedDateChange={setSelectedDate}
-      />
+      {journal ? (
+        <DayCloseForm
+          key={`${selectedDate}-${record?.id ?? "open"}-${record?.updatedAt ?? ""}`}
+          breakdown={breakdown}
+          existingRecord={record}
+          journal={journal}
+          selectedDate={selectedDate}
+          onCloseDay={onCloseDay}
+          onReopenDayClose={(closedRecord) => refreshAfterRemoval(closedRecord, onReopenDayClose)}
+          onRemoveDayClose={(closedRecord) => refreshAfterRemoval(closedRecord, onRemoveDayClose)}
+          onSelectedDateChange={selectDate}
+        />
+      ) : (
+        <div className="day-close-form">
+          <Field label="Дата">
+            <Input type="date" value={selectedDate} onChange={(event) => selectDate(event.target.value)} />
+          </Field>
+          {activePreview ? (
+            <div className="flex items-center justify-between gap-3">
+              <p role="alert">{activePreview.error || "Не удалось загрузить расчёт смены"}</p>
+              <Button type="button" onClick={() => setPreviewAttempt((attempt) => attempt + 1)}>
+                Повторить
+              </Button>
+            </div>
+          ) : selectedDate ? <LoadingState label="Загрузка расчёта смены" /> : null}
+        </div>
+      )}
 
       {recentRecords.length > 0 ? (
         <div className="day-close-history">
@@ -275,7 +309,7 @@ function DayClosePanel({
                   className="day-close-history-button"
                   type="button"
                   variant="ghost"
-                  onClick={() => setSelectedDate(record.date)}>
+                  onClick={() => selectDate(record.date)}>
                   <span>{formatDayCloseLabel(record.date)}</span>
                   <b>{formatDayCloseVariance(record.variance)}</b>
                   <small>{formatJournalAmount(getClosedDayJournal(record)?.receivedRevenue)}</small>

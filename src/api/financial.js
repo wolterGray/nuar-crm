@@ -130,6 +130,9 @@ export const deleteCertificate = (id, updatedAt) =>
 export const fetchDayCloseRecords = () =>
   request("/api/day-close-records", {label: "Load day close records"});
 
+export const fetchDayClosePreview = (date) =>
+  request(`/api/day-close-records/preview?${new URLSearchParams({date})}`, {label: "Load day close preview"});
+
 export const closeDayRecord = (payload) =>
   request("/api/day-close-records/close", {
     body: payload,

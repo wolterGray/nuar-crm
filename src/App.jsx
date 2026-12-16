@@ -1429,15 +1429,9 @@ function App() {
   ]);
 
   const dayClose = useDayCloseHandlers({
-    calendarEntries,
-    certificates,
-    clientPackages,
-    createLocalId,
     dayCloseRecords,
-    employees,
     pushNotification,
     setDayCloseRecords,
-    visits,
   });
 
   const payroll = usePayrollHandlers({
@@ -2480,7 +2474,6 @@ function App() {
             waitlistEntries={waitlistEntries}
             closeDay={handleCloseDayRequest}
             dayCloseRecords={dayCloseRecords}
-            getDayCloseJournal={dayClose.getJournalForDate}
             removeDayClose={dayClose.removeDayClose}
             reopenDayClose={dayClose.reopenDayClose}
             getPayrollReport={payroll.getPayrollReport}

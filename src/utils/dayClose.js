@@ -1,5 +1,5 @@
 import {formatAppDate, INPUT_DATE_FORMAT, parseAppDate} from "./dateUtils.js";
-import {buildFinanceStats, toFinanceNumber} from "./finance.js";
+import {toFinanceNumber} from "./finance.js";
 import {paymentGroups} from "./payments.js";
 import {toDisplayDate} from "./formatters.jsx";
 
@@ -10,39 +10,6 @@ export const normalizeCloseDate = (value) => {
 };
 
 export const parseDayCloseAmount = (value) => toFinanceNumber(value);
-
-export const buildDayCloseJournal = ({
-  calendarEntries = [],
-  certificates = [],
-  clientPackages = [],
-  date,
-  employees = [],
-  visits = [],
-}) => {
-  const stats = buildFinanceStats({
-    calendarEntries,
-    certificates,
-    clientPackages,
-    employees,
-    endDate: date,
-    startDate: date,
-    visits,
-  });
-
-  return {
-    cashReceived: stats.cashReceived,
-    cardReceived: stats.cardReceived,
-    ukrainianCardReceived: stats.ukrainianCardReceived,
-    paymentsByMethod: {...stats.paymentsByMethod},
-    paymentRecordsByMethod: {...stats.paymentRecordsByMethod},
-    completedVisits: stats.completedAppointments.length,
-    expenses: stats.expenses,
-    netProfit: stats.netProfit,
-    operationsIncome: stats.operationsIncome,
-    receivedRevenue: stats.receivedRevenue,
-    tips: stats.tips,
-  };
-};
 
 export const getClosedDayJournal = (record) => {
   if (!record) return null;

@@ -126,7 +126,6 @@ function PaymentsPage({
   completedVisits,
   dayCloseRecords,
   filters,
-  getDayCloseJournal,
   masters,
   openActionMenuId,
   qualityFocusToken,
@@ -311,7 +310,6 @@ function PaymentsPage({
           <DayClosePanel
             inTab={true}
             dayCloseRecords={dayCloseRecords}
-            getJournalForDate={getDayCloseJournal}
             onCloseDay={closeDay}
             onReopenDayClose={reopenDayClose}
             onRemoveDayClose={removeDayClose}
