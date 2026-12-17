@@ -60,6 +60,18 @@ export const updateTask = async (id, task) => {
   return handleResponse(response, "Update task");
 };
 
+export const syncAcquisitionPlan = async () => {
+  const headers = await authHeaders();
+  const path = "/api/tasks/acquisition-plan/sync";
+  const response = await authenticatedFetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`POST:${path}`, {})},
+    body: "{}",
+  });
+
+  return handleResponse(response, "Sync acquisition plan");
+};
+
 export const renameTaskArea = async (areaId, areaLabel, expectedVersions) => {
   const headers = await authHeaders();
   const body = {areaId, areaLabel, expectedVersions};

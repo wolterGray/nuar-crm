@@ -589,6 +589,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - A rescheduled source date is shown under the moved status. It does not inflate skipped work, checklist totals or completion counts. Daily, weekly and monthly reports count each completed task date once and include recorded dates in their denominators.
 - Chrome against isolated PostgreSQL verified day, week and month totals, a saved zero result, archival history, moved versus skipped status, and filtering at 393 CSS pixels. ESLint, 488 frontend tests, 227 backend tests and the production build passed.
 
+### System task template synchronization (2026-12-17)
+
+- The backend checks the current plan in a serializable transaction and applies a pending template upgrade together. It reuses matching template keys or legacy titles. Older clients that create a known template reuse the existing record. A current plan does not recreate deliberately deleted templates.
+- Upgrades preserve existing titles, direction, archive flags, recurrence, checklist progress, result definitions and history. The old direction marker is hidden without deleting its data. The browser refreshes the affected records from the confirmed response.
+- Authenticated checks on isolated PostgreSQL covered concurrent sync and older client creation, legacy aliases, archived records, replay, and deletion after an upgrade. Chrome verified automatic synchronization, reopening the plan without another sync, and viewing the preserved archive at 393 CSS pixels. ESLint, 488 frontend tests, 230 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

@@ -1328,7 +1328,7 @@ function OperationsPage({
   const notes = tasks.filter((task) => task.type === "note");
   const legacyAcquisitionRecord = tasks.find((task) => {
     const payload = getTaskPayload(task);
-    return !payload.templateKey && payload.hiddenFromPlan !== true && String(task.title ?? "").trim().toLocaleLowerCase("ru") === "01. привлечение новых клиентов";
+    return task.type !== "note" && !payload.templateKey && payload.hiddenFromPlan !== true && String(task.title ?? "").trim().toLocaleLowerCase("ru") === "01. привлечение новых клиентов";
   });
   const workTasks = useMemo(() => tasks.filter((task) => task.type !== "note" && getTaskPayload(task).hiddenFromPlan !== true), [tasks]);
   const activeWorkTasks = useMemo(() => workTasks.filter((task) => getTaskPayload(task).templateArchived !== true), [workTasks]);
@@ -1438,13 +1438,16 @@ function OperationsPage({
     [ids[index], ids[target]] = [ids[target], ids[index]];
     setAreaOrder(ids);
   };
-  const acquisitionNeedsUpgrade = tasks.some((task) => ACQUISITION_TEMPLATE_KEYS.includes(getTaskPayload(task).templateKey) && Number(getTaskPayload(task).templateVersion) < 4);
+  const acquisitionNeedsUpgrade = workTasks.some((task) => {
+    const payload = getTaskPayload(task);
+    return ACQUISITION_TEMPLATE_KEYS.includes(payload.templateKey) && (Number(payload.templateVersion) || 0) < 4;
+  });
 
   useEffect(() => {
-    if (!tasks.length || (!legacyAcquisitionRecord && !acquisitionNeedsUpgrade) || acquisitionSyncStarted.current || !onInitializeAcquisitionPlan) return;
+    if (!canManageTasks || (!legacyAcquisitionRecord && !acquisitionNeedsUpgrade) || acquisitionSyncStarted.current || !onInitializeAcquisitionPlan) return;
     acquisitionSyncStarted.current = true;
     onInitializeAcquisitionPlan();
-  }, [acquisitionNeedsUpgrade, legacyAcquisitionRecord, onInitializeAcquisitionPlan, tasks.length]);
+  }, [acquisitionNeedsUpgrade, canManageTasks, legacyAcquisitionRecord, onInitializeAcquisitionPlan]);
   const historyEntries = useMemo(() => getTaskHistoryEntries(workTasks), [workTasks]);
   const monthKey = selectedDate.slice(0, 7);
   const monthRange = useMemo(() => getMonthRange(monthKey), [monthKey]);

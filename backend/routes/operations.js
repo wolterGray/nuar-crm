@@ -13,6 +13,7 @@ const {runSerializableTransaction} = require('../services/serializableTransactio
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
 const {planChecklistTransfer, readChecklistDate} = require('../domain/taskChecklistTransfer');
 const {assertTaskCompletionResults} = require('../domain/taskCompletion');
+const {findAcquisitionTask, hasAcquisitionKey, planAcquisitionSync} = require('../domain/acquisitionTemplates');
 const {recordAuditLog} = require('../services/loggingService');
 const {
   assertRecordVersion,
@@ -156,6 +157,11 @@ const buildTaskData = (payload) => ({
 });
 
 const getNextTaskUpdatedAt = (task) => new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+
+const listWorkTasks = (tx) => tx.task.findMany({
+  where: {OR: [{type: null}, {type: {not: 'note'}}]},
+  orderBy: {id: 'asc'},
+});
 
 const parseTaskVersions = (entries) => {
   const versions = new Map();
@@ -437,7 +443,15 @@ router.post('/tasks', async (req, res) => {
 
   try {
     const mutation = await executeIdempotentMutation(prisma, req, 'create-task', async (tx) => {
-      if (!isNote(data)) assertTaskCompletionResults(null, data);
+      if (!isNote(data)) {
+        const raw = objectPayload(data.payload);
+        const payload = {...raw, ...objectPayload(raw.payload)};
+        if (hasAcquisitionKey(payload)) {
+          const existing = findAcquisitionTask(await listWorkTasks(tx), payload.templateKey);
+          if (existing) return [withStoredId(existing), []];
+        }
+        assertTaskCompletionResults(null, data);
+      }
       const saved = await tx.task.create({data});
       const demotedTasks = (await clearOtherMainTasks(tx, saved)).map(({after}) => withStoredId(after));
       await recordAuditLog(tx, req, {
@@ -447,6 +461,47 @@ router.post('/tasks', async (req, res) => {
       return [withStoredId(saved), demotedTasks];
     }, {runTransaction: runSerializableTransaction});
     sendTaskSave(res, mutation);
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
+router.post('/tasks/acquisition-plan/sync', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
+  try {
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'sync-acquisition-plan', async (tx) => {
+      const current = await listWorkTasks(tx);
+      const now = new Date();
+      const startDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Warsaw'}).format(now);
+      const {creates, updates, related} = planAcquisitionSync(current, startDate, now.toISOString());
+      const ids = new Set(related.map(({id}) => id));
+      const createdIds = [];
+
+      for (const task of current) {
+        const payload = updates.get(task.id);
+        if (!payload) continue;
+        await tx.task.update({where: {id: task.id}, data: {payload, updatedAt: getNextTaskUpdatedAt(task)}});
+        ids.add(task.id);
+      }
+      for (const data of creates) {
+        const saved = await tx.task.create({data: {...data, dueDate: toDate(data.dueDate)}});
+        ids.add(saved.id);
+        createdIds.push(saved.id);
+      }
+
+      const changed = updates.size + createdIds.length;
+      if (changed) {
+        await recordAuditLog(tx, req, {
+          action: 'sync acquisition plan', entity: 'Task',
+          after: {updatedIds: [...updates.keys()], createdIds},
+        });
+      }
+      return {ids: [...ids], changed};
+    }, {runTransaction: runSerializableTransaction});
+
+    const tasks = await prisma.task.findMany({where: {id: {in: result.ids}}, orderBy: {id: 'asc'}});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: {tasks: tasks.filter((task) => !isNote(task)).map(withStoredId), changed: result.changed}});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -546,10 +601,7 @@ router.patch('/tasks/areas/rename', requirePermission(PERMISSIONS.TASKS_MANAGE),
     const versions = parseTaskVersions(expectedVersions);
 
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'rename-task-area', async (tx) => {
-      const records = await tx.task.findMany({
-        where: {OR: [{type: null}, {type: {not: 'note'}}]},
-        orderBy: {id: 'asc'},
-      });
+      const records = await listWorkTasks(tx);
       const group = records.flatMap((record) => {
         if (isNote(record)) return [];
         const raw = objectPayload(record.payload);
