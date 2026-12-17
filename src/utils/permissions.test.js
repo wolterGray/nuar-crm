@@ -149,6 +149,11 @@ describe("Frontend RBAC: permissions.js", () => {
   });
 
   describe("canPerform granular actions", () => {
+    it("reserves task deletion for the owner", () => {
+      expect(canPerform("delete", "tasks", null, adminUser)).toBe(false);
+      expect(canPerform("delete", "tasks", null, ownerUser)).toBe(true);
+    });
+
     it("service catalog permissions", () => {
       expect(canPerform("view", "service", null, staffUser)).toBe(true);
       expect(canPerform("create", "service", null, staffUser)).toBe(false);

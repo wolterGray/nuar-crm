@@ -577,6 +577,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Task forms preserve a direction's label when adding tasks and use the destination label when changing direction.
 - Authenticated checks on isolated PostgreSQL covered stale versions, membership changes, default and legacy groups, archived rows, and retry replay. Chrome verified desktop and mobile renaming, reactivation from the archive, adding a task, and moving a template between directions. ESLint, 483 frontend tests, 227 backend tests and the production build passed.
 
+### Atomic bulk deletion of recurring task templates (2026-12-17)
+
+- The owner can delete selected recurring templates in one transaction. The API checks every reviewed version before deletion and rejects stale or missing records, notes and one-off tasks. It records the confirmed batch in the audit log and replays successful retries.
+- The planner retains the selection after a failed deletion and removes confirmed templates after success. Users with delegated task management retain editing and archiving access.
+- Authenticated checks on isolated PostgreSQL covered archived and legacy templates, permission scope, stale and overlapping batches, and retries. Chrome verified preserved selection after a desktop conflict and confirmed deletion at 393 CSS pixels. ESLint, 485 frontend tests, 227 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

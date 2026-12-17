@@ -2,6 +2,7 @@ import {useCallback} from "react";
 import {
   createTask,
   deleteTask,
+  deleteTaskTemplates as deleteTaskTemplatesRequest,
   renameTaskArea as renameTaskAreaRequest,
   transferChecklistItem,
   undoTaskMove as undoTaskMoveRequest,
@@ -908,28 +909,21 @@ export function useTaskHandlers({
 
   const deleteTaskTemplates = useCallback(
     async (templates) => {
-      const uniqueTemplates = [...new Map((templates ?? []).filter((task) => task?.id).map((task) => [String(task.id), task])).values()];
-      if (!uniqueTemplates.length) return {deleted: 0, failed: 0};
-
-      const results = await Promise.allSettled(uniqueTemplates.map((task) => deleteTask(task.id, task.updatedAt)));
-      const deletedIds = new Set(
-        uniqueTemplates
-          .filter((_, index) => results[index].status === "fulfilled")
-          .map((task) => String(task.id)),
-      );
-      const failed = uniqueTemplates.length - deletedIds.size;
-
-      if (deletedIds.size) {
+      const expectedVersions = templates.map(({id, updatedAt}) => ({id, updatedAt}));
+      try {
+        const {data} = await deleteTaskTemplatesRequest(expectedVersions);
+        const deletedIds = new Set(data.map(String));
         setTasks((current) => current.filter((task) => !deletedIds.has(String(task.id))));
+        pushNotification({title: "Шаблоны удалены", message: `Удалено шаблонов: ${deletedIds.size}`});
+        return true;
+      } catch (error) {
+        pushNotification({
+          title: "Шаблоны не удалены",
+          message: error?.message || "Backend не удалил шаблоны",
+          persist: false,
+        });
+        return false;
       }
-      pushNotification({
-        title: failed ? "Удалено не всё" : "Шаблоны удалены",
-        message: failed
-          ? `Удалено: ${deletedIds.size}. Не удалось удалить: ${failed}.`
-          : `Удалено шаблонов: ${deletedIds.size}`,
-        persist: failed > 0,
-      });
-      return {deleted: deletedIds.size, failed};
     },
     [pushNotification, setTasks],
   );

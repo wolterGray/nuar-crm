@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const {Prisma} = require('@prisma/client');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
-const { isOwnerAuth, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
+const { isOwnerAuth, requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
@@ -156,6 +156,22 @@ const buildTaskData = (payload) => ({
 });
 
 const getNextTaskUpdatedAt = (task) => new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
+
+const parseTaskVersions = (entries) => {
+  const versions = new Map();
+  if (Array.isArray(entries)) {
+    for (const entry of entries) {
+      const id = Number(entry?.id);
+      const version = parseRecordVersion(entry?.updatedAt, 'task updatedAt');
+      if (!Number.isSafeInteger(id) || id <= 0 || !version || versions.has(id)) {
+        throw Object.assign(new Error('Укажите версии выбранных задач'), {status: 400});
+      }
+      versions.set(id, version);
+    }
+  }
+  if (!versions.size) throw Object.assign(new Error('Укажите версии выбранных задач'), {status: 400});
+  return versions;
+};
 
 const clearOtherMainTasks = async (tx, savedTask, previousTask, {selectedDate, rejectConflict = false} = {}) => {
   const assigneeId = getTaskAssigneeId(savedTask);
@@ -527,13 +543,7 @@ router.patch('/tasks/areas/rename', requirePermission(PERMISSIONS.TASKS_MANAGE),
   if (!id || !label || !Array.isArray(expectedVersions) || !expectedVersions.length) return invalid();
 
   try {
-    const versions = new Map();
-    for (const entry of expectedVersions) {
-      const taskId = Number(entry?.id);
-      const version = parseRecordVersion(entry?.updatedAt, 'task updatedAt');
-      if (!Number.isSafeInteger(taskId) || taskId <= 0 || !version || versions.has(taskId)) return invalid();
-      versions.set(taskId, version);
-    }
+    const versions = parseTaskVersions(expectedVersions);
 
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'rename-task-area', async (tx) => {
       const records = await tx.task.findMany({
@@ -709,6 +719,36 @@ router.post('/tasks/:id/undo-move', requirePermission(PERMISSIONS.TASKS_MANAGE),
       });
       return restored.map(({after}) => withStoredId(after));
     }, {runTransaction: runSerializableTransaction});
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: result});
+  } catch (error) {
+    const response = getHttpErrorResponse(error);
+    res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
+router.post('/tasks/templates/bulk-delete', requireOwner, async (req, res) => {
+  try {
+    const versions = parseTaskVersions(req.body?.expectedVersions);
+    const ids = [...versions.keys()];
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-task-templates', async (tx) => {
+      const tasks = await tx.task.findMany({where: {id: {in: ids}}, orderBy: {id: 'asc'}});
+      if (tasks.length !== ids.length) throw staleWriteError();
+      for (const task of tasks) {
+        const raw = objectPayload(task.payload);
+        const payload = {...raw, ...objectPayload(raw.payload)};
+        if (isNote(task) || (payload.repeat?.enabled !== true && payload.taskKind !== 'daily')) {
+          throw Object.assign(new Error('Можно удалить только шаблоны регулярных задач'), {status: 422});
+        }
+        assertRecordVersion(task, versions.get(task.id));
+      }
+
+      const deleted = await tx.task.deleteMany({where: {id: {in: ids}}});
+      if (deleted.count !== ids.length) throw staleWriteError();
+      await recordAuditLog(tx, req, {action: 'delete task templates', before: tasks, entity: 'Task'});
+      return ids;
+    }, {runTransaction: runSerializableTransaction});
+
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
   } catch (error) {

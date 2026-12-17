@@ -299,6 +299,7 @@ export function canPerform(action, resource, context = null, user = null) {
       return false;
 
     case "tasks":
+      if (action === "delete") return false;
       if (action === "complete") return true;
       return hasPermission(user, PERMISSIONS.TASKS_MANAGE);
 

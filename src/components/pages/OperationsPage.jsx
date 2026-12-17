@@ -889,7 +889,7 @@ function TaskTemplateCard({onDelete, onEdit, onSelect, onToggleArchived, openMen
 
   return (
     <article className={`operations-template-card ${archived ? "is-archived" : ""} ${selected ? "is-selected" : ""}`}>
-      <Checkbox aria-label={`Выбрать шаблон «${task.title}»`} checked={selected} onChange={(event) => onSelect(task, event.target.checked)} />
+      <Checkbox aria-label={`Выбрать шаблон «${task.title}»`} checked={selected} disabled={!onSelect} onChange={(event) => onSelect?.(task, event.target.checked)} />
       <button className="operations-template-card-main" type="button" onClick={() => onEdit(task)}>
         <span><strong>{task.title}</strong>{systemTemplate ? <em>Системный</em> : null}{archived ? <em>В архиве</em> : null}</span>
         {task.note ? <small>{task.note}</small> : null}
@@ -906,7 +906,7 @@ function TaskTemplateCard({onDelete, onEdit, onSelect, onToggleArchived, openMen
         itemId={`template-${task.id}`}
         openMenuId={openMenuId}
         setOpenMenuId={setOpenMenuId}
-        onDelete={() => onDelete(task)}
+        onDelete={onDelete ? () => onDelete(task) : undefined}
         onEdit={() => onEdit(task)}
       />
     </article>
@@ -1269,6 +1269,7 @@ function OperationsPage({
   const [viewingTask, setViewingTask] = useState(null);
   const [showArchivedTemplates, setShowArchivedTemplates] = useState(false);
   const [selectedTemplateIds, setSelectedTemplateIds] = useState(() => new Set());
+  const [deletingTemplates, setDeletingTemplates] = useState(false);
   const [areaOrder, setAreaOrder] = useState(() => {
     const storedAreaOrder = readStoredJson(AREA_ORDER_STORAGE_KEY, []);
     return Array.isArray(storedAreaOrder) ? storedAreaOrder : [];
@@ -1417,11 +1418,19 @@ function OperationsPage({
   };
 
   const deleteSelectedTemplates = async () => {
-    if (!selectedTemplates.length) return;
+    if (!selectedTemplates.length || deletingTemplates || !onBulkDeleteTasks) return;
     const confirmed = window.confirm(`Удалить выбранные шаблоны (${selectedTemplates.length})? История этих задач также будет удалена.`);
     if (!confirmed) return;
-    await onBulkDeleteTasks?.(selectedTemplates);
-    setSelectedTemplateIds(new Set());
+
+    setDeletingTemplates(true);
+    try {
+      if (await onBulkDeleteTasks(selectedTemplates)) {
+        const removed = new Set(selectedTemplates.map((task) => String(task.id)));
+        setSelectedTemplateIds((current) => new Set([...current].filter((id) => !removed.has(id))));
+      }
+    } finally {
+      setDeletingTemplates(false);
+    }
   };
 
   const moveTemplateArea = (areaId, offset) => {
@@ -1783,9 +1792,9 @@ function OperationsPage({
               <div className="operations-template-summary">
                 <div><span><strong>{taskTemplates.length}</strong> регулярных задач</span><span>Изменения применяются к будущим дням; история выполнений сохраняется</span></div>
                 <div className="operations-template-summary-actions">
-                  <label className="operations-template-select-all"><Checkbox checked={taskTemplates.length > 0 && selectedTemplates.length === taskTemplates.length} onChange={(event) => setTemplatesSelected(taskTemplates, event.target.checked)} /><span>Выбрать все</span></label>
+                  <label className="operations-template-select-all"><Checkbox disabled={!onBulkDeleteTasks} checked={taskTemplates.length > 0 && selectedTemplates.length === taskTemplates.length} onChange={(event) => setTemplatesSelected(taskTemplates, event.target.checked)} /><span>Выбрать все</span></label>
                   <label className="operations-template-archive-toggle"><Checkbox checked={showArchivedTemplates} onChange={(event) => setShowArchivedTemplates(event.target.checked)} /><span>Показать архив</span></label>
-                  {selectedTemplates.length ? <Button leftIcon="trash" size="sm" variant="danger" onClick={deleteSelectedTemplates}>Удалить ({selectedTemplates.length})</Button> : null}
+                  {onBulkDeleteTasks && selectedTemplates.length ? <Button leftIcon="trash" loading={deletingTemplates} size="sm" variant="danger" onClick={deleteSelectedTemplates}>Удалить ({selectedTemplates.length})</Button> : null}
                 </div>
               </div>
             ) : (
@@ -1865,7 +1874,7 @@ function OperationsPage({
                   <details className="operations-template-group" key={group.id} open>
                     <summary>
                       <span className="operations-template-group-title">
-                        <label className="operations-template-group-select" onClick={(event) => event.stopPropagation()}><Checkbox checked={group.tasks.every((task) => selectedTemplateIds.has(String(task.id)))} onChange={(event) => setTemplatesSelected(group.tasks, event.target.checked)} /><span className="sr-only">Выбрать направление</span></label>
+                        <label className="operations-template-group-select" onClick={(event) => event.stopPropagation()}><Checkbox disabled={!onBulkDeleteTasks} checked={group.tasks.every((task) => selectedTemplateIds.has(String(task.id)))} onChange={(event) => setTemplatesSelected(group.tasks, event.target.checked)} /><span className="sr-only">Выбрать направление</span></label>
                         <span><small>Направление</small><strong>{group.label}</strong></span>
                         <em>{group.tasks.length} {group.tasks.length === 1 ? "задача" : "задачи"}</em>
                       </span>
@@ -1882,9 +1891,9 @@ function OperationsPage({
                         key={task.id}
                         task={task}
                         today={today}
-                        onDelete={onDeleteTask}
+                        onDelete={onBulkDeleteTasks ? onDeleteTask : undefined}
                         onEdit={onEditTask}
-                        onSelect={setTemplateSelected}
+                        onSelect={onBulkDeleteTasks ? setTemplateSelected : undefined}
                         onToggleArchived={onSetTaskTemplateArchived}
                         openMenuId={openItemMenuId}
                         selected={selectedTemplateIds.has(String(task.id))}

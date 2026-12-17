@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {createTask, deleteTask, renameTaskArea, transferChecklistItem, undoTaskMove, updateTask} from "./tasks.js";
+import {createTask, deleteTask, deleteTaskTemplates, renameTaskArea, transferChecklistItem, undoTaskMove, updateTask} from "./tasks.js";
 
 describe("task mutation safety", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -24,6 +24,25 @@ describe("task mutation safety", () => {
     await deleteTask(9, updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it("sends all reviewed versions in one retry-safe template deletion", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({json: async () => ({success: true}), ok: true});
+    vi.stubGlobal("fetch", fetchMock);
+    const expectedVersions = [
+      {id: 9, updatedAt: "2026-12-17T12:00:00.000Z"},
+      {id: 15, updatedAt: "2026-12-17T12:02:00.000Z"},
+    ];
+
+    await deleteTaskTemplates(expectedVersions);
+    await deleteTaskTemplates(expectedVersions);
+
+    const [[path, first], [, second]] = fetchMock.mock.calls;
+    expect(path).toContain("/api/tasks/templates/bulk-delete");
+    expect(first.method).toBe("POST");
+    expect(JSON.parse(first.body)).toEqual({expectedVersions});
+    expect(first.headers["Idempotency-Key"]).toBeTruthy();
+    expect(second.headers["Idempotency-Key"]).toBe(first.headers["Idempotency-Key"]);
   });
 
   it("renames a direction with every reviewed task version and a stable retry key", async () => {

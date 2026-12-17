@@ -86,6 +86,19 @@ export const undoTaskMove = async (id, moveKey) => {
   return handleResponse(response, "Undo task move");
 };
 
+export const deleteTaskTemplates = async (expectedVersions) => {
+  const headers = await authHeaders();
+  const body = {expectedVersions};
+  const path = "/api/tasks/templates/bulk-delete";
+  const response = await authenticatedFetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", ...headers, "Idempotency-Key": getMutationKey(`POST:${path}`, body)},
+    body: JSON.stringify(body),
+  });
+
+  return handleResponse(response, "Delete task templates");
+};
+
 export const deleteTask = async (id, updatedAt) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/tasks/${id}`, {
