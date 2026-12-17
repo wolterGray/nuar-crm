@@ -7,6 +7,7 @@ import NotionNotesWorkspace from "../NotionNotesWorkspace.jsx";
 import HintIcon from "../HintIcon.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import OperationsHistory from "../OperationsHistory.jsx";
+import {getTaskHistoryEntries, getTaskRangeSummary} from "../../utils/taskHistory.js";
 import {RowActionsMenu} from "../RowActionMenuPortal.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
 import {formatMoney} from "../../utils/formatters.jsx";
@@ -1329,8 +1330,8 @@ function OperationsPage({
     const payload = getTaskPayload(task);
     return !payload.templateKey && payload.hiddenFromPlan !== true && String(task.title ?? "").trim().toLocaleLowerCase("ru") === "01. привлечение новых клиентов";
   });
-  const workTasks = tasks.filter((task) => task.type !== "note" && getTaskPayload(task).hiddenFromPlan !== true);
-  const activeWorkTasks = workTasks.filter((task) => getTaskPayload(task).templateArchived !== true);
+  const workTasks = useMemo(() => tasks.filter((task) => task.type !== "note" && getTaskPayload(task).hiddenFromPlan !== true), [tasks]);
+  const activeWorkTasks = useMemo(() => workTasks.filter((task) => getTaskPayload(task).templateArchived !== true), [workTasks]);
   const lowStockCount = supplies.filter(isSupplyLowStock).length;
   const activeWaitlistCount = waitlistEntries.filter(isWaitlistEntryActive).length;
   const sortedSupplies = useMemo(
@@ -1348,10 +1349,6 @@ function OperationsPage({
   const weekStart = weekDays[0]?.input ?? getWeekStart(selectedDate);
   const weekEnd = weekDays[6]?.input ?? addDays(weekStart, 6);
   const isCurrentWeek = today >= weekStart && today <= weekEnd;
-  const dayTasksRaw = useMemo(
-    () => expandTasksForRange(activeWorkTasks, selectedDate, selectedDate),
-    [activeWorkTasks, selectedDate],
-  );
   const weekTasksRaw = useMemo(
     () => expandTasksForRange(activeWorkTasks, weekStart, weekEnd),
     [activeWorkTasks, weekEnd, weekStart],
@@ -1441,7 +1438,6 @@ function OperationsPage({
     [ids[index], ids[target]] = [ids[target], ids[index]];
     setAreaOrder(ids);
   };
-  const dayStats = getDayStats(dayTasksRaw);
   const acquisitionNeedsUpgrade = tasks.some((task) => ACQUISITION_TEMPLATE_KEYS.includes(getTaskPayload(task).templateKey) && Number(getTaskPayload(task).templateVersion) < 4);
 
   useEffect(() => {
@@ -1449,26 +1445,27 @@ function OperationsPage({
     acquisitionSyncStarted.current = true;
     onInitializeAcquisitionPlan();
   }, [acquisitionNeedsUpgrade, legacyAcquisitionRecord, onInitializeAcquisitionPlan, tasks.length]);
-  const completedOccurrences = useMemo(
-    () => workTasks.flatMap((task) => Object.entries(getTaskPayload(task).occurrences ?? {}).map(([date, record]) => ({date, record, task}))).filter(({record}) => record.status === "completed"),
-    [workTasks],
+  const historyEntries = useMemo(() => getTaskHistoryEntries(workTasks), [workTasks]);
+  const monthKey = selectedDate.slice(0, 7);
+  const monthRange = useMemo(() => getMonthRange(monthKey), [monthKey]);
+  const dayReport = useMemo(
+    () => getTaskRangeSummary(activeWorkTasks, historyEntries, selectedDate, selectedDate),
+    [activeWorkTasks, historyEntries, selectedDate],
   );
-  const monthPrefix = selectedDate.slice(0, 7);
-  const monthRange = getMonthRange(selectedDate);
-  const reportWeekTasks = expandTasksForRange(workTasks, weekStart, weekEnd);
-  const reportMonthTasks = expandTasksForRange(workTasks, monthRange.start, monthRange.end);
-  const weekCompleted = weekStats.completed;
-  const monthCompleted = completedOccurrences.filter(({date}) => date.startsWith(monthPrefix)).length;
-  const monthResults = completedOccurrences
-    .filter(({date}) => date.startsWith(monthPrefix))
-    .reduce((totals, {record}) => ({
-      adSpend: totals.adSpend + (Number(record.results?.adSpend) || 0),
-      leads: totals.leads + (Number(record.results?.leads) || 0) + (Number(record.results?.totalLeads) || 0),
-      bookings: totals.bookings + (Number(record.results?.bookings) || 0) + (Number(record.results?.totalBookings) || 0),
-      contacts: totals.contacts + (Number(record.results?.contacts) || 0),
-    }), {adSpend: 0, bookings: 0, contacts: 0, leads: 0});
-  const weekProgress = weekStats.progress;
-  const monthProgress = reportMonthTasks.length ? Math.min(100, Math.round((monthCompleted / reportMonthTasks.length) * 100)) : 0;
+  const weekReport = useMemo(
+    () => getTaskRangeSummary(activeWorkTasks, historyEntries, weekStart, weekEnd),
+    [activeWorkTasks, historyEntries, weekStart, weekEnd],
+  );
+  const monthReport = useMemo(
+    () => getTaskRangeSummary(activeWorkTasks, historyEntries, monthRange.start, monthRange.end),
+    [activeWorkTasks, historyEntries, monthRange],
+  );
+  const monthResults = useMemo(() => monthReport.completedEntries.reduce((totals, {record}) => ({
+    adSpend: totals.adSpend + (Number(record.results?.adSpend) || 0),
+    leads: totals.leads + (Number(record.results?.leads) || 0) + (Number(record.results?.totalLeads) || 0),
+    bookings: totals.bookings + (Number(record.results?.bookings) || 0) + (Number(record.results?.totalBookings) || 0),
+    contacts: totals.contacts + (Number(record.results?.contacts) || 0),
+  }), {adSpend: 0, bookings: 0, contacts: 0, leads: 0}), [monthReport]);
 
   const updateFilter = (key, value) => {
     setFilters((current) => ({...current, [key]: value}));
@@ -1808,9 +1805,9 @@ function OperationsPage({
                 </div>
                 <div className="operations-summary-progress-wrap">
                   <span className="operations-summary-progress">
-                    <i style={{width: `${weekProgress}%`}} />
+                    <i style={{width: `${weekStats.progress}%`}} />
                   </span>
-                  <b>{weekProgress}%</b>
+                  <b>{weekStats.progress}%</b>
                 </div>
               </div>
             )}
@@ -1982,9 +1979,9 @@ function OperationsPage({
             {!isTemplateManager ? <details className="operations-report">
               <summary>Итоги и история</summary>
               <div className="operations-report-grid">
-                <div><span>За день</span><strong>{dayStats.completed}/{dayStats.planned}</strong><small>выполнено</small></div>
-                <div><span>За неделю</span><strong>{weekProgress}%</strong><small>{weekCompleted} из {reportWeekTasks.length} задач</small></div>
-                <div><span>За месяц</span><strong>{monthProgress}%</strong><small>{monthCompleted} из {reportMonthTasks.length} задач</small></div>
+                <div><span>За день</span><strong>{dayReport.completed}/{dayReport.planned}</strong><small>выполнено</small></div>
+                <div><span>За неделю</span><strong>{weekReport.progress}%</strong><small>{weekReport.completed} из {weekReport.planned} задач</small></div>
+                <div><span>За месяц</span><strong>{monthReport.progress}%</strong><small>{monthReport.completed} из {monthReport.planned} задач</small></div>
                 <div><span>Привлечение за месяц</span><strong>{monthResults.adSpend} zł</strong><small>{monthResults.leads} обращений · {monthResults.bookings} записей · {monthResults.contacts} контактов</small></div>
               </div>
             </details> : null}
@@ -2001,7 +1998,7 @@ function OperationsPage({
         />
       ) : null}
 
-      {activeTab === "history" ? <OperationsHistory tasks={workTasks} /> : null}
+      {activeTab === "history" ? <OperationsHistory tasks={workTasks} entries={historyEntries} /> : null}
 
       {activeTab === "supplies" ? (
         <section className="panel operations-panel operations-panel-supplies">

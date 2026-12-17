@@ -1,9 +1,9 @@
 import {useMemo, useState} from "react";
 import {
+  addDays,
   getTaskAreaId,
   getTaskAreaLabel,
   getTaskAssigneeName,
-  getTaskPayload,
   getTaskResultFields,
   getWarsawTodayInput,
 } from "../utils/operationsPlanner.js";
@@ -14,42 +14,19 @@ const STATUS_LABELS = {
   active: "В работе",
   cancelled: "Пропущена",
   completed: "Выполнена",
-};
-
-const pad = (value) => String(value).padStart(2, "0");
-
-const shiftDate = (date, days) => {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+  moved: "Перенесена",
 };
 
 const formatDate = (date) => new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
   month: "long",
   year: "numeric",
+  timeZone: "Europe/Warsaw",
 }).format(new Date(`${date}T12:00:00Z`));
-
-const getRecordStatus = (record) => {
-  if (record?.status === "completed") return "completed";
-  if (record?.status === "cancelled") return "cancelled";
-  return "active";
-};
 
 const getChecklistProgress = (record) => {
   const checklist = Array.isArray(record?.checklist) ? record.checklist : [];
-  return {done: checklist.filter((item) => item.done === true).length, total: checklist.length};
-};
-
-const hasMeaningfulRecord = (record) => {
-  const checklist = Array.isArray(record?.checklist) ? record.checklist : [];
-  return Boolean(
-    record?.status ||
-    record?.completedAt ||
-    String(record?.comment ?? "").trim() ||
-    checklist.some((item) => item.done === true) ||
-    Object.values(record?.results ?? {}).some((value) => String(value ?? "").trim() !== ""),
-  );
+  return {done: checklist.filter((item) => item?.done === true).length, total: checklist.length};
 };
 
 const formatResultValue = (value, unit) => {
@@ -58,6 +35,7 @@ const formatResultValue = (value, unit) => {
 };
 
 const getResultPreview = (entry) => {
+  if (entry.record.status === "moved") return `На ${formatDate(entry.record.movedTo)}`;
   const fields = getTaskResultFields(entry.task);
   const values = entry.record.results ?? {};
   const parts = fields
@@ -87,7 +65,7 @@ function HistoryDetails({entry, onClose}) {
       <div className="operations-history-drawer-body">
         <div className="operations-history-detail-meta">
           <span><AppIcon name="calendar" size="xs" />{formatDate(date)}</span>
-          <span className={`is-${getRecordStatus(record)}`}>{STATUS_LABELS[getRecordStatus(record)]}</span>
+          <span className={`is-${record.status}`}>{STATUS_LABELS[record.status]}</span>
           <span>{getTaskAssigneeName(task) || "Без исполнителя"}</span>
         </div>
 
@@ -118,22 +96,15 @@ function HistoryDetails({entry, onClose}) {
   </div>;
 }
 
-export default function OperationsHistory({tasks}) {
+export default function OperationsHistory({tasks, entries}) {
   const today = getWarsawTodayInput();
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState("30");
   const [status, setStatus] = useState("all");
   const [area, setArea] = useState("all");
-  const [dateFrom, setDateFrom] = useState(shiftDate(today, -29));
+  const [dateFrom, setDateFrom] = useState(addDays(today, -29));
   const [dateTo, setDateTo] = useState(today);
   const [selected, setSelected] = useState(null);
-
-  const entries = useMemo(() => tasks.flatMap((task) => {
-    const occurrences = getTaskPayload(task).occurrences ?? {};
-    return Object.entries(occurrences)
-      .filter(([, record]) => hasMeaningfulRecord(record))
-      .map(([date, record]) => ({date, record, task}));
-  }).sort((left, right) => right.date.localeCompare(left.date)), [tasks]);
 
   const areas = useMemo(() => {
     const values = new Map();
@@ -144,7 +115,7 @@ export default function OperationsHistory({tasks}) {
   const filtered = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("ru");
     return entries.filter((entry) => {
-      const entryStatus = getRecordStatus(entry.record);
+      const entryStatus = entry.record.status;
       const haystack = `${entry.task.title} ${getTaskAreaLabel(entry.task)} ${entry.record.comment ?? ""}`.toLocaleLowerCase("ru");
       return entry.date >= dateFrom && entry.date <= dateTo &&
         (status === "all" || entryStatus === status) &&
@@ -154,19 +125,20 @@ export default function OperationsHistory({tasks}) {
   }, [area, dateFrom, dateTo, entries, query, status]);
 
   const stats = useMemo(() => {
-    const completed = filtered.filter(({record}) => getRecordStatus(record) === "completed").length;
-    const skipped = filtered.filter(({record}) => getRecordStatus(record) === "cancelled").length;
-    const actions = filtered.reduce((total, {record}) => {
+    const completed = filtered.filter(({record}) => record.status === "completed").length;
+    const skipped = filtered.filter(({record}) => record.status === "cancelled").length;
+    const actionable = filtered.filter(({record}) => record.status !== "moved");
+    const actions = actionable.reduce((total, {record}) => {
       const progress = getChecklistProgress(record);
       return {done: total.done + progress.done, total: total.total + progress.total};
     }, {done: 0, total: 0});
-    return {actions, completed, progress: filtered.length ? Math.round((completed / filtered.length) * 100) : 0, skipped};
+    return {actions, completed, total: actionable.length, progress: actionable.length ? Math.round((completed / actionable.length) * 100) : 0, skipped};
   }, [filtered]);
 
   const applyPeriod = (nextPeriod) => {
     setPeriod(nextPeriod);
-    if (nextPeriod === "7") setDateFrom(shiftDate(today, -6));
-    if (nextPeriod === "30") setDateFrom(shiftDate(today, -29));
+    if (nextPeriod === "7") setDateFrom(addDays(today, -6));
+    if (nextPeriod === "30") setDateFrom(addDays(today, -29));
     if (nextPeriod === "month") setDateFrom(`${today.slice(0, 7)}-01`);
     if (nextPeriod !== "all") setDateTo(today);
     if (nextPeriod === "all") {
@@ -178,7 +150,7 @@ export default function OperationsHistory({tasks}) {
   return <>
     <section className="operations-history-page">
       <div className="operations-history-summary">
-        <div><span>Выполнено</span><strong>{stats.completed}</strong><small>из {filtered.length} записей</small></div>
+        <div><span>Выполнено</span><strong>{stats.completed}</strong><small>из {stats.total} записей</small></div>
         <div><span>Прогресс</span><strong>{stats.progress}%</strong><small>за выбранный период</small></div>
         <div><span>Действия</span><strong>{stats.actions.done}/{stats.actions.total}</strong><small>пунктов чек-листа</small></div>
         <div><span>Пропущено</span><strong>{stats.skipped}</strong><small>требуют внимания</small></div>
@@ -197,15 +169,15 @@ export default function OperationsHistory({tasks}) {
 
       <div className="operations-history-filters">
         <div className="operations-history-search"><AppIcon name="search" size="sm" /><Input placeholder="Поиск по задаче или выводу" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-        <Select value={area} onChange={(event) => setArea(event.target.value)}><option value="all">Все направления</option>{areas.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select>
-        <Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Все статусы</option><option value="completed">Выполненные</option><option value="active">В работе</option><option value="cancelled">Пропущенные</option></Select>
+        <Select aria-label="Направление" value={area} onChange={(event) => setArea(event.target.value)}><option value="all">Все направления</option>{areas.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select>
+        <Select aria-label="Статус" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Все статусы</option><option value="completed">Выполненные</option><option value="active">В работе</option><option value="cancelled">Пропущенные</option><option value="moved">Перенесённые</option></Select>
       </div>
 
       <div className="operations-history-list">
         <div className="operations-history-list-head"><span>Дата</span><span>Задача</span><span>Направление</span><span>Действия</span><span>Статус</span></div>
         {filtered.map((entry) => {
           const progress = getChecklistProgress(entry.record);
-          const entryStatus = getRecordStatus(entry.record);
+          const entryStatus = entry.record.status;
           return <button className="operations-history-row" key={`${entry.task.id}-${entry.date}`} type="button" onClick={() => setSelected(entry)}>
             <span className="operations-history-date">{formatDate(entry.date)}</span>
             <span className="operations-history-task"><strong>{entry.task.title}</strong><small>{getResultPreview(entry)}</small></span>

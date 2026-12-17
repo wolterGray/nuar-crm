@@ -583,6 +583,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - The planner retains the selection after a failed deletion and removes confirmed templates after success. Users with delegated task management retain editing and archiving access.
 - Authenticated checks on isolated PostgreSQL covered archived and legacy templates, permission scope, stale and overlapping batches, and retries. Chrome verified preserved selection after a desktop conflict and confirmed deletion at 393 CSS pixels. ESLint, 485 frontend tests, 227 backend tests and the production build passed.
 
+### Task history and period reports (2026-12-17)
+
+- The history and period reports use the same dated completion records. This includes legacy one-off completions and recorded completions from archived or rescheduled tasks. An explicit reopening takes precedence over a legacy completed flag.
+- A rescheduled source date is shown under the moved status. It does not inflate skipped work, checklist totals or completion counts. Daily, weekly and monthly reports count each completed task date once and include recorded dates in their denominators.
+- Chrome against isolated PostgreSQL verified day, week and month totals, a saved zero result, archival history, moved versus skipped status, and filtering at 393 CSS pixels. ESLint, 488 frontend tests, 227 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).
