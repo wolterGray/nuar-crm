@@ -1,3 +1,7 @@
+const {canAccessWaitlistEntry, isOpenWaitlistStatus} = require('../domain/waitlistAccess');
+const {assertRecordVersion} = require('../domain/optimisticConcurrency');
+const {getClientReference, matchesVisitClient} = require('./visitAssetPayments');
+
 const syncSiteBookingFromWaitlistStatus = async (
   tx,
   requestId,
@@ -9,7 +13,7 @@ const syncSiteBookingFromWaitlistStatus = async (
   const booked = status === 'booked';
   const requestStatus = booked ? 'applied' : deleted ? 'rejected' : 'pending';
   const calendarEntryId = String(linkedCalendarEntryId ?? '').trim() || null;
-  await tx.$executeRaw`
+  const updated = await tx.$executeRaw`
     update site_booking_requests
     set status = ${requestStatus},
         linked_calendar_entry_id = case
@@ -18,7 +22,11 @@ const syncSiteBookingFromWaitlistStatus = async (
         end,
         updated_at = now()
     where id = ${id}
+      and (${booked} or status <> 'applied')
+      and (status is distinct from ${requestStatus}
+        or (${booked} and coalesce(${calendarEntryId}, linked_calendar_entry_id) is distinct from linked_calendar_entry_id))
   `;
+  if (!updated) return;
 
   const events = await tx.notificationEvent.findMany({
     select: {id: true},
@@ -48,23 +56,32 @@ const conflictError = (message) => {
   return error;
 };
 
-const bookWaitlistEntry = async (tx, waitlistEntryId, calendarEntryId) => {
+const bookWaitlistEntry = async (tx, waitlistEntryId, calendarEntryId, {auth, calendarEntry, expectedUpdatedAt} = {}) => {
   const before = await tx.waitlistEntry.findUnique({where: {id: waitlistEntryId}});
   if (!before) {
     const error = new Error('Waitlist entry not found');
     error.status = 404;
     throw error;
   }
-  if (['booked', 'closed', 'deleted'].includes(before.status)) {
-    throw conflictError('Waitlist entry is already finalized');
+  if (auth && !canAccessWaitlistEntry(auth, before)) {
+    throw Object.assign(new Error('Доступ к записи листа ожидания запрещён'), {status: 403});
+  }
+  assertRecordVersion(before, expectedUpdatedAt);
+  const payload = before.payload && typeof before.payload === 'object' ? before.payload : {};
+  if (!isOpenWaitlistStatus(before.status) || payload.deletedAt || payload.linkedCalendarEntryId) {
+    throw conflictError('Заявка уже закрыта или привязана к визиту');
+  }
+  if (calendarEntry && (calendarEntry.kind !== 'visit' ||
+    !(await matchesVisitClient(tx, getClientReference(before), getClientReference(calendarEntry))))) {
+    throw conflictError('Клиент визита должен совпадать с клиентом в листе ожидания');
   }
 
-  const payload = before.payload && typeof before.payload === 'object' ? before.payload : {};
   const updated = await tx.waitlistEntry.updateMany({
     where: {id: waitlistEntryId, updatedAt: before.updatedAt},
     data: {
       payload: {...payload, linkedCalendarEntryId: String(calendarEntryId)},
       status: 'booked',
+      updatedAt: new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1)),
     },
   });
   if (updated.count !== 1) {

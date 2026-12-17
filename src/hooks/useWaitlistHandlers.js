@@ -18,6 +18,12 @@ import {
   personalizeWaitlistOfferTemplate,
 } from "../utils/waitlist.js";
 
+const applyWaitlistUpdate = (entries, saved) => entries.map((entry) => (
+  Number(entry.id) === Number(saved.id) && !(Date.parse(entry.updatedAt) > Date.parse(saved.updatedAt))
+    ? saved
+    : entry
+));
+
 export function useWaitlistHandlers({
   appSettings,
   clientProfiles,
@@ -57,7 +63,7 @@ export function useWaitlistHandlers({
     async (formValues) => {
       if (editingWaitlistEntry) {
         const nextEntry = {
-          ...editingWaitlistEntry,
+          updatedAt: editingWaitlistEntry.updatedAt,
           note: formValues.note,
           preferredDate: formValues.preferredDate,
           preferredMaster: formValues.preferredMaster,
@@ -69,7 +75,7 @@ export function useWaitlistHandlers({
         let savedEntry;
         try {
           const response = await updateWaitlistEntry(editingWaitlistEntry.id, nextEntry);
-          savedEntry = response?.data ?? nextEntry;
+          savedEntry = response.data;
         } catch (error) {
           pushNotification({
             title: "Лист ожидания не обновлён",
@@ -79,11 +85,7 @@ export function useWaitlistHandlers({
           return false;
         }
 
-        setWaitlistEntries((current) =>
-          current.map((entry) =>
-            entry.id === editingWaitlistEntry.id ? savedEntry : entry,
-          ),
-        );
+        setWaitlistEntries((current) => applyWaitlistUpdate(current, savedEntry));
         pushNotification({
           title: "Лист ожидания обновлён",
           message: savedEntry.clientName,
@@ -231,13 +233,14 @@ export function useWaitlistHandlers({
   const markWaitlistOffered = useCallback(
     async (entry, slot) => {
       const nextEntry = {
-        ...entry,
+        updatedAt: entry.updatedAt,
         lastOfferedAt: new Date().toISOString(),
         lastOfferedSlot: slot,
         status: "offered",
       };
+      let savedEntry;
       try {
-        await updateWaitlistEntry(entry.id, nextEntry);
+        ({data: savedEntry} = await updateWaitlistEntry(entry.id, nextEntry));
       } catch (error) {
         pushNotification({
           title: "Лист ожидания не обновлён",
@@ -247,11 +250,7 @@ export function useWaitlistHandlers({
         return;
       }
 
-      setWaitlistEntries((current) =>
-        current.map((item) =>
-          item.id === entry.id ? nextEntry : item,
-        ),
-      );
+      setWaitlistEntries((current) => applyWaitlistUpdate(current, savedEntry));
     },
     [pushNotification, setWaitlistEntries],
   );
@@ -308,23 +307,6 @@ export function useWaitlistHandlers({
     ],
   );
 
-  const bookWaitlistClient = useCallback(
-    (entry, slot) => {
-      void markWaitlistOffered(entry, slot);
-      openCreateCalendarEntry({
-        client: entry.clientName,
-        clientId: entry.clientId,
-        date: slot.date,
-        kind: "visit",
-        master: slot.master || entry.preferredMaster || "",
-        service: entry.preferredService || slot.service || "",
-        time: slot.time,
-      });
-      closeWaitlistOffer();
-    },
-    [closeWaitlistOffer, markWaitlistOffered, openCreateCalendarEntry],
-  );
-
   const buildWaitlistOfferMessage = useCallback(
     (entry, slot) => {
       const client = clientProfiles.find(
@@ -359,30 +341,26 @@ export function useWaitlistHandlers({
     async (id, calendarEntry) => {
       if (!id) return;
       const numericId = Number(id);
-      const target = waitlistEntries.find((item) => Number(item.id) === numericId);
-      if (!target) return;
-
-      const nextEntry = {
-        ...target,
-        payload: {
-          ...(target.payload && typeof target.payload === "object" ? target.payload : {}),
-          linkedCalendarEntryId: String(calendarEntry?.id || ""),
-        },
-        status: "booked",
-      };
-
-      setWaitlistEntries((current) =>
-        current.map((item) => (Number(item.id) === numericId ? nextEntry : item)),
-      );
+      setWaitlistEntries((current) => current.map((item) => {
+        if (Number(item.id) !== numericId ||
+          Date.parse(item.updatedAt) > Date.parse(calendarEntry?.waitlistUpdatedAt)) return item;
+        return {
+          ...item,
+          payload: {...item.payload, linkedCalendarEntryId: String(calendarEntry?.id || "")},
+          status: "booked",
+          updatedAt: calendarEntry?.waitlistUpdatedAt ?? item.updatedAt,
+        };
+      }));
     },
-    [setWaitlistEntries, waitlistEntries],
+    [setWaitlistEntries],
   );
 
   const bookWaitlistEntryFromPanel = useCallback(
-    (entry) => {
+    (entry, slot = null) => {
       const details = parseWaitlistEntryDetails(entry, clientProfiles);
       const requestedServiceId = entry.payload?.serviceId ?? entry.serviceId;
-      const cleanServiceName = String(details.preferredService || "").toLowerCase().trim();
+      const preferredService = details.preferredService || slot?.service || "";
+      const cleanServiceName = preferredService.toLowerCase().trim();
       const matchedService = (serviceCatalog || []).find((service) => String(service.id) === String(requestedServiceId))
         ?? (cleanServiceName && (serviceCatalog || []).find((service) => {
           const name = String(service.name || "").toLowerCase().trim();
@@ -393,19 +371,25 @@ export function useWaitlistHandlers({
         amount: details.bookedPrice ?? "",
         client: details.clientName,
         clientId: details.linkedClient?.id || entry.clientId || null,
-        date: entry.preferredDate || getTodayInput(),
+        date: slot?.date || entry.preferredDate || getTodayInput(),
         duration: details.durationMinutes,
         kind: "visit",
-        master: entry.preferredMaster || "",
+        master: slot?.master || entry.preferredMaster || "",
         note: details.clientComment ? `Заявка: ${details.clientComment}` : "",
-        service: matchedService?.name || entry.preferredService || "",
+        service: matchedService?.name || preferredService,
         serviceId: matchedService?.id || "",
-        time: entry.preferredTimeFrom || "10:00",
+        time: slot?.time || entry.preferredTimeFrom || "10:00",
         waitlistEntryId: entry.id,
+        waitlistUpdatedAt: entry.updatedAt,
       });
     },
     [clientProfiles, openCreateCalendarEntry, serviceCatalog],
   );
+
+  const bookWaitlistClient = useCallback((entry, slot) => {
+    bookWaitlistEntryFromPanel(entry, slot);
+    closeWaitlistOffer();
+  }, [bookWaitlistEntryFromPanel, closeWaitlistOffer]);
 
   const messageWaitlistEntryFromPanel = useCallback(
     (entry) => {

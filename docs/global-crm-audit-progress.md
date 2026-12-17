@@ -595,6 +595,12 @@ This document is the working checklist for the global CRM audit. An item is mark
 - Upgrades preserve existing titles, direction, archive flags, recurrence, checklist progress, result definitions and history. The old direction marker is hidden without deleting its data. The browser refreshes the affected records from the confirmed response.
 - Authenticated checks on isolated PostgreSQL covered concurrent sync and older client creation, legacy aliases, archived records, replay, and deletion after an upgrade. Chrome verified automatic synchronization, reopening the plan without another sync, and viewing the preserved archive at 393 CSS pixels. ESLint, 488 frontend tests, 230 backend tests and the production build passed.
 
+### Waitlist edits and booking from a freed slot (2026-12-17)
+
+- The waitlist form sends edited preferences and the reviewed version. The API preserves stored site-booking details and uses one transaction for the update, audit and retry receipt. A confirmed offer refreshes the UI with the saved version.
+- Booking from the panel or a freed slot carries the waitlist ID and reviewed version to the calendar. The server verifies the client and the source version before committing the visit and waitlist update together. Archiving an already booked item keeps its site request applied.
+- Authenticated checks on isolated PostgreSQL covered preference updates, duplicate retries, stale and incorrect-client booking rollback, and archive restoration. Chrome verified desktop editing, mobile booking from the panel and booking a freed calendar slot. ESLint, 488 frontend tests, 232 backend tests and the production build passed.
+
 ## Measured performance candidates
 
 - Current production build emits an approximately 973 kB uncompressed main CSS asset (137 kB gzip).

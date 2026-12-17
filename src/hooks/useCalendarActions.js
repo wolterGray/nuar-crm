@@ -211,7 +211,10 @@ export function useCalendarActions({
           const response = await createCalendarEntry({
             ...entry,
             ...(calendarEntryDefaults?.waitlistEntryId
-              ? {waitlistEntryId: calendarEntryDefaults.waitlistEntryId}
+              ? {
+                  waitlistEntryId: calendarEntryDefaults.waitlistEntryId,
+                  waitlistUpdatedAt: calendarEntryDefaults.waitlistUpdatedAt,
+                }
               : {}),
             ...(allowConflict ? {allowConflict: true} : {}),
           });

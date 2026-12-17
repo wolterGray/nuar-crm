@@ -615,7 +615,7 @@ router.post('/calendar-entries', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Доступ к календарю запрещён' });
   }
 
-  const payload = stripCalendarVisitLink(req.body ?? {});
+  const {waitlistUpdatedAt, ...payload} = stripCalendarVisitLink(req.body ?? {});
   try {
     if (payload.kind === 'visit') {
       payload.status = assertCreatableAppointmentStatus(payload.status);
@@ -632,8 +632,12 @@ router.post('/calendar-entries', async (req, res) => {
       await assertCalendarEntryAvailable(tx, payload);
       const waitlistEntryId = Number(payload.waitlistEntryId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
+      let bookedWaitlistVersion;
       if (Number.isInteger(waitlistEntryId) && waitlistEntryId > 0) {
-        const {after, before} = await bookWaitlistEntry(tx, waitlistEntryId, calendarEntry.id);
+        const {after, before} = await bookWaitlistEntry(tx, waitlistEntryId, calendarEntry.id, {
+          auth: req.auth, calendarEntry, expectedUpdatedAt: parseRecordVersion(waitlistUpdatedAt, 'waitlistUpdatedAt'),
+        });
+        bookedWaitlistVersion = after.updatedAt;
         await recordAuditLog(tx, req, {
           action: 'book waitlist entry',
           after: withStoredId(after),
@@ -649,7 +653,7 @@ router.post('/calendar-entries', async (req, res) => {
         entity: 'CalendarEntry',
         entityId: calendarEntry.id,
       });
-      return calendarEntry;
+      return bookedWaitlistVersion ? {...calendarEntry, waitlistUpdatedAt: bookedWaitlistVersion} : calendarEntry;
     }, {runTransaction: runSerializableTransaction});
     if (!replayed) await handleCalendarEntryChange(null, result, 'create', req);
     if (replayed) res.set('Idempotency-Replayed', 'true');

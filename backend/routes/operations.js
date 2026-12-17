@@ -8,6 +8,7 @@ const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
 const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
+const {canAccessWaitlistEntry, getWaitlistEmployeeId, isOpenWaitlistStatus} = require('../domain/waitlistAccess');
 const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = require('../services/idempotencyService');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
@@ -230,17 +231,6 @@ const buildWaitlistEntryData = (payload) => ({
   lastOfferedSlot: payload?.lastOfferedSlot ?? null,
   payload,
 });
-
-const getWaitlistEmployeeId = (entry) => {
-  const payload = objectPayload(entry?.payload);
-  return Number(payload.employeeId || payload.masterId) || null;
-};
-
-const canAccessWaitlistEntry = (auth, entry) => {
-  if (hasPermission(auth, PERMISSIONS.CALENDAR_VIEW_ALL)) return true;
-  const employeeId = Number(auth?.employeeId) || null;
-  return Boolean(employeeId && getWaitlistEmployeeId(entry) === employeeId);
-};
 
 const canAdjustSupplyStock = (auth) => (
   hasPermission(auth, PERMISSIONS.TASKS_MANAGE) ||
@@ -1215,8 +1205,15 @@ router.delete('/notes/attachments/:attachmentId', async (req, res) => {
 
 // ==================== Waitlist CRUD ====================
 router.post('/waitlist', async (req, res) => {
-  const scopedPayload = scopeWaitlistPayload(req.auth, req.body ?? {});
+  const scopedPayload = scopeWaitlistPayload(req.auth, {...req.body});
   if (!scopedPayload) return denyAccess(res);
+  for (const key of ['siteBookingRequestId', 'linkedCalendarEntryId', 'deletedAt', 'previousStatus', 'payload']) {
+    delete scopedPayload[key];
+  }
+  if (scopedPayload.source === 'site-booking') delete scopedPayload.source;
+  if (!isOpenWaitlistStatus(scopedPayload.status) && scopedPayload.status !== 'closed') {
+    return res.status(400).json({success: false, error: 'Некорректный начальный статус заявки'});
+  }
   const data = buildWaitlistEntryData(scopedPayload);
   if (!data.clientName) {
     return res.status(400).json({ success: false, error: 'Waitlist client name is required' });
@@ -1256,44 +1253,60 @@ router.get('/waitlist/:id', async (req, res) => {
 });
 
 router.put('/waitlist/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  const existing = await prisma.waitlistEntry.findUnique({where: {id}});
-  if (!existing) return res.status(404).json({success: false, error: 'Waitlist entry not found'});
-  if (!canAccessWaitlistEntry(req.auth, existing)) return denyAccess(res);
-  const scopedPayload = scopeWaitlistPayload(req.auth, {...(req.body ?? {}), id});
-  if (!scopedPayload) return denyAccess(res);
-  const data = buildWaitlistEntryData(scopedPayload);
-  if (!data.clientName) {
-    return res.status(400).json({ success: false, error: 'Waitlist client name is required' });
-  }
+  const id = getRouteId(req, res);
+  if (id === null) return;
 
   try {
-    const saved = await prisma.$transaction(async (tx) => {
+    const target = await prisma.waitlistEntry.findUnique({where: {id}});
+    if (!target) return res.status(404).json({success: false, error: 'Waitlist entry not found'});
+    if (!canAccessWaitlistEntry(req.auth, target)) return denyAccess(res);
+
+    const {replayed, result} = await executeIdempotentMutation(prisma, req, 'update-waitlist-entry', async (tx) => {
       const before = await tx.waitlistEntry.findUnique({where: {id}});
-      if (!before) {
-        const error = new Error('Waitlist entry not found');
-        error.status = 404;
-        throw error;
+      if (!before) throw Object.assign(new Error('Waitlist entry not found'), {status: 404});
+      if (!canAccessWaitlistEntry(req.auth, before)) {
+        throw Object.assign(new Error('Доступ запрещён'), {status: 403});
       }
-      const updated = await updateWithVersion(tx.waitlistEntry, {data, id, payload: req.body});
-      const result = withStoredId(updated);
-      const payload = result.payload && typeof result.payload === 'object' ? result.payload : {};
-      if (result.status === 'booked' && payload.siteBookingRequestId) {
-        await syncSiteBookingFromWaitlistStatus(tx, payload.siteBookingRequestId, {
-          linkedCalendarEntryId: payload.linkedCalendarEntryId,
-          status: 'booked',
-        });
+      const version = parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt);
+      assertRecordVersion(before, version);
+      const input = req.body ?? {};
+      const payload = objectPayload(before.payload);
+      const status = cleanOptionalString(input.status) ?? before.status;
+      if (status !== before.status && (!isOpenWaitlistStatus(before.status) || payload.deletedAt ||
+        (!isOpenWaitlistStatus(status) && !(status === 'closed' && !payload.siteBookingRequestId)))) {
+        throw Object.assign(new Error('Статус заявки уже изменился или требует отдельного действия'), {status: 409});
       }
+      const fieldNames = ['note', 'preferredDate', 'preferredMaster', 'preferredService', 'preferredTimeFrom', 'preferredTimeTo'];
+      const data = Object.fromEntries(fieldNames.filter((key) => Object.hasOwn(input, key))
+        .map((key) => [key, cleanOptionalString(input[key])]));
+      if (status !== before.status) data.status = status;
+      if (status === 'offered' && Object.hasOwn(input, 'lastOfferedAt')) {
+        const lastOfferedAt = toDate(input.lastOfferedAt);
+        if (!lastOfferedAt) throw Object.assign(new Error('Некорректная дата предложения'), {status: 400});
+        data.lastOfferedAt = lastOfferedAt;
+        if (input.lastOfferedSlot && typeof input.lastOfferedSlot === 'object') data.lastOfferedSlot = input.lastOfferedSlot;
+      }
+
+      const nextPayload = {...payload};
+      // Older records duplicated editable columns inside the JSON payload.
+      Object.keys(data).forEach((key) => delete nextPayload[key]);
+      const updated = await updateWithVersion(tx.waitlistEntry, {
+        data: {...data, payload: Object.keys(nextPayload).length ? nextPayload : Prisma.DbNull, updatedAt: new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1))},
+        id,
+        payload: {expectedUpdatedAt: before.updatedAt},
+      });
       await recordAuditLog(tx, req, {
         action: 'update waitlist entry',
-        after: result,
-        before: withStoredId(before),
+        after: updated,
+        before,
         entity: 'WaitlistEntry',
         entityId: id,
       });
-      return result;
-    });
-    res.json({success: true, data: saved});
+      return updated;
+    }, {runTransaction: runSerializableTransaction});
+
+    if (replayed) res.set('Idempotency-Replayed', 'true');
+    res.json({success: true, data: sanitizeWaitlist(result, hasPermission(req.auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS))});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
@@ -1332,7 +1345,9 @@ router.delete('/waitlist/:id', async (req, res) => {
           status: 'deleted',
         },
       });
-      await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: true});
+      if (isOpenWaitlistStatus(before.status) && !existingPayload.linkedCalendarEntryId) {
+        await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: true});
+      }
       const saved = withStoredId(updated);
       await recordAuditLog(tx, req, {
         action: 'soft delete waitlist entry',
@@ -1379,7 +1394,13 @@ router.post('/waitlist/:id/restore', async (req, res) => {
         payload: {expectedUpdatedAt: before.updatedAt},
         data: {payload: existingPayload, status: targetStatus},
       });
-      await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: false});
+      if (targetStatus === 'booked') {
+        await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {
+          status: targetStatus, linkedCalendarEntryId: existingPayload.linkedCalendarEntryId,
+        });
+      } else if (isOpenWaitlistStatus(targetStatus) && !existingPayload.linkedCalendarEntryId) {
+        await syncSiteBookingFromWaitlistStatus(tx, existingPayload.siteBookingRequestId, {deleted: false});
+      }
       const saved = withStoredId(updated);
       await recordAuditLog(tx, req, {
         action: 'restore waitlist entry',

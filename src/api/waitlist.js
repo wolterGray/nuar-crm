@@ -57,7 +57,11 @@ export const updateWaitlistEntry = async (id, entry) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/waitlist/${id}`, {
     method: "PUT",
-    headers: {"Content-Type": "application/json", ...headers},
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      "Idempotency-Key": getMutationKey(`PUT:/api/waitlist/${id}`, entry),
+    },
     body: JSON.stringify(entry),
   });
 

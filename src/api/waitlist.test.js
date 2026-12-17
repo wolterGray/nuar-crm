@@ -48,12 +48,16 @@ describe("waitlist API mutation safety", () => {
     expect(authenticatedFetch.mock.calls[1][1].headers["Idempotency-Key"]).toBeTruthy();
   });
 
-  it("preserves the record version in update payloads", async () => {
+  it("preserves the record version and reuses the retry key for updates", async () => {
     const {updateWaitlistEntry} = await import("./waitlist.js");
     const updatedAt = "2026-12-07T15:00:00.000Z";
 
-    await updateWaitlistEntry(7, {clientName: "Updated", updatedAt});
+    await updateWaitlistEntry(7, {note: "Updated", updatedAt});
+    await updateWaitlistEntry(7, {note: "Updated", updatedAt});
 
-    expect(JSON.parse(authenticatedFetch.mock.calls[0][1].body).updatedAt).toBe(updatedAt);
+    const [[, first], [, second]] = authenticatedFetch.mock.calls;
+    expect(JSON.parse(first.body).updatedAt).toBe(updatedAt);
+    expect(first.headers["Idempotency-Key"]).toBeTruthy();
+    expect(second.headers["Idempotency-Key"]).toBe(first.headers["Idempotency-Key"]);
   });
 });

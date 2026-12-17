@@ -31,7 +31,7 @@ test('deleting a site waitlist entry rejects its request and resolves notificati
 
   await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {deleted: true, now});
 
-  assert.deepEqual(calls.sql[0].values, ['rejected', false, null, 'booking-1']);
+  assert.deepEqual(calls.sql[0].values.slice(0, 4), ['rejected', false, null, 'booking-1']);
   assert.equal(calls.events[0].data.status, 'resolved');
   assert.equal(calls.events[0].data.resolvedAt, now);
   assert.deepEqual(calls.recipients[0].where.notificationEventId.in, [17]);
@@ -42,7 +42,7 @@ test('restoring a site waitlist entry reopens its request and notifications', as
 
   await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {deleted: false});
 
-  assert.deepEqual(calls.sql[0].values, ['pending', false, null, 'booking-1']);
+  assert.deepEqual(calls.sql[0].values.slice(0, 4), ['pending', false, null, 'booking-1']);
   assert.equal(calls.events[0].data.status, 'new');
   assert.equal(calls.events[0].data.resolvedAt, null);
   assert.equal(calls.recipients[0].data.status, 'new');
@@ -58,10 +58,20 @@ test('booking a site waitlist entry applies its request and links the calendar e
     status: 'booked',
   });
 
-  assert.deepEqual(calls.sql[0].values, ['applied', true, 'calendar-9', 'booking-1']);
+  assert.deepEqual(calls.sql[0].values.slice(0, 4), ['applied', true, 'calendar-9', 'booking-1']);
   assert.equal(calls.events[0].data.status, 'resolved');
   assert.equal(calls.events[0].data.actionHistory[0].action, 'waitlist_booked');
   assert.equal(calls.recipients[0].data.resolvedAt, now);
+});
+
+test('a lifecycle update that leaves the site request unchanged leaves notifications intact', async () => {
+  const {calls, tx} = createTx();
+  tx.$executeRaw = async () => 0;
+
+  await syncSiteBookingFromWaitlistStatus(tx, 'booking-1', {deleted: false});
+
+  assert.equal(calls.events.length, 0);
+  assert.equal(calls.recipients.length, 0);
 });
 
 test('ordinary waitlist entries do not touch site booking state', async () => {
@@ -98,7 +108,7 @@ test('booking a waitlist entry conditionally updates it and its linked site requ
   assert.deepEqual(updateArgs.where, {id: 8, updatedAt});
   assert.equal(updateArgs.data.status, 'booked');
   assert.equal(updateArgs.data.payload.linkedCalendarEntryId, '44');
-  assert.deepEqual(calls.sql[0].values, ['applied', true, '44', 'booking-1']);
+  assert.deepEqual(calls.sql[0].values.slice(0, 4), ['applied', true, '44', 'booking-1']);
   assert.equal(result.before, before);
   assert.equal(result.after.status, 'booked');
 });
@@ -116,4 +126,15 @@ test('booking rejects a finalized or concurrently changed waitlist entry', async
     updateMany: async () => ({count: 0}),
   };
   await assert.rejects(() => bookWaitlistEntry(tx, 8, 44), {status: 409});
+});
+
+test('booking checks the reviewed waitlist version before writing', async () => {
+  const {tx} = createTx();
+  tx.waitlistEntry = {
+    findUnique: async () => ({status: 'active', updatedAt: new Date('2026-12-17T10:01:00Z')}),
+    updateMany: async () => assert.fail('A stale request must not write'),
+  };
+  await assert.rejects(() => bookWaitlistEntry(tx, 8, 44, {
+    expectedUpdatedAt: new Date('2026-12-17T10:00:00Z'),
+  }), {code: 'STALE_WRITE', status: 409});
 });
