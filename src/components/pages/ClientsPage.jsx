@@ -147,57 +147,57 @@ function ClientsPage({
       pl: {
         remind: {
           name: "Напоминание о записи",
-          text: `Cześć ${name}! Przypominamy o Twojej wizycie в salonie NUAR. Czekamy na Ciebie!`,
+          text: `Cześć ${name}! Przypominamy o Twojej wizycie в salonie NUARR. Czekamy na Ciebie!`,
         },
         reactivate: {
           name: "Давно не виделись",
-          text: `Cześć ${name}! Dawno się nie widzieliśmy w salonie NUAR. Chętnie pomożemy dobrać dogodny termin na kolejną wizytę.`,
+          text: `Cześć ${name}! Dawno się nie widzieliśmy w salonie NUARR. Chętnie pomożemy dobrać dogodny termin na kolejną wizytę.`,
         },
         review: {
           name: "Запрос отзыва",
-          text: `Cześć ${name}! Dziękujemy za wizytę w NUAR. Będziemy wdzięczni za krótką opinię na Google: ${reviewUrl}`,
+          text: `Cześć ${name}! Dziękujemy za wizytę w NUARR. Będziemy wdzięczni za krótką opinię na Google: ${reviewUrl}`,
         },
       },
       ru: {
         remind: {
           name: "Напоминание о записи",
-          text: `Здравствуйте, ${name}! Напоминаем о вашей записи в салон NUAR. Ждём вас!`,
+          text: `Здравствуйте, ${name}! Напоминаем о вашей записи в салон NUARR. Ждём вас!`,
         },
         reactivate: {
           name: "Давно не виделись",
-          text: `Здравствуйте, ${name}! Давно вас не видели в салоне NUAR. Будем рады подобрать для вас удобное время для визита!`,
+          text: `Здравствуйте, ${name}! Давно вас не видели в салоне NUARR. Будем рады подобрать для вас удобное время для визита!`,
         },
         review: {
           name: "Запрос отзыва",
-          text: `Здравствуйте, ${name}! Спасибо за визит в салон NUAR. Будем очень благодарны за ваш отзыв в Google: ${reviewUrl}`,
+          text: `Здравствуйте, ${name}! Спасибо за визит в салон NUARR. Будем очень благодарны за ваш отзыв в Google: ${reviewUrl}`,
         },
       },
       ua: {
         remind: {
           name: "Напоминание о записи",
-          text: `Вітаємо, ${name}! Нагадуємо про ваш запис у салон NUAR. Чекаємо на вас!`,
+          text: `Вітаємо, ${name}! Нагадуємо про ваш запис у салон NUARR. Чекаємо на вас!`,
         },
         reactivate: {
           name: "Давно не виделись",
-          text: `Вітаємо, ${name}! Давно не бачилися в салоні NUAR. З радістю допоможемо обрати зручний час для наступного візиту!`,
+          text: `Вітаємо, ${name}! Давно не бачилися в салоні NUARR. З радістю допоможемо обрати зручний час для наступного візиту!`,
         },
         review: {
           name: "Запрос отзыва",
-          text: `Вітаємо, ${name}! Дякуємо за візит до NUAR. Будемо щиро вдячні за ваш відгук у Google: ${reviewUrl}`,
+          text: `Вітаємо, ${name}! Дякуємо за візит до NUARR. Будемо щиро вдячні за ваш відгук у Google: ${reviewUrl}`,
         },
       },
       en: {
         remind: {
           name: "Напоминание о записи",
-          text: `Hello ${name}! Reminding you about your upcoming appointment at NUAR salon. We look forward to seeing you!`,
+          text: `Hello ${name}! Reminding you about your upcoming appointment at NUARR salon. We look forward to seeing you!`,
         },
         reactivate: {
           name: "Давно не виделись",
-          text: `Hello ${name}! It's been a while since your last visit to NUAR salon. We'd love to help you book your next session!`,
+          text: `Hello ${name}! It's been a while since your last visit to NUARR salon. We'd love to help you book your next session!`,
         },
         review: {
           name: "Запрос отзыва",
-          text: `Hello ${name}! Thank you for visiting NUAR salon. We would really appreciate your quick review on Google: ${reviewUrl}`,
+          text: `Hello ${name}! Thank you for visiting NUARR salon. We would really appreciate your quick review on Google: ${reviewUrl}`,
         },
       },
     };

@@ -1,5 +1,5 @@
 /**
- * Multi-language translations and dictionary for NUAR Price List
+ * Multi-language translations and dictionary for NUARR Price List
  * Languages supported: PL (Polski, default), RU (Русский), EN (English), UA (Українська)
  */
 
@@ -21,7 +21,7 @@ export const STUDIO_DEFAULT_CONTACTS = {
 export const UI_LABELS = {
   pl: {
     docTitle: "CENNIK",
-    brandTitle: "NUAR",
+    brandTitle: "NUARR",
     brandSubtitle: "MASSAGE STUDIO · WARSZAWA",
     fromPrice: "od",
     minUnit: "min",
@@ -45,7 +45,7 @@ export const UI_LABELS = {
   },
   ru: {
     docTitle: "ПРАЙС-ЛИСТ",
-    brandTitle: "NUAR",
+    brandTitle: "NUARR",
     brandSubtitle: "МАССАЖНАЯ СТУДИЯ · ВАРШАВА",
     fromPrice: "от",
     minUnit: "мин",
@@ -69,7 +69,7 @@ export const UI_LABELS = {
   },
   en: {
     docTitle: "PRICE LIST",
-    brandTitle: "NUAR",
+    brandTitle: "NUARR",
     brandSubtitle: "MASSAGE STUDIO · WARSAW",
     fromPrice: "from",
     minUnit: "min",
@@ -93,7 +93,7 @@ export const UI_LABELS = {
   },
   ua: {
     docTitle: "ПРАЙС-ЛИСТ",
-    brandTitle: "NUAR",
+    brandTitle: "NUARR",
     brandSubtitle: "МАСАЖНА СТУДІЯ · ВАРШАВА",
     fromPrice: "від",
     minUnit: "хв",
@@ -322,10 +322,10 @@ export const SERVICE_NAME_DICTIONARY = [
   {
     matches: ["autorsk", "авторск", "signature"],
     names: {
-      pl: "Masaż autorski NUAR",
-      ru: "Авторский массаж NUAR",
-      en: "NUAR Signature Massage",
-      ua: "Авторський масаж NUAR",
+      pl: "Masaż autorski NUARR",
+      ru: "Авторский массаж NUARR",
+      en: "NUARR Signature Massage",
+      ua: "Авторський масаж NUARR",
     },
     descriptions: {
       pl: "Indywidualnie dobrana kompozycja najlepszych technik masażu dla maksymalnego efektu.",
@@ -382,10 +382,10 @@ export const SERVICE_NAME_DICTIONARY = [
   {
     matches: ["rytuał", "ритуал", "ritual"],
     names: {
-      pl: "Rytuał Nuar",
-      ru: "Ритуал Nuar",
-      en: "NUAR Ritual",
-      ua: "Ритуал Nuar",
+      pl: "Rytuał Nuarr",
+      ru: "Ритуал Nuarr",
+      en: "NUARR Ritual",
+      ua: "Ритуал Nuarr",
     },
     descriptions: {
       pl: "Pełny rytuał spa: peeling ciała, aromatyczny masaż i pielęgnacja twarzy.",

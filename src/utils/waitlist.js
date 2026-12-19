@@ -129,13 +129,13 @@ export const formatWaitlistSlotLabel = (slot = {}) => {
 
 export const personalizeWaitlistOfferTemplate = (
   template,
-  {clientName, master, service, slot = {}, studio = "NUAR"},
+  {clientName, master, service, slot = {}, studio = "NUARR"},
 ) =>
   String(template ?? defaultWaitlistOfferTemplate)
     .replaceAll("{name}", clientName || "kliencie")
     .replaceAll("{date}", toDisplayDate(slot.date) || slot.date || "")
     .replaceAll("{time}", slot.time || "")
-    .replaceAll("{master}", master || slot.master || "zespol NUAR")
+    .replaceAll("{master}", master || slot.master || "zespol NUARR")
     .replaceAll("{service}", service || slot.service || "wizyta")
     .replaceAll("{studio}", studio)
     .trim();

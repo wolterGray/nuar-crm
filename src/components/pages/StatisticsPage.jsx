@@ -866,7 +866,7 @@ function StatisticsPage({
         {label: "Значение", value: "value"},
         {label: "PLN", value: "valuePln"},
       ],
-      fileName: `nuar-statistics-${startDate}-${endDate}.xlsx`,
+      fileName: `nuarr-statistics-${startDate}-${endDate}.xlsx`,
       rows,
       sheetName: "Статистика",
     });

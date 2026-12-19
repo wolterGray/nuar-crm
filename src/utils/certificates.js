@@ -22,14 +22,14 @@ export const generateCertificateCode = (existingCodes = []) => {
         ];
     }
 
-    const code = `NUAR-${suffix}`;
+    const code = `NUARR-${suffix}`;
 
     if (!used.has(code)) {
       return code;
     }
   }
 
-  return `NUAR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  return `NUARR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 };
 
 export const computeCertificateExpiryDate = (

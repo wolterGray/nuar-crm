@@ -1,5 +1,5 @@
 /**
- * Shared Pagination Utilities for NUAR CRM
+ * Shared Pagination Utilities for NUARR CRM
  * Used across ClientsPage, VisitsTable (Payments), and other data tables.
  */
 

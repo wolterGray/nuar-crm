@@ -29,7 +29,7 @@ export default function SiteAdminPanel({compact = false, embeddedMobile = false}
         <div className="settings-panel-heading">
           <AppIcon name="globe" size="md" />
           <div>
-            <h2>Сайт NUAR</h2>
+            <h2>Сайт NUARR</h2>
             <p>
               {compact
                 ? "CMS сайта и публичная страница nuarr.pl"

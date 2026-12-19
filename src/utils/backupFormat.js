@@ -15,7 +15,7 @@ export const validateBackupStructure = (backup) => {
   if (!backup || typeof backup !== "object") {
     return {
       ok: false,
-      error: "Файл не похож на резервную копию NUAR CRM",
+      error: "Файл не похож на резервную копию NUARR CRM",
     };
   }
 

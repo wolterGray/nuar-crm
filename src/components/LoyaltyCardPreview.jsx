@@ -58,7 +58,7 @@ export function LoyaltyCard({card, tier = physicalCardTiers[0]}) {
       {tier.id === "diamond" ? <span aria-hidden="true" className="club-physical-diamond-crystal" /> : null}
       <span className="club-physical-topline">
         <span className="club-physical-brand">
-          <strong>Nuar</strong>
+          <strong>Nuarr</strong>
           <small>{tier.badge}</small>
         </span>
       </span>

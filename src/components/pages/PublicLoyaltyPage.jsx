@@ -12,7 +12,7 @@ const stringsByLanguage = {
     rewardAvailable: "Reward is available",
     stamps: "Visits",
     subtitle: "Your loyalty card",
-    title: "NUAR CLUB",
+    title: "NUARR CLUB",
     updated: "Last update",
   },
   pl: {
@@ -23,7 +23,7 @@ const stringsByLanguage = {
     rewardAvailable: "Nagroda jest dostępna",
     stamps: "Wizyty",
     subtitle: "Twoja karta lojalnościowa",
-    title: "NUAR CLUB",
+    title: "NUARR CLUB",
     updated: "Ostatnia aktualizacja",
   },
   ru: {
@@ -34,7 +34,7 @@ const stringsByLanguage = {
     rewardAvailable: "Подарок доступен",
     stamps: "Визиты",
     subtitle: "Ваша карта лояльности",
-    title: "NUAR CLUB",
+    title: "NUARR CLUB",
     updated: "Последнее обновление",
   },
 };
@@ -60,7 +60,7 @@ function PublicLoyaltyPage() {
       document.head.appendChild(meta);
     }
     meta.setAttribute("content", "noindex, nofollow");
-    document.title = "NUAR CLUB";
+    document.title = "NUARR CLUB";
   }, []);
 
   useEffect(() => {

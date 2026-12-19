@@ -10,7 +10,7 @@ const toCellValue = (value) => {
 
 export const exportRowsToExcel = async ({
   columns,
-  fileName = "nuar-report.xlsx",
+  fileName = "nuarr-report.xlsx",
   rows,
   sheetName = "Отчет",
 }) => {

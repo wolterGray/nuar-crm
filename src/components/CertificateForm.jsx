@@ -40,7 +40,7 @@ function CertificateForm({
           <Input
             name="code"
             defaultValue={generatedCode}
-            placeholder="NUAR-XXXXXX"
+            placeholder="NUARR-XXXXXX"
             readOnly={!certificate}
           />
         </Field>

@@ -74,7 +74,7 @@ export const exportVisitsToCsv = (visits) => {
   const link = document.createElement("a");
 
   link.href = URL.createObjectURL(new Blob([`\uFEFF${csv}`], {type: "text/csv;charset=utf-8"}));
-  link.download = `nuar-payments-${getTodayInput()}.csv`;
+  link.download = `nuarr-payments-${getTodayInput()}.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
 };

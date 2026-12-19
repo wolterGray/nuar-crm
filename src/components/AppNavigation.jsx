@@ -22,7 +22,7 @@ export default function AppNavigation({
   onPageChange,
   onSidebarVisibleChange,
   onLogout,
-  studioName = "NUAR",
+  studioName = "NUARR",
   ownerName = "Влад",
 }) {
   useEffect(() => {

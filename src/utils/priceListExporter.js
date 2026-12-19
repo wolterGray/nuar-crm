@@ -8,7 +8,7 @@ export function downloadPriceListPdf() {
 
   const originalTitle = document.title;
   try {
-    document.title = "NUAR-Cennik";
+    document.title = "NUARR-Cennik";
     window.print();
   } finally {
     // Restore original window title after print dialog triggers

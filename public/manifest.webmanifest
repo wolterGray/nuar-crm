@@ -1,8 +1,8 @@
 {
-  "name": "NUAR CRM",
-  "short_name": "NUAR CRM",
+  "name": "NUARR CRM",
+  "short_name": "NUARR CRM",
   "id": "/",
-  "description": "CRM салона NUAR — календарь, клиенты, оплаты",
+  "description": "CRM салона NUARR — календарь, клиенты, оплаты",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

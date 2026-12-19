@@ -193,7 +193,7 @@ router.post('/push/test', async (req, res) => {
     const result = await sendPushToUser(prisma, user.id, {
       body: 'Тестовое уведомление успешно доставлено!',
       tag: `nuar-test-${now}`,
-      title: 'Nuar CRM 🖤',
+      title: 'Nuarr CRM 🖤',
       ttl: 300,
       type: 'web-push-test',
       url: '/',

@@ -221,7 +221,7 @@ export const buildTelegramDigestSections = ({
     getDateInputInTimezone(now, DIGEST_TIMEZONE) || getTodayInput();
   const todayDisplay = formatAppDate(todayInput, "dd.MM.yyyy");
   const yesterdayInput = shiftAppDate(todayInput, -1);
-  const studioName = String(appSettings.studioName ?? "NUAR").trim() || "NUAR";
+  const studioName = String(appSettings.studioName ?? "NUARR").trim() || "NUARR";
 
   const visitsToday = calendarEntries
     .filter(

@@ -1,4 +1,4 @@
-# NUAR CRM: Hetzner VPS Deployment Runbook
+# NUARR CRM: Hetzner VPS Deployment Runbook
 
 This is a preparation guide only. Do not run these commands until the target VPS, domain, and production credentials are ready.
 

@@ -53,7 +53,7 @@ export const normalizeBooksyText = (value) =>
     .trim();
 
 const ignoredEmailPattern =
-  /(?:no-?reply|noreply|donotreply|booksy|lavandi|nuar)@/i;
+  /(?:no-?reply|noreply|donotreply|booksy|lavandi|nuarr?)@/i;
 
 export const getClientEmailFromMessage = ({
   replyTo = "",

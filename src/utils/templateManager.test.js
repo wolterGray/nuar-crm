@@ -61,6 +61,24 @@ describe("templateManager", () => {
     expect(normalized.archived).toBe(false);
   });
 
+  it("rebrands stored message copy and preserves template IDs and URLs", () => {
+    const template = normalizeTemplate({
+      id: "nuar-booking-confirm",
+      name: "Wizyta w NUAR",
+      subject: "NUAR: termin",
+      payload: {
+        translations: {pl: "Zapraszamy do Nuar. https://example.com/?studio=NUAR"},
+      },
+    });
+
+    expect(template).toMatchObject({
+      id: "nuar-booking-confirm",
+      name: "Wizyta w NUARR",
+      subject: "NUARR: termin",
+      body: "Zapraszamy do Nuarr. https://example.com/?studio=NUAR",
+    });
+  });
+
   it("builds starter templates when list is empty", () => {
     const list = normalizeTemplateList([]);
     expect(list.length).toBeGreaterThanOrEqual(NUAR_STARTER_TEMPLATES.length);
@@ -88,7 +106,7 @@ describe("templateManager", () => {
     expect(context.duration).toBe("45 мин");
     expect(context.price).toBe("180 zł");
     expect(context.studio_address).toBe("ul. Złota 44");
-    expect(context.studio_name).toBe("NUAR");
+    expect(context.studio_name).toBe("NUARR");
   });
 
   it("finds client appointments sorted latest first", () => {

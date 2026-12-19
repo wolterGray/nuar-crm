@@ -17,7 +17,7 @@ export const COLOR_THEMES = {
   dark: {
     id: "dark",
     label: "Тёмная",
-    description: "Нейтральный чёрный графит и красный акцент в стиле CRM Nuar",
+    description: "Нейтральный чёрный графит и красный акцент в стиле CRM Nuarr",
     mode: "dark",
     accentColor: "#e11d2e",
     preview: ["#0a0a0a", "#e11d2e", "#141416"],

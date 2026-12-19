@@ -37,7 +37,8 @@ import {
   VISITS_STORAGE_KEY,
 } from "../constants/storageKeys.js";
 import {defaultAppSettings, initialMessageTemplates} from "../constants/appDefaults.js";
-import {mergeAutomatedMessageTemplates} from "./messageTemplates.js";
+import {updateStudioBrand} from "./studioBrand.js";
+import {MESSAGE_TEMPLATE_PURPOSES, mergeAutomatedMessageTemplates} from "./messageTemplates.js";
 import {syncSettingsWithColorTheme} from "./colorTheme.js";
 import {applyBooksySources} from "./booksySources.js";
 import {migrateClientLinks} from "./clientLinks.js";
@@ -91,6 +92,9 @@ export const normalizeStoredSettings = (settings = {}, user = null) => {
   const safeSettings = {...settings};
   delete safeSettings.authLogin;
   delete safeSettings.authPassword;
+  for (const key of ["studioName", ...Object.values(MESSAGE_TEMPLATE_PURPOSES).map(({legacySetting}) => legacySetting)]) {
+    if (typeof safeSettings[key] === "string") safeSettings[key] = updateStudioBrand(safeSettings[key]);
+  }
   const personalPrefs = loadPersonalUiPreferences(user);
 
   return syncSettingsWithColorTheme({

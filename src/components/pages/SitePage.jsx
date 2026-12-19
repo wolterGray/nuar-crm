@@ -81,7 +81,7 @@ function SitePage({waitlistEntries = []}) {
     <section className="settings-page site-page">
       <PageHeader
         description="Управление публичным сайтом и проверка формы онлайн-записи"
-        title="Сайт NUAR"
+        title="Сайт NUARR"
       />
 
       <section className="panel settings-panel site-launchpad">

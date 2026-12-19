@@ -8,7 +8,7 @@ import {
 } from "../../utils/pagination.js";
 
 /**
- * Reusable, high-density PaginationBar for NUAR CRM
+ * Reusable, high-density PaginationBar for NUARR CRM
  * Used across ClientsPage, VisitsTable (Payments), and other data tables.
  */
 export default function PaginationBar({

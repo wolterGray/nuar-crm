@@ -5,7 +5,7 @@ function DocumentHeader({ isFirstPage }) {
     return (
       <header className="price-doc-header is-compact">
         <div className="price-compact-header-row">
-          <span className="price-compact-brand">NUAR</span>
+          <span className="price-compact-brand">NUARR</span>
           <span className="price-compact-sep">·</span>
           <span className="price-compact-doc">CENNIK (cd.)</span>
         </div>
@@ -16,7 +16,7 @@ function DocumentHeader({ isFirstPage }) {
 
   return (
     <header className="price-doc-header">
-      <div className="price-brand-title">NUAR</div>
+      <div className="price-brand-title">NUARR</div>
       <div className="price-doc-title">CENNIK</div>
       <div className="price-brand-subtitle">MASSAGE STUDIO · WARSZAWA</div>
       <div className="price-header-divider" aria-hidden="true" />
@@ -71,7 +71,7 @@ export default function PriceListPreview({ priceListData }) {
             id={`nuar-printable-price-list-page-${page.pageIndex}`}
             className="price-sheet-page"
             data-page={page.pageIndex}
-            aria-label={`Cennik salonu NUAR — Strona ${page.pageIndex} z ${page.totalPages}`}
+            aria-label={`Cennik salonu NUARR — Strona ${page.pageIndex} z ${page.totalPages}`}
           >
             {/* Document Header */}
             <DocumentHeader isFirstPage={page.isFirstPage} />

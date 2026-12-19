@@ -163,7 +163,7 @@ export default function PushNotificationsPanel({pushNotification}) {
       ) : null}
       {state.state === "blocked" ? (
         <p className="m-0 text-xs text-text-muted leading-snug">
-          Разрешите уведомления для сайта в настройках браузера или в Настройки → Уведомления → NUAR CRM.
+          Разрешите уведомления для сайта в настройках браузера или в Настройки → Уведомления → NUARR CRM.
         </p>
       ) : null}
       {state.state === "unsupported" && !iosInstallRequired ? (
@@ -175,7 +175,7 @@ export default function PushNotificationsPanel({pushNotification}) {
         <p className="m-0 text-xs text-accentError">{state.reason || "Проверьте соединение с сервером."}</p>
       ) : null}
       {isIosDevice() && state.state === "connected" ? (
-        <p className="m-0 text-[11px] text-text-faint">Подключено для установленного приложения NUAR CRM на этом устройстве.</p>
+        <p className="m-0 text-[11px] text-text-faint">Подключено для установленного приложения NUARR CRM на этом устройстве.</p>
       ) : null}
       {preferences ? (
         <div className="border-t border-border-soft pt-2.5">

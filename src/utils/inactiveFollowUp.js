@@ -126,7 +126,7 @@ export const buildDueInactiveFollowUps = ({
     return [];
   }
 
-  const studioName = appSettings.studioName || "NUAR";
+  const studioName = appSettings.studioName || "NUARR";
   const inactiveClients = buildInactiveClients({
     calendarEntries,
     clientProfiles,

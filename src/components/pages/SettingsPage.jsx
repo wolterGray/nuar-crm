@@ -2342,7 +2342,7 @@ function SettingsPage({
                 <Input
                   name="studioName"
                   defaultValue={settings.studioName}
-                  placeholder="NUAR"
+                  placeholder="NUARR"
                 />
               </label>
               <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">

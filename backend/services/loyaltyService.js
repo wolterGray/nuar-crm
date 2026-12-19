@@ -72,7 +72,7 @@ const getPayload = (record) =>
 
 const getDisplayName = (name) => {
   const parts = normalizeText(name).split(/\s+/).filter(Boolean);
-  if (parts.length <= 1) return parts[0] || 'Gość NUAR';
+  if (parts.length <= 1) return parts[0] || 'Gość NUARR';
   return `${parts[0]} ${parts[1][0]}.`;
 };
 
@@ -479,7 +479,7 @@ const applyTransaction = async (tx, {
 
 const redeemRewardAndReissue = async (tx, cardId, {
   createdById = null,
-  description = 'Использование награды NUAR Club',
+  description = 'Использование награды NUARR Club',
 } = {}) => {
   const card = await tx.loyaltyCard.findUnique({
     where: { id: cardId },
@@ -504,7 +504,7 @@ const redeemRewardAndReissue = async (tx, cardId, {
       balanceAfter: card.stamps,
       balanceBefore: card.stamps,
       createdById,
-      description: normalizeText(description) || 'Использование награды NUAR Club',
+      description: normalizeText(description) || 'Использование награды NUARR Club',
       loyaltyCardId: card.id,
       type: 'REDEEM',
     },
@@ -674,15 +674,15 @@ const reverseEarnForVisit = async (tx, visit, { createdById = null, description 
 
 const defaultRewardForTier = (tier) => ({
   active: true,
-  description: 'Подарок NUAR Club',
+  description: 'Подарок NUARR Club',
   durationMin: null,
   expiresAfterDays: 60,
   id: null,
   name: tier === 'ROYAL'
-    ? 'Royal подарок NUAR'
+    ? 'Royal подарок NUARR'
     : tier === 'DIAMOND'
-      ? 'Diamond подарок NUAR'
-      : 'Подарок NUAR Club',
+      ? 'Diamond подарок NUARR'
+      : 'Подарок NUARR Club',
   requiresOwnerApproval: false,
   rewardType: 'gift',
   tier,
@@ -735,7 +735,7 @@ const openChest = async (tx, chestId, { clientId = null } = {}) => {
       requiresOwnerApproval: Boolean(template.requiresOwnerApproval),
       snapshotDescription: normalizeText(template.description) || null,
       snapshotDurationMin: template.durationMin ?? null,
-      snapshotName: normalizeText(template.name) || 'Подарок NUAR Club',
+      snapshotName: normalizeText(template.name) || 'Подарок NUARR Club',
       snapshotTier: tier,
       snapshotType: normalizeText(template.rewardType) || 'gift',
       snapshotValue: template.value ?? null,

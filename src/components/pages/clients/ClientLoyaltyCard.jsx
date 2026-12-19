@@ -51,7 +51,7 @@ export default function ClientLoyaltyCard({ client }) {
           <AppIcon name="shield" size="sm" />
         </span>
         <div>
-          <strong>NUAR Club</strong>
+          <strong>NUARR Club</strong>
           <small>Электронная карта лояльности</small>
         </div>
       </div>

@@ -33,7 +33,7 @@ const TIERS = {
     fallbackBackground: FALLBACK_BACKGROUNDS.MEMBER,
     inkGradient:
       'linear-gradient(92deg, rgba(255,243,204,.92), rgba(212,189,130,.9) 42%, rgba(165,128,64,.88) 74%, rgba(255,230,156,.78))',
-    label: 'NUAR MEMBER',
+    label: 'NUARR MEMBER',
     shine: {
       color: 'rgba(212,189,130,.18)',
       duration: '8.5s',
@@ -48,7 +48,7 @@ const TIERS = {
     fallbackBackground: FALLBACK_BACKGROUNDS.SILVER,
     inkGradient:
       'linear-gradient(94deg, rgba(255,255,255,.92), rgba(214,223,235,.76) 46%, rgba(134,148,164,.82) 74%, rgba(246,249,255,.76))',
-    label: 'NUAR SILVER',
+    label: 'NUARR SILVER',
     shine: {
       color: 'rgba(225,235,245,.2)',
       duration: '7.6s',
@@ -63,7 +63,7 @@ const TIERS = {
     fallbackBackground: FALLBACK_BACKGROUNDS.GOLD,
     inkGradient:
       'linear-gradient(92deg, rgba(255,241,189,.98), rgba(255,213,112,.82) 42%, rgba(161,99,24,.84) 74%, rgba(255,229,146,.88))',
-    label: 'NUAR GOLD',
+    label: 'NUARR GOLD',
     shine: {
       color: 'rgba(255,205,90,.22)',
       duration: '8.2s',
@@ -78,7 +78,7 @@ const TIERS = {
     fallbackBackground: FALLBACK_BACKGROUNDS.DIAMOND,
     inkGradient:
       'linear-gradient(94deg, rgba(255,255,255,.94), rgba(204,233,255,.72) 44%, rgba(101,164,210,.82) 72%, rgba(239,249,255,.82))',
-    label: 'NUAR DIAMOND',
+    label: 'NUARR DIAMOND',
     shine: {
       color: 'rgba(170,225,255,.24)',
       duration: '6.8s',
@@ -93,7 +93,7 @@ const TIERS = {
     fallbackBackground: FALLBACK_BACKGROUNDS.ROYAL,
     inkGradient:
       'linear-gradient(92deg, rgba(255,236,174,.98), rgba(226,173,86,.92) 34%, rgba(124,74,22,.94) 66%, rgba(255,216,128,.88))',
-    label: 'NUAR ROYALTY',
+    label: 'NUARR ROYALTY',
     shine: {
       color: 'rgba(143,67,214,.22)',
       duration: '9.4s',

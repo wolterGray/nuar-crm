@@ -50,7 +50,7 @@ export function useDataBackup({
         pushNotification({
           title: "Не удалось восстановить базу",
           message:
-            error?.message || "Выберите JSON-файл резервной копии NUAR CRM",
+            error?.message || "Выберите JSON-файл резервной копии NUARR CRM",
         });
       } finally {
         event.target.value = "";

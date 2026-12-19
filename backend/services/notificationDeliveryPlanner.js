@@ -57,7 +57,8 @@ const getEventChannels = (event) => {
 };
 
 const buildSmsMessage = (event, settings = {}) => {
-  const studio = cleanString(settings.studioName) || 'NUAR';
+  const storedStudio = cleanString(settings.studioName);
+  const studio = !storedStudio || /^nuar$/i.test(storedStudio) ? 'NUARR' : storedStudio;
   const name = cleanString(event.clientName) || 'Cześć';
 
   if (event.type === 'package_ending') {

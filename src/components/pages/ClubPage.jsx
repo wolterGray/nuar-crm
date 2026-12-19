@@ -443,7 +443,7 @@ export default function ClubPage({clients = [], pushNotification}) {
     if (!card.rewardAvailable && !card.chestCounts?.available && !card.rewardCounts?.available) return;
     if (!window.confirm("Использовать старую награду и перевыпустить карту? Для новых подарков используйте меню подарков клиента.")) return;
     await refreshAfterAction(await redeemLoyaltyReward(card.id, {
-      description: "Использование награды NUAR Club",
+      description: "Использование награды NUARR Club",
     }));
   };
 
@@ -722,7 +722,7 @@ export default function ClubPage({clients = [], pushNotification}) {
         className="club-page-header shrink-0"
         title={
           <span className="flex items-center gap-2">
-            <span>NUAR Club</span>
+            <span>NUARR Club</span>
             <span className="text-textMuted text-sm font-normal">({stats.total})</span>
           </span>
         }
@@ -866,7 +866,7 @@ export default function ClubPage({clients = [], pushNotification}) {
         <section className="club-section-box">
           <div className="club-section-header">
             <h3>Дизайн физической карты</h3>
-            <p>Уровни и привилегии NUAR Club</p>
+            <p>Уровни и привилегии NUARR Club</p>
           </div>
           {isMobile ? (
             <div className="club-physical-accordion">
@@ -971,7 +971,7 @@ export default function ClubPage({clients = [], pushNotification}) {
       ) : activeTab === "rewards" ? (
         <section className="club-section-box">
           <div className="club-section-header">
-            <h3>Подарки NUAR Club</h3>
+            <h3>Подарки NUARR Club</h3>
             <p>Шаблоны выпадения наград из сундуков</p>
           </div>
 
@@ -1107,12 +1107,12 @@ export default function ClubPage({clients = [], pushNotification}) {
       ) : (
         <section className="club-section-box">
           <div className="club-section-header">
-            <h3>Статистика NUAR Club</h3>
+            <h3>Статистика NUARR Club</h3>
             <p>Учет карт, визитов и подарков</p>
           </div>
           <div className="club-summary-grid">
             {[
-              {icon: "shield", label: "Визиты", value: stats.lifetimeVisits, note: "Все визиты NUAR Club"},
+              {icon: "shield", label: "Визиты", value: stats.lifetimeVisits, note: "Все визиты NUARR Club"},
               {icon: "gift", label: "К выдаче", value: stats.rewards, note: "Сундуки и подарки"},
               {icon: "sparkles", label: "Выдано", value: stats.openedGifts, note: "Использованные подарки"},
               {icon: "star", label: "Архив", value: stats.archived, note: "Закрытые карты"},
@@ -1300,7 +1300,7 @@ export default function ClubPage({clients = [], pushNotification}) {
               <EmptyState
                 icon="shield"
                 title="Карт пока нет"
-                description="Создайте первую карту NUAR Club для клиента в панели выше или измените фильтр поиска."
+                description="Создайте первую карту NUARR Club для клиента в панели выше или измените фильтр поиска."
               />
             )}
           </div>
@@ -1413,7 +1413,7 @@ export default function ClubPage({clients = [], pushNotification}) {
               <EmptyState
                 icon="shield"
                 title="Карт пока нет"
-                description="Создайте первую карту NUAR Club для клиента в панели выше или измените фильтр поиска."
+                description="Создайте первую карту NUARR Club для клиента в панели выше или измените фильтр поиска."
               />
             )}
           </div>

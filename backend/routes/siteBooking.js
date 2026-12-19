@@ -680,7 +680,7 @@ const notifyOwnerAboutBooking = async (booking) => {
   }
 
   const lines = [
-    'Nowa rezerwacja NUAR',
+    'Nowa rezerwacja NUARR',
     `${booking.clientName} · ${booking.clientPhone}`,
     booking.clientEmail ? booking.clientEmail : null,
     `${booking.preferredDate} ${booking.preferredTime}`,

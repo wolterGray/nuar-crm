@@ -23,10 +23,10 @@ function SystemScreen({
     return (
       <main className={`system-loading-screen grid w-screen h-screen place-items-center p-6 text-text-main theme-${themeMode}`}>
         <section className="system-loading-card" aria-live="polite" aria-busy="true">
-          <div className="system-loading-brand" aria-label={`${settings?.studioName ?? "NUAR"} CRM`}>
+          <div className="system-loading-brand" aria-label={`${settings?.studioName ?? "NUARR"} CRM`}>
             <span className="system-loading-mark">N</span>
             <div>
-              <strong>{settings?.studioName ?? "NUAR"}</strong>
+              <strong>{settings?.studioName ?? "NUARR"}</strong>
               <small>CRM</small>
             </div>
           </div>
@@ -58,7 +58,7 @@ function SystemScreen({
           </span>
           <div>
             <strong className="block text-text-main text-sm font-bold tracking-tight">
-              {settings?.studioName ?? "NUAR"}
+              {settings?.studioName ?? "NUARR"}
             </strong>
             <small className="block text-text-faint text-[9px] font-bold tracking-widest uppercase">
               CRM

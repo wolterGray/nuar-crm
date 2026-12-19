@@ -22,7 +22,7 @@ function TelegramDigestPanel({
     const message =
       preview.trim() ||
       status.previewMessage?.trim() ||
-      "NUAR CRM: test Telegram notification";
+      "NUARR CRM: test Telegram notification";
 
     setTesting(true);
 

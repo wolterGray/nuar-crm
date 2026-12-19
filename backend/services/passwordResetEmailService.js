@@ -8,7 +8,7 @@ const PASSWORD_RESET_TTL_MINUTES = Math.min(
 const getAuthEmailFrom = () =>
   process.env.AUTH_EMAIL_FROM ||
   process.env.EMAIL_FROM ||
-  'NUAR CRM <no-reply@nuarr.pl>';
+  'NUARR CRM <no-reply@nuarr.pl>';
 
 const isPasswordResetSmtpConfigured = () =>
   Boolean(
@@ -36,9 +36,9 @@ async function sendPasswordResetEmail({email, resetUrl}) {
   const info = await createTransporter().sendMail({
     from: getAuthEmailFrom(),
     to: email,
-    subject: 'NUAR CRM password reset',
+    subject: 'NUARR CRM password reset',
     text: [
-      'A password reset was requested for your NUAR CRM account.',
+      'A password reset was requested for your NUARR CRM account.',
       '',
       `Open this link to set a new password: ${resetUrl}`,
       '',

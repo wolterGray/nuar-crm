@@ -1,4 +1,4 @@
-// Centralized RBAC permissions registry and helpers for NUAR CRM frontend.
+// Centralized RBAC permissions registry and helpers for NUARR CRM frontend.
 
 export const PERMISSIONS = {
   // Календарь и записи

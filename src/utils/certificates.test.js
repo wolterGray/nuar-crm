@@ -15,7 +15,7 @@ describe("certificates", () => {
     const first = generateCertificateCode();
     const second = generateCertificateCode([first]);
 
-    expect(first).toMatch(/^NUAR-[A-Z0-9]{6}$/);
+    expect(first).toMatch(/^NUARR-[A-Z0-9]{6}$/);
     expect(second).not.toBe(first);
   });
 

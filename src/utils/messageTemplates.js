@@ -1,3 +1,4 @@
+import {updateStudioBrand} from "./studioBrand.js";
 import {matchesClientRecord} from "./clientLinks.js";
 
 export const DEFAULT_MESSAGE_LANGUAGE = "Польский";
@@ -108,7 +109,7 @@ export const resolveMessageTemplateBody = ({
   );
 
   if (exactMatch?.body) {
-    return String(exactMatch.body).trim();
+    return updateStudioBrand(String(exactMatch.body).trim());
   }
 
   const polishFallback = smsTemplates.find(
@@ -116,17 +117,17 @@ export const resolveMessageTemplateBody = ({
   );
 
   if (polishFallback?.body) {
-    return String(polishFallback.body).trim();
+    return updateStudioBrand(String(polishFallback.body).trim());
   }
 
   if (smsTemplates[0]?.body) {
-    return String(smsTemplates[0].body).trim();
+    return updateStudioBrand(String(smsTemplates[0].body).trim());
   }
 
   const legacy = String(legacyTemplate ?? "").trim();
 
   if (legacy) {
-    return legacy;
+    return updateStudioBrand(legacy);
   }
 
   return String(defaultTemplate ?? "").trim();

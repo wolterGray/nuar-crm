@@ -1,6 +1,6 @@
-# NUAR CRM
+# NUARR CRM
 
-CRM массажной студии NUAR на React и Vite.
+CRM массажной студии NUARR на React и Vite.
 
 ## Локальный запуск
 

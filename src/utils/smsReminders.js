@@ -113,8 +113,8 @@ export const personalizeSmsTemplate = (
     .replaceAll("{date}", date || "")
     .replaceAll("{time}", time || "")
     .replaceAll("{service}", service || "wizyta")
-    .replaceAll("{master}", master || "zespol NUAR")
-    .replaceAll("{studio}", studio || "NUAR")
+    .replaceAll("{master}", master || "zespol NUARR")
+    .replaceAll("{studio}", studio || "NUARR")
     .trim();
 
 export const buildDueSmsReminders = ({
@@ -129,7 +129,7 @@ export const buildDueSmsReminders = ({
     return [];
   }
 
-  const studioName = appSettings.studioName || "NUAR";
+  const studioName = appSettings.studioName || "NUARR";
   const due = [];
 
   calendarEntries

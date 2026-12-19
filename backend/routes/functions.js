@@ -224,7 +224,7 @@ router.post('/telegram-digest', requireIntegrationAdmin, async (req, res) => {
       process.env.TELEGRAM_OWNER_CHAT_ID,
     );
     const telegram = telegramEnabled && chatId
-      ? await telegramDigest({chatId, purpose: 'site-booking', text: 'NUAR CRM test'})
+      ? await telegramDigest({chatId, purpose: 'site-booking', text: 'NUARR CRM test'})
       : {
           success: false,
           error: telegramEnabled ? 'telegramChatId is required' : 'telegram disabled in settings',
@@ -281,7 +281,7 @@ router.post('/telegram-digest', requireIntegrationAdmin, async (req, res) => {
     );
     const result = await telegramDigest({
       chatId,
-      text: payload.message || 'NUAR CRM test',
+      text: payload.message || 'NUARR CRM test',
     });
 
     await auditFunctionCall(req, 'send telegram test', {

@@ -52,7 +52,7 @@ for attempt in {1..10}; do
   if curl --fail --silent --show-error "${READINESS_URL}"; then
     echo
     trap - ERR
-    echo "NUAR CRM backend deployed successfully."
+    echo "NUARR CRM backend deployed successfully."
     exit 0
   fi
   if [[ "${attempt}" -lt 10 ]]; then

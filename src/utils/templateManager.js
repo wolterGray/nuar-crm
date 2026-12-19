@@ -1,5 +1,7 @@
 import {toDisplayDate} from "./formatters.jsx";
 
+import {updateStudioBrand} from "./studioBrand.js";
+
 export const TEMPLATE_CATEGORIES = [
   {id: "all", label: "Все", shortLabel: "Все", icon: "messageText"},
   {id: "booking_confirmation", label: "Запись и подтверждение", shortLabel: "Запись", icon: "calendarClock"},
@@ -27,7 +29,7 @@ export const DYNAMIC_VARIABLES = [
   {key: "{duration}", label: "Длительность", sample: "60 мин", hint: "Продолжительность сеанса"},
   {key: "{price}", label: "Стоимость", sample: "220 zł", hint: "Стоимость процедуры"},
   {key: "{studio_address}", label: "Адрес студии", sample: "Warszawa, ul. Złota 44", hint: "Адрес массажной студии"},
-  {key: "{studio_name}", label: "Студия", sample: "NUAR", hint: "Название студии"},
+  {key: "{studio_name}", label: "Студия", sample: "NUARR", hint: "Название студии"},
 ];
 
 export const VARIABLE_ALIASES = {
@@ -49,7 +51,7 @@ export const DEFAULT_DEMO_CONTEXT = {
   duration: "60 мин",
   price: "220 zł",
   studio_address: "Warszawa, ul. Złota 44",
-  studio_name: "NUAR",
+  studio_name: "NUARR",
 };
 
 export const NUAR_STARTER_TEMPLATES = [
@@ -60,10 +62,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Dzień dobry, {client_name}! Potwierdzamy wizytę w NUAR na {service_name}: {appointment_date} o {appointment_time}. Masażysta: {master_name}. Adres: {studio_address}. Czekamy na Ciebie! 🖤",
-      ru: "Здравствуйте, {client_name}! Подтверждаем вашу запись в студию NUAR на {service_name}: {appointment_date} в {appointment_time}. Мастер: {master_name}. Адрес: {studio_address}. Ждём вас! 🖤",
-      ua: "Доброго дня, {client_name}! Підтверджуємо ваш запис у студію NUAR на {service_name}: {appointment_date} о {appointment_time}. Майстер: {master_name}. Адреса: {studio_address}. Чекаємо на вас! 🖤",
-      en: "Hello {client_name}! Confirming your visit to NUAR for {service_name}: {appointment_date} at {appointment_time}. Master: {master_name}. Address: {studio_address}. Looking forward to seeing you! 🖤",
+      pl: "Dzień dobry, {client_name}! Potwierdzamy wizytę w NUARR na {service_name}: {appointment_date} o {appointment_time}. Masażysta: {master_name}. Adres: {studio_address}. Czekamy na Ciebie! 🖤",
+      ru: "Здравствуйте, {client_name}! Подтверждаем вашу запись в студию NUARR на {service_name}: {appointment_date} в {appointment_time}. Мастер: {master_name}. Адрес: {studio_address}. Ждём вас! 🖤",
+      ua: "Доброго дня, {client_name}! Підтверджуємо ваш запис у студію NUARR на {service_name}: {appointment_date} о {appointment_time}. Майстер: {master_name}. Адреса: {studio_address}. Чекаємо на вас! 🖤",
+      en: "Hello {client_name}! Confirming your visit to NUARR for {service_name}: {appointment_date} at {appointment_time}. Master: {master_name}. Address: {studio_address}. Looking forward to seeing you! 🖤",
     },
   },
   {
@@ -73,10 +75,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Cześć {client_name}! Mamy wolny termin na masaż w NUAR: {appointment_date} o {appointment_time}. Chcesz zarezerwować dla siebie?",
-      ru: "Здравствуйте, {client_name}! У нас появилось свободное окошко на массаж в NUAR: {appointment_date} в {appointment_time}. Забронировать для вас?",
-      ua: "Вітаємо, {client_name}! З'явилося вільне віконце на масаж у NUAR: {appointment_date} о {appointment_time}. Забронювати для вас?",
-      en: "Hello {client_name}! We have an open slot for a massage at NUAR: {appointment_date} at {appointment_time}. Would you like to book it?",
+      pl: "Cześć {client_name}! Mamy wolny termin na masaż w NUARR: {appointment_date} o {appointment_time}. Chcesz zarezerwować dla siebie?",
+      ru: "Здравствуйте, {client_name}! У нас появилось свободное окошко на массаж в NUARR: {appointment_date} в {appointment_time}. Забронировать для вас?",
+      ua: "Вітаємо, {client_name}! З'явилося вільне віконце на масаж у NUARR: {appointment_date} о {appointment_time}. Забронювати для вас?",
+      en: "Hello {client_name}! We have an open slot for a massage at NUARR: {appointment_date} at {appointment_time}. Would you like to book it?",
     },
   },
   {
@@ -86,10 +88,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Dzień dobry, {client_name}! Przypominamy o jutrzejszej wizycie w NUAR: {appointment_date} o {appointment_time}. Usługa: {service_name} ({duration}). Jeśli plany uległy zmianie, prosimy o informację. Do zobaczenia!",
-      ru: "Здравствуйте, {client_name}! Напоминаем о вашей записи в студию NUAR завтра, {appointment_date} в {appointment_time}. Услуга: {service_name} ({duration}). Если ваши планы изменятся, пожалуйста, предупредите нас. До встречи!",
-      ua: "Доброго дня, {client_name}! Нагадуємо про ваш візит до NUAR завтра, {appointment_date} о {appointment_time}. Послуга: {service_name} ({duration}). Якщо плани змінилися, будь ласка, попередьте нас. До зустрічі!",
-      en: "Hello {client_name}! Reminder about your appointment at NUAR tomorrow, {appointment_date} at {appointment_time}. Service: {service_name} ({duration}). Please let us know if your plans change. See you!",
+      pl: "Dzień dobry, {client_name}! Przypominamy o jutrzejszej wizycie w NUARR: {appointment_date} o {appointment_time}. Usługa: {service_name} ({duration}). Jeśli plany uległy zmianie, prosimy o informację. Do zobaczenia!",
+      ru: "Здравствуйте, {client_name}! Напоминаем о вашей записи в студию NUARR завтра, {appointment_date} в {appointment_time}. Услуга: {service_name} ({duration}). Если ваши планы изменятся, пожалуйста, предупредите нас. До встречи!",
+      ua: "Доброго дня, {client_name}! Нагадуємо про ваш візит до NUARR завтра, {appointment_date} о {appointment_time}. Послуга: {service_name} ({duration}). Якщо плани змінилися, будь ласка, попередьте нас. До зустрічі!",
+      en: "Hello {client_name}! Reminder about your appointment at NUARR tomorrow, {appointment_date} at {appointment_time}. Service: {service_name} ({duration}). Please let us know if your plans change. See you!",
     },
   },
   {
@@ -99,10 +101,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Dzień dobry, {client_name}! Czekamy na Ciebie za 2 godziny w NUAR o {appointment_time}. Masażysta {master_name} już przygotowuje gabinet. Adres: {studio_address}.",
-      ru: "Здравствуйте, {client_name}! Ждём вас через 2 часа в студии NUAR к {appointment_time}. Мастер {master_name} уже готовит кабинет. Наш адрес: {studio_address}.",
-      ua: "Доброго дня, {client_name}! Чекаємо на вас через 2 години в студії NUAR о {appointment_time}. Майстер {master_name} вже готує кабінет. Наша адреса: {studio_address}.",
-      en: "Hello {client_name}! We look forward to seeing you in 2 hours at NUAR at {appointment_time}. Master {master_name} is preparing your room. Address: {studio_address}.",
+      pl: "Dzień dobry, {client_name}! Czekamy na Ciebie za 2 godziny w NUARR o {appointment_time}. Masażysta {master_name} już przygotowuje gabinet. Adres: {studio_address}.",
+      ru: "Здравствуйте, {client_name}! Ждём вас через 2 часа в студии NUARR к {appointment_time}. Мастер {master_name} уже готовит кабинет. Наш адрес: {studio_address}.",
+      ua: "Доброго дня, {client_name}! Чекаємо на вас через 2 години в студії NUARR о {appointment_time}. Майстер {master_name} вже готує кабінет. Наша адреса: {studio_address}.",
+      en: "Hello {client_name}! We look forward to seeing you in 2 hours at NUARR at {appointment_time}. Master {master_name} is preparing your room. Address: {studio_address}.",
     },
   },
   {
@@ -112,10 +114,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Dzień dobry, {client_name}! Zgodnie z ustaleniami przenosimy Twoją wizytę w NUAR. Nowy termin: {appointment_date} o {appointment_time}. Usługa: {service_name}. Dziękujemy za elastyczność!",
-      ru: "Здравствуйте, {client_name}! Перенесли вашу запись в студию NUAR на {appointment_date} в {appointment_time}. Услуга: {service_name}. Спасибо за понимание!",
-      ua: "Доброго дня, {client_name}! Перенесли ваш запис до студії NUAR на {appointment_date} о {appointment_time}. Послуга: {service_name}. Дякуємо за розуміння!",
-      en: "Hello {client_name}! Your appointment at NUAR has been rescheduled to {appointment_date} at {appointment_time}. Service: {service_name}. Thank you for your flexibility!",
+      pl: "Dzień dobry, {client_name}! Zgodnie z ustaleniami przenosimy Twoją wizytę w NUARR. Nowy termin: {appointment_date} o {appointment_time}. Usługa: {service_name}. Dziękujemy za elastyczność!",
+      ru: "Здравствуйте, {client_name}! Перенесли вашу запись в студию NUARR на {appointment_date} в {appointment_time}. Услуга: {service_name}. Спасибо за понимание!",
+      ua: "Доброго дня, {client_name}! Перенесли ваш запис до студії NUARR на {appointment_date} о {appointment_time}. Послуга: {service_name}. Дякуємо за розуміння!",
+      en: "Hello {client_name}! Your appointment at NUARR has been rescheduled to {appointment_date} at {appointment_time}. Service: {service_name}. Thank you for your flexibility!",
     },
   },
   {
@@ -138,10 +140,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Dziękujemy za wizytę w NUAR, {client_name}! 🖤 Mamy nadzieję, że masaż przyniósł Ci pełny relaks. Będziemy wdzięczni za krótką opinię o Twoim masażu u {master_name}.",
-      ru: "Спасибо за визит в NUAR, {client_name}! 🖤 Надеемся, что массаж подарил вам лёгкость и отдых. Будем очень благодарны за ваш отзыв о визите к мастеру {master_name}!",
-      ua: "Дякуємо за візит до NUAR, {client_name}! 🖤 Сподіваємося, масаж подарував вам легкість та відпочинок. Будемо вдячні за відгук про роботу майстра {master_name}!",
-      en: "Thank you for visiting NUAR, {client_name}! 🖤 We hope your session was deeply relaxing. We would appreciate a short review of your massage with {master_name}!",
+      pl: "Dziękujemy za wizytę w NUARR, {client_name}! 🖤 Mamy nadzieję, że masaż przyniósł Ci pełny relaks. Będziemy wdzięczni za krótką opinię o Twoim masażu u {master_name}.",
+      ru: "Спасибо за визит в NUARR, {client_name}! 🖤 Надеемся, что массаж подарил вам лёгкость и отдых. Будем очень благодарны за ваш отзыв о визите к мастеру {master_name}!",
+      ua: "Дякуємо за візит до NUARR, {client_name}! 🖤 Сподіваємося, масаж подарував вам легкість та відпочинок. Будемо вдячні за відгук про роботу майстра {master_name}!",
+      en: "Thank you for visiting NUARR, {client_name}! 🖤 We hope your session was deeply relaxing. We would appreciate a short review of your massage with {master_name}!",
     },
   },
   {
@@ -151,10 +153,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Cześć {client_name}! Pamiętaj o piciu dużej ilości wody dzisiaj po masażu, aby wspomóc regenerację mięśni. Do zobaczenia w NUAR!",
-      ru: "Здравствуйте, {client_name}! Не забудьте пить побольше чистой воды сегодня после массажа, чтобы мышцы быстрее восстановились. До новых встреч в NUAR!",
-      ua: "Вітаємо, {client_name}! Не забудьте пити більше води сьогодні після масажу для кращого відновлення м'язів. До зустрічі в NUAR!",
-      en: "Hi {client_name}! Remember to drink plenty of water today after your massage to aid muscle recovery. See you again at NUAR!",
+      pl: "Cześć {client_name}! Pamiętaj o piciu dużej ilości wody dzisiaj po masażu, aby wspomóc regenerację mięśni. Do zobaczenia w NUARR!",
+      ru: "Здравствуйте, {client_name}! Не забудьте пить побольше чистой воды сегодня после массажа, чтобы мышцы быстрее восстановились. До новых встреч в NUARR!",
+      ua: "Вітаємо, {client_name}! Не забудьте пити більше води сьогодні після масажу для кращого відновлення м'язів. До зустрічі в NUARR!",
+      en: "Hi {client_name}! Remember to drink plenty of water today after your massage to aid muscle recovery. See you again at NUARR!",
     },
   },
   {
@@ -164,10 +166,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Cześć {client_name}! Dawno nie widzieliśmy się w NUAR. Twoje ciało zasługuje na chwilę wytchnienia i głęboki relaks. Chętnie pomożemy wybrać idealny termin!",
-      ru: "Здравствуйте, {client_name}! Давно не виделись в NUAR. Ваше тело заслуживает отдыха и качественной заботы. Будем рады подобрать для вас идеальное время для сеанса!",
-      ua: "Доброго дня, {client_name}! Давно не бачилися в NUAR. Ваше тіло заслуговує на якісний відпочинок і релакс. З радістю допоможемо обрати зручний час!",
-      en: "Hello {client_name}! We haven't seen you at NUAR for a while. Your body deserves a break and deep relaxation. We would love to help you find a great time to visit!",
+      pl: "Cześć {client_name}! Dawno nie widzieliśmy się w NUARR. Twoje ciało zasługuje na chwilę wytchnienia i głęboki relaks. Chętnie pomożemy wybrać idealny termin!",
+      ru: "Здравствуйте, {client_name}! Давно не виделись в NUARR. Ваше тело заслуживает отдыха и качественной заботы. Будем рады подобрать для вас идеальное время для сеанса!",
+      ua: "Доброго дня, {client_name}! Давно не бачилися в NUARR. Ваше тіло заслуговує на якісний відпочинок і релакс. З радістю допоможемо обрати зручний час!",
+      en: "Hello {client_name}! We haven't seen you at NUARR for a while. Your body deserves a break and deep relaxation. We would love to help you find a great time to visit!",
     },
   },
   {
@@ -177,10 +179,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Cześć {client_name}! Zadbaj o regularną regenerację: pakiety masaży w NUAR to oszczędność do 20% i stała opieka Twojego ulubionego masażysty. Zapytaj nas o szczegóły!",
-      ru: "Здравствуйте, {client_name}! Для регулярной заботы о себе в NUAR действуют пакеты массажей с выгодой до 20% и закреплением за вашим любимым мастером. Напишите нам, расскажем подробнее!",
-      ua: "Вітаємо, {client_name}! Для регулярної турботи про себе в NUAR є абонементи на масаж з вигодою до 20%. Напишіть нам, з радістю розкажемо деталі!",
-      en: "Hi {client_name}! Take regular care of your body: massage packages at NUAR save up to 20% with your preferred master. Message us for details!",
+      pl: "Cześć {client_name}! Zadbaj o regularną regenerację: pakiety masaży w NUARR to oszczędność do 20% i stała opieka Twojego ulubionego masażysty. Zapytaj nas o szczegóły!",
+      ru: "Здравствуйте, {client_name}! Для регулярной заботы о себе в NUARR действуют пакеты массажей с выгодой до 20% и закреплением за вашим любимым мастером. Напишите нам, расскажем подробнее!",
+      ua: "Вітаємо, {client_name}! Для регулярної турботи про себе в NUARR є абонементи на масаж з вигодою до 20%. Напишіть нам, з радістю розкажемо деталі!",
+      en: "Hi {client_name}! Take regular care of your body: massage packages at NUARR save up to 20% with your preferred master. Message us for details!",
     },
   },
   {
@@ -190,10 +192,10 @@ export const NUAR_STARTER_TEMPLATES = [
     channel: "SMS",
     archived: false,
     translations: {
-      pl: "Cześć {client_name}! Nasze studio NUAR znajduje się pod adresem: {studio_address}. Wejście od strony ulicy, domofon NUAR. Jeśli będziesz mieć problem ze znalezieniem, zadzwoń!",
-      ru: "Здравствуйте, {client_name}! Наша студия NUAR находится по адресу: {studio_address}. Вход с фасада, домофон NUAR. Если понадобится помощь с ориентиром — позвоните нам!",
-      ua: "Доброго дня, {client_name}! Студія NUAR знаходиться за адресою: {studio_address}. Вхід з фасаду, домофон NUAR. Якщо виникнуть труднощі — телефонуйте!",
-      en: "Hello {client_name}! Our NUAR studio is located at: {studio_address}. Entrance from the street, buzzer NUAR. If you need any directions, feel free to call us!",
+      pl: "Cześć {client_name}! Nasze studio NUARR znajduje się pod adresem: {studio_address}. Wejście od strony ulicy, domofon NUARR. Jeśli będziesz mieć problem ze znalezieniem, zadzwoń!",
+      ru: "Здравствуйте, {client_name}! Наша студия NUARR находится по адресу: {studio_address}. Вход с фасада, домофон NUARR. Если понадобится помощь с ориентиром — позвоните нам!",
+      ua: "Доброго дня, {client_name}! Студія NUARR знаходиться за адресою: {studio_address}. Вхід з фасаду, домофон NUARR. Якщо виникнуть труднощі — телефонуйте!",
+      en: "Hello {client_name}! Our NUARR studio is located at: {studio_address}. Entrance from the street, buzzer NUARR. If you need any directions, feel free to call us!",
     },
   },
 ];
@@ -227,11 +229,17 @@ export const normalizeTemplate = (template) => {
     translations.pl = String(template.body).trim();
   }
 
+  for (const language of Object.keys(translations)) {
+    translations[language] = updateStudioBrand(translations[language]);
+  }
+
   const category = payload.category || template.category || mapPurposeToCategory(template.purpose);
   const archived = Boolean(payload.archived || template.archived);
 
   return {
     ...template,
+    name: updateStudioBrand(template.name),
+    subject: updateStudioBrand(template.subject),
     category,
     archived,
     translations,
@@ -291,7 +299,7 @@ export const buildClientContext = (client, appointment = null, appSettings = {})
   const context = {
     client_name: client?.name ? String(client.name).trim() : "",
     studio_address: appSettings?.studioAddress || "Warszawa, ul. Złota 44",
-    studio_name: appSettings?.studioName || "NUAR",
+    studio_name: updateStudioBrand(appSettings?.studioName) || "NUARR",
   };
 
   if (appointment) {

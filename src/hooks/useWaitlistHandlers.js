@@ -326,7 +326,7 @@ export function useWaitlistHandlers({
           master: entry.preferredMaster || slot.master,
           service: entry.preferredService || slot.service,
           slot,
-          studio: appSettings.studioName || "NUAR",
+          studio: appSettings.studioName || "NUARR",
         },
       );
     },

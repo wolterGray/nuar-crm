@@ -33,7 +33,7 @@ function MessageTemplatesPage({
 }) {
   const {isMobile} = useBreakpoint();
 
-  // Normalized template list with NUAR starter templates fallback
+  // Normalized template list with NUARR starter templates fallback
   const normalizedTemplates = useMemo(
     () => normalizeTemplateList(templates),
     [templates],
@@ -577,7 +577,7 @@ function MessageTemplatesPage({
             ) : null}
           </div>
           <p className="templates-top-subtitle">
-            Быстрые ответы и шаблоны сообщений для массажной студии Nuar
+            Быстрые ответы и шаблоны сообщений для массажной студии Nuarr
           </p>
         </div>
 
@@ -1100,7 +1100,7 @@ function MessageTemplatesPage({
                       <div className="templates-chat-avatar-wrap">
                         <div className="templates-chat-avatar">N</div>
                         <div>
-                          <div className="templates-chat-sender">{appSettings.studioName || "NUAR Massage Studio"}</div>
+                          <div className="templates-chat-sender">{appSettings.studioName || "NUARR Massage Studio"}</div>
                           <span className="text-[10.5px] text-zinc-500">
                             {contextMode === "client" && targetClient ? `Для: ${targetClient.name}` : "Демонстрационный предпросмотр"}
                           </span>

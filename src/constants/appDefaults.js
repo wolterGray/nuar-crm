@@ -8,7 +8,7 @@ export const initialMessageTemplates = [
     language: "Русский",
     audience: "Все",
     subject: "",
-    body: "Здравствуйте, {name}! Давно вас не видели в NUAR. Будем рады подобрать удобное время для массажа.",
+    body: "Здравствуйте, {name}! Давно вас не видели в NUARR. Будем рады подобрать удобное время для массажа.",
   },
   {
     id: 2,
@@ -17,7 +17,7 @@ export const initialMessageTemplates = [
     language: "Польский",
     audience: "Поляки",
     subject: "",
-    body: "Dzień dobry, {name}! Dawno nie widzieliśmy się w NUAR. Chętnie znajdziemy dogodny termin masażu.",
+    body: "Dzień dobry, {name}! Dawno nie widzieliśmy się w NUARR. Chętnie znajdziemy dogodny termin masażu.",
   },
   {
     id: 3,
@@ -25,8 +25,8 @@ export const initialMessageTemplates = [
     channel: "Email",
     language: "Английский",
     audience: "Англичане",
-    subject: "Your next massage at NUAR",
-    body: "Hello, {name}! We have not seen you at NUAR for a while. Reply to this message and we will find a convenient time for your next massage.",
+    subject: "Your next massage at NUARR",
+    body: "Hello, {name}! We have not seen you at NUARR for a while. Reply to this message and we will find a convenient time for your next massage.",
   },
   {
     id: 4,
@@ -35,7 +35,7 @@ export const initialMessageTemplates = [
     language: "Русский",
     audience: "Девушки",
     subject: "",
-    body: "Здравствуйте, {name}! Приглашаем вас снова уделить время себе. В NUAR поможем подобрать удобное окно.",
+    body: "Здравствуйте, {name}! Приглашаем вас снова уделить время себе. В NUARR поможем подобрать удобное окно.",
   },
   {
     id: 5,
@@ -49,7 +49,7 @@ export const initialMessageTemplates = [
 ];
 
 export const defaultAppSettings = {
-  studioName: "NUAR",
+  studioName: "NUARR",
   studioAddress: "Warszawa, ul. Złota 44",
   ownerName: "Влад",
   accentColor: "#8B7CFF",

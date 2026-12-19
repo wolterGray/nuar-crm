@@ -52,7 +52,7 @@ export const buildBulkSmsRecipients = ({
     return [];
   }
 
-  const studioName = appSettings.studioName || "NUAR";
+  const studioName = appSettings.studioName || "NUARR";
   let clients = [...clientProfiles];
 
   if (segment.minDays) {
@@ -120,7 +120,7 @@ export const personalizeBulkSmsMessage = (
   const clientName = getClientMessageName(client);
   const personalized = personalizeSmsTemplate(template, {
     clientName,
-    studio: appSettings.studioName || "NUAR",
+    studio: appSettings.studioName || "NUARR",
   });
 
   return personalized.replaceAll(

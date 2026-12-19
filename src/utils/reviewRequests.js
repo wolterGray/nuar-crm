@@ -61,8 +61,8 @@ export const personalizeReviewTemplate = (
   String(template ?? "")
     .replaceAll("{name}", clientName || "kliencie")
     .replaceAll("{service}", service || "wizyta")
-    .replaceAll("{master}", master || "zespol NUAR")
-    .replaceAll("{studio}", studio || "NUAR")
+    .replaceAll("{master}", master || "zespol NUARR")
+    .replaceAll("{studio}", studio || "NUARR")
     .replaceAll("{reviewUrl}", reviewUrl || googleUrl || booksyUrl || "")
     .replaceAll("{googleUrl}", googleUrl || "")
     .replaceAll("{booksyUrl}", booksyUrl || "")
@@ -168,7 +168,7 @@ export const buildDueReviewRequests = ({
   }
 
   const urls = resolveReviewUrls(appSettings);
-  const studioName = appSettings.studioName || "NUAR";
+  const studioName = appSettings.studioName || "NUARR";
 
   if (!urls.reviewUrl && !urls.googleUrl && !urls.booksyUrl) {
     return calendarEntries
