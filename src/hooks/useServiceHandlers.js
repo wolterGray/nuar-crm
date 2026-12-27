@@ -13,6 +13,7 @@ import {
   updatePackage,
 } from "../api/financial.js";
 import {getRandomServiceColor} from "../utils/serviceColors.js";
+import {serviceWriteFields} from "../utils/serviceWrite.js";
 import {parseServiceBookingBuffersFromForm} from "../utils/siteBookingBuffers.js";
 
 const serviceDurations = [30, 60, 75, 90, 120];
@@ -395,10 +396,7 @@ export function useServiceHandlers({
 
       const payload = {
         ...(isEdit ? {id: targetId} : {}),
-        ...(previousService?.updatedAt
-          ? {expectedUpdatedAt: previousService.updatedAt}
-          : {}),
-        ...serviceData,
+        ...serviceWriteFields(serviceData, previousService),
         name,
         category: String(serviceData?.category ?? "").trim() || "Массаж",
         status: String(serviceData?.status ?? previousService?.status ?? "Активна").trim(),
