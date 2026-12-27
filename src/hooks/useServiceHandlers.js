@@ -2,6 +2,7 @@ import {useCallback} from "react";
 import {
   createService,
   deleteService,
+  fetchServices,
   reorderServices,
   updateServiceCategories,
   updateService,
@@ -88,6 +89,13 @@ export function useServiceHandlers({
   setServiceModalOpen,
   setVisits,
 }) {
+  const refreshServiceCatalog = useCallback(async () => {
+    const response = await fetchServices();
+    const services = Array.isArray(response?.data) ? response.data : [];
+    setServiceCatalog(services);
+    return services;
+  }, [setServiceCatalog]);
+
   const openCreateService = useCallback((type = "service") => {
     setEditingService(null);
     setServiceCreateType(type === "combo" ? "combo" : "service");
@@ -412,9 +420,19 @@ export function useServiceHandlers({
           : await createService(payload);
         savedService = response?.data ?? payload;
       } catch (error) {
+        if (error?.status === 409) {
+          try {
+            await refreshServiceCatalog();
+          } catch {
+            // Keep the original conflict notification when the refresh also fails.
+          }
+        }
         pushNotification({
           title: "Услуга не сохранена",
-          message: error?.message || "Backend не принял изменения услуги",
+          message:
+            error?.status === 409
+              ? "Каталог обновлён. Повторите действие на актуальной версии услуги."
+              : error?.message || "Backend не принял изменения услуги",
           persist: false,
         });
         throw error;
@@ -432,6 +450,7 @@ export function useServiceHandlers({
     [
       applySavedServiceToState,
       pushNotification,
+      refreshServiceCatalog,
       serviceCatalog.length,
     ],
   );
@@ -467,9 +486,11 @@ export function useServiceHandlers({
         siteVisible: nextStatus === "Активна",
       };
       try {
-        return await saveService(updated, service);
+        await saveService(updated, service);
+        return true;
       } catch {
         // error already notified
+        return false;
       }
     },
     [saveService],

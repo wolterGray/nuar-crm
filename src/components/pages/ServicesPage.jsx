@@ -444,11 +444,13 @@ export default function ServicesPage({
     e?.stopPropagation();
     setOpenMenuServiceId(null);
     if (onToggleStatus) {
-      await onToggleStatus(service, nextStatus);
-      pushNotification?.({
-        title: "Статус обновлён",
-        message: `Услуга «${service.name}»: ${nextStatus}.`,
-      });
+      const saved = await onToggleStatus(service, nextStatus);
+      if (saved !== false) {
+        pushNotification?.({
+          title: "Статус обновлён",
+          message: `Услуга «${service.name}»: ${nextStatus}.`,
+        });
+      }
     }
   };
 

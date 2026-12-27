@@ -22,7 +22,9 @@ const handleResponse = async (response, label) => {
       // Keep the status-based message.
     }
 
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
