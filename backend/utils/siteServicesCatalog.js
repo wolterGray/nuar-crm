@@ -125,8 +125,16 @@ const buildPublicServicesCatalog = (crmServices = [], existingOverridesServices 
     });
   }
 
-  return CANONICAL_SERVICES.map((canon) => {
+  const matchedCrmIds = new Set();
+  const catalog = CANONICAL_SERVICES.map((canon) => {
     const existing = existingMap.get(canon.slug);
+    activeServices.forEach((service) => {
+      const serviceName = String(service.name || '').toLowerCase();
+      const matchesByName = canon.matchKeywords.some((keyword) => serviceName.includes(keyword));
+      if (canon.crmIds.master.includes(service.id) || canon.crmIds.topMaster.includes(service.id) || matchesByName) {
+        matchedCrmIds.add(service.id);
+      }
+    });
     const masterMap = extractVariantsMap(activeServices, canon.crmIds.master, canon.matchKeywords, false);
     let topMap = extractVariantsMap(activeServices, canon.crmIds.topMaster, canon.matchKeywords, true);
 
@@ -171,6 +179,42 @@ const buildPublicServicesCatalog = (crmServices = [], existingOverridesServices 
       },
     };
   });
+
+  // CRM is the source of truth for the service list. Keep the curated legacy
+  // entries above, then expose any new site-visible CRM service as its own
+  // public card/page instead of silently dropping it from the website.
+  activeServices
+    .filter((service) => !matchedCrmIds.has(service.id))
+    .filter((service) => !/\(top[- ]?master\)/i.test(String(service.name || '')))
+    .forEach((service) => {
+      const existing = existingMap.get(`crm-service-${service.id}`);
+      const variants = Array.isArray(service.variants) ? service.variants : [];
+      const durations = variants
+        .map((variant) => ({ minutes: Number(variant?.duration), price: Number(variant?.price) }))
+        .filter((variant) => Number.isInteger(variant.minutes) && variant.minutes >= 15 && variant.price > 0)
+        .sort((a, b) => a.minutes - b.minutes);
+      if (!durations.length) return;
+      const title = String(service.name || '').trim();
+      const slug = `crm-service-${service.id}`;
+      catalog.push({
+        title: existing?.title || title,
+        slug,
+        img: existing?.img || '/services-img/1.webp',
+        desc: existing?.desc || String(service.description || '').trim() || `${title} w NUARR Massage Studio.`,
+        seoTitle: existing?.seoTitle || `${title} — NUARR Warszawa | Masaż premium`,
+        seoDescription: existing?.seoDescription || `${title} w NUARR Massage Studio w Warszawie. Zarezerwuj wizytę online.`,
+        discount: 0,
+        time: durations.map(({ minutes }) => minutes),
+        price: durations.map(({ price }) => price),
+        priceTopMaster: durations.map(({ price }) => price),
+        prices: {
+          master: Object.fromEntries(durations.map(({ minutes, price }) => [minutes, price])),
+          topMaster: Object.fromEntries(durations.map(({ minutes, price }) => [minutes, price])),
+        },
+      });
+    });
+
+  return catalog;
 };
 
 module.exports = {
