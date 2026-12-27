@@ -357,7 +357,7 @@ export function useServiceHandlers({
   );
 
   const saveService = useCallback(
-    async (serviceData, previousService = null) => {
+    async (serviceData, previousService = null, options = {}) => {
       const name = String(serviceData?.name ?? "").trim();
       const previousName = previousService?.name;
       if (!name) {
@@ -427,14 +427,16 @@ export function useServiceHandlers({
             // Keep the original conflict notification when the refresh also fails.
           }
         }
-        pushNotification({
-          title: "Услуга не сохранена",
-          message:
-            error?.status === 409
-              ? "Каталог обновлён. Повторите действие на актуальной версии услуги."
-              : error?.message || "Backend не принял изменения услуги",
-          persist: false,
-        });
+        if (!(options.suppressConflictNotification && error?.status === 409)) {
+          pushNotification({
+            title: "Услуга не сохранена",
+            message:
+              error?.status === 409
+                ? "Каталог обновлён. Повторите действие на актуальной версии услуги."
+                : error?.message || "Backend не принял изменения услуги",
+            persist: false,
+          });
+        }
         throw error;
       }
 
@@ -486,7 +488,7 @@ export function useServiceHandlers({
         siteVisible: nextStatus === "Активна",
       };
       try {
-        await saveService(updated, service);
+        await saveService(updated, service, {suppressConflictNotification: true});
         return true;
       } catch (error) {
         if (error?.status === 409) {
