@@ -488,12 +488,36 @@ export function useServiceHandlers({
       try {
         await saveService(updated, service);
         return true;
-      } catch {
-        // error already notified
+      } catch (error) {
+        if (error?.status === 409) {
+          try {
+            const refreshedServices = await refreshServiceCatalog();
+            const latest = refreshedServices.find(
+              (item) => String(item.id) === String(service.id),
+            );
+
+            // Retry only when the concurrent change did not alter the status
+            // itself. This keeps optimistic concurrency protection intact while
+            // making a stale open CRM screen recover from harmless version drift.
+            if (latest && latest.status === service.status && latest.siteVisible === service.siteVisible) {
+              await saveService(
+                {
+                  ...latest,
+                  status: nextStatus,
+                  siteVisible: nextStatus === "Активна",
+                },
+                latest,
+              );
+              return true;
+            }
+          } catch {
+            // The original conflict was already reported by saveService.
+          }
+        }
         return false;
       }
     },
-    [saveService],
+    [refreshServiceCatalog, saveService],
   );
 
   const handleServiceSubmit = useCallback(
