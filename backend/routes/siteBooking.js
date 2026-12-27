@@ -22,7 +22,12 @@ const siteBookingRouter = express.Router();
 const DEFAULT_WORKDAY_START = '08:00';
 const DEFAULT_WORKDAY_END = '22:00';
 const DEFAULT_SLOT_STEP = 15;
-const isBookableDuration = (minutes) => Number.isInteger(minutes) && minutes >= 15 && minutes !== 75;
+const isKobidoNeckShoulderService = (service) => {
+  const name = normalizeText(service?.name ?? service?.payload?.name);
+  return name.includes('kobido') && /(szyj|ramion|bark)/.test(name);
+};
+const isBookableDuration = (minutes, service) =>
+  Number.isInteger(minutes) && minutes >= 15 && (minutes !== 75 || isKobidoNeckShoulderService(service));
 const SITE_SERVICE_PRICE_FALLBACKS = [
   { slug: 'masaz-klasyczny', title: 'Masaż klasyczny', time: [60, 75, 90, 120], price: [200, 250, 280, 360], priceTopMaster: [310, 350, 370, 470] },
   { slug: 'masaz-sportowy', title: 'Masaż sportowy', time: [60, 75, 90, 120], price: [200, 250, 280, 360], priceTopMaster: [310, 350, 370, 470] },
@@ -373,16 +378,21 @@ const getServiceOptions = (service, employee, catalog) => {
     const minutes = Number(variant?.duration);
     const historicalPrice = historicalPrices?.[catalog.time.indexOf(minutes)];
     const price = Math.round(Number(variant?.price ?? historicalPrice ?? service.price) || 0);
-    return isBookableDuration(minutes) && price > 0 ? [{minutes, price, serviceId: service.id}] : [];
+    return isBookableDuration(minutes, service) && price > 0 ? [{minutes, price, serviceId: service.id}] : [];
   });
 };
 
 const getLinkedBookingCatalogService = (service) => {
   const explicitSlug = normalizeText(service.payload?.slug);
   const title = cleanServiceTitle(service.name);
-  return SITE_SERVICE_PRICE_FALLBACKS.find((item) =>
-    explicitSlug ? item.slug === explicitSlug : cleanServiceTitle(item.title) === title,
-  );
+  if (explicitSlug) {
+    return SITE_SERVICE_PRICE_FALLBACKS.find((item) => item.slug === explicitSlug) || null;
+  }
+  return SITE_SERVICE_PRICE_FALLBACKS.find((item) => {
+    const catalogTitle = cleanServiceTitle(item.title);
+    const titleWithoutDuration = title.replace(/\s+\d+\s*min(?:ut)?\.?$/i, '').trim();
+    return title === catalogTitle || titleWithoutDuration === catalogTitle;
+  }) || null;
 };
 
 const getBookingServices = (employee, services) => {
@@ -568,7 +578,7 @@ const buildSlots = async ({
   if (!isInputDate(preferredDate)) throw validationError('preferredDate is invalid');
 
   const duration = Number(durationMinutes);
-  if (!isBookableDuration(duration)) throw validationError('durationMinutes is unavailable');
+  if (!Number.isInteger(duration) || duration < 15) throw validationError('durationMinutes is unavailable');
   const [employeeRows, serviceRows, calendarRows, bookingRows] = await Promise.all([
     db.employee.findMany(),
     db.service.findMany(),
@@ -596,17 +606,26 @@ const buildSlots = async ({
   const masterDirectory = activeEmployees;
 
   let employees = activeEmployees.filter((employee) => isEmployeeAvailableOnDate(employee, preferredDate));
+  const couplesBooking =
+    normalizeText(serviceSlug) === 'masaz-dla-dwojga' || /(?:dwojga|couples|парн|двоих)/i.test(normalizeText(serviceName));
 
-  if (preferredMaster) {
+  if (preferredMaster && !couplesBooking) {
     const resolved = resolveMaster(preferredMaster, masterDirectory);
     employees = employees.filter((employee) => resolveMaster(employee.name, masterDirectory) === resolved);
   }
 
   const services = serviceRows.map(toPublicService).filter((service) => service.siteVisible && !['Архив', 'Удален'].includes(service.status));
+  const requestedService = serviceId != null && cleanString(serviceId)
+    ? services.find((service) => String(service.id) === String(serviceId))
+    : services.find((service) => {
+      const catalog = getCatalogService({serviceName, serviceSlug});
+      return catalog && getCatalogService({serviceName: service.name, serviceSlug: service.payload?.slug})?.slug === catalog.slug;
+    });
+  if (!isBookableDuration(duration, requestedService)) throw validationError('durationMinutes is unavailable');
   const warsawNow = getWarsawNow();
 
   const requestedSlug = cleanString(serviceSlug);
-  const slots = employees.flatMap((employee) => {
+  let slots = employees.flatMap((employee) => {
     const master = cleanString(employee.name);
     const group = findBookingService(getBookingServices(employee, services), {
       serviceId,
@@ -646,6 +665,21 @@ const buildSlots = async ({
 
     return employeeSlots;
   });
+
+  if (couplesBooking) {
+    const mastersByTime = new Map();
+    slots.forEach((slot) => {
+      const time = cleanString(slot.startTime);
+      const masters = mastersByTime.get(time) || new Set();
+      masters.add(resolveMaster(slot.master, masterDirectory));
+      mastersByTime.set(time, masters);
+    });
+    const preferred = preferredMaster ? resolveMaster(preferredMaster, masterDirectory) : '';
+    slots = slots.filter((slot) => {
+      const hasTwoMasters = (mastersByTime.get(cleanString(slot.startTime))?.size || 0) >= 2;
+      return hasTwoMasters && (!preferred || resolveMaster(slot.master, masterDirectory) === preferred);
+    });
+  }
 
   return { slots, masters: availableMasters };
 };

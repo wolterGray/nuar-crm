@@ -153,6 +153,60 @@ describe('public booking service catalog', () => {
     const groups = _test.getBookingServices({id: 1, name: 'Olha'}, fixtures.filter(({siteVisible}) => siteVisible).map((service) => ({...service, payload: service.payload ?? {}})));
     assert.deepEqual(groups.flatMap(({durations}) => durations.map(({minutes}) => minutes)), [60, 90]);
   });
+
+  it('only allows 75 minutes for an active Kobido neck-and-shoulder service', async () => {
+    const kobido = {
+      id: 25,
+      siteVisible: true,
+      name: 'Kobido z masażem szyi i ramion',
+      variants: [{duration: 75, price: 280}],
+      payload: {assignedEmployeeIds: [2]},
+    };
+    const kobidoDb = {
+      ...db,
+      service: {findMany: async () => [...fixtures, kobido]},
+    };
+
+    const {slots} = await _test.buildSlots({
+      db: kobidoDb,
+      preferredDate: '2099-12-16',
+      preferredMaster: 'Oksana',
+      serviceId: 25,
+      serviceSlug: 'crm-service-25',
+      durationMinutes: 75,
+    });
+    assert.ok(slots.length);
+  });
+
+  it('does not expose a couples time unless two visible specialists share it', async () => {
+    const couples = {
+      id: 14,
+      siteVisible: true,
+      name: 'Masaż dla dwojga 60min',
+      variants: [{duration: 60, price: 500}],
+      payload: {assignedEmployeeIds: [1, 2]},
+    };
+    const couplesDb = {
+      ...db,
+      service: {findMany: async () => [...fixtures, couples]},
+    };
+    const request = {
+      db: couplesDb,
+      preferredDate: '2099-12-16',
+      preferredMaster: 'Olha',
+      serviceId: 14,
+      serviceSlug: 'masaz-dla-dwojga',
+      durationMinutes: 60,
+    };
+
+    assert.ok((await _test.buildSlots(request)).slots.length);
+
+    const oneVisibleMasterDb = {
+      ...couplesDb,
+      employee: {findMany: async () => [{id: 1, name: 'Olha'}, {id: 2, name: 'Oksana', siteVisible: false}]},
+    };
+    assert.deepEqual((await _test.buildSlots({...request, db: oneVisibleMasterDb})).slots, []);
+  });
 });
 
 it('keeps new CRM treatments with overlapping names separate without website translations', async () => {
