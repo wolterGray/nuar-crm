@@ -3,41 +3,29 @@ import {normalizeCalendarEntryDate} from "./dateUtils.js";
 const getClampedSessionCount = (value, fallback = 0) =>
   Math.max(0, Number(value) || fallback);
 
-const getPackageHistoryUsedVisits = (packageItem) => {
+const getPackageWriteOffs = (packageItem) => {
   const history = Array.isArray(packageItem?.writeOffHistory)
     ? packageItem.writeOffHistory
     : Array.isArray(packageItem?.payload?.writeOffHistory)
       ? packageItem.payload.writeOffHistory
       : [];
 
-  if (history.length === 0) {
-    return null;
-  }
-
   const seenVisitIds = new Set();
-
-  return history.reduce((sum, item, index) => {
-    const visitKey = String(item?.visitId ?? item?.id ?? `history-${index}`);
-
-    if (seenVisitIds.has(visitKey)) {
-      return sum;
-    }
-
-    seenVisitIds.add(visitKey);
-    return sum + getClampedSessionCount(item?.sessionsUsed, 1);
-  }, 0);
+  return history.filter((item, index) => {
+    const key = String(item?.visitId ?? item?.id ?? `history-${index}`);
+    if (seenVisitIds.has(key)) return false;
+    seenVisitIds.add(key);
+    return true;
+  });
 };
+
+const sessionsInWriteOffs = (items) =>
+  items.reduce((sum, item) => sum + getClampedSessionCount(item?.sessionsUsed, 1), 0);
 
 export const getPackageUsedVisits = (packageItem) => {
   const total = Number(packageItem?.totalVisits) || 0;
   const remaining = Number(packageItem?.remainingVisits) || 0;
-  const historyUsed = getPackageHistoryUsedVisits(packageItem);
-  const usedFromBalance = total - remaining;
-  const used =
-    historyUsed === null
-      ? usedFromBalance
-      : Math.max(historyUsed, usedFromBalance);
-
+  const used = Math.max(total - remaining, sessionsInWriteOffs(getPackageWriteOffs(packageItem)));
   return Math.max(0, Math.min(total, used));
 };
 
@@ -66,30 +54,31 @@ export const getPackageVisitProgressLabel = (packageItem, currentEntry, entries 
     return getPackageProgressLabel(packageItem);
   }
 
-  const packageEntries = entries
-    .filter(
-      (entry) =>
-        entry?.kind === "visit" &&
-        String(entry.packageUsageId ?? "") === packageId &&
-        !["cancelled", "no_show"].includes(entry.status),
-    )
-    .sort((first, second) =>
-      getPackageEntrySortValue(first).localeCompare(getPackageEntrySortValue(second)),
-    );
-  let used = 0;
-
-  for (const entry of packageEntries) {
-    used += getPackageSessionCount(entry);
-
-    if (String(entry.id) === String(currentEntry.id)) {
-      return `${Math.max(0, Math.min(total, used))}/${total}`;
-    }
+  if (["cancelled", "no_show"].includes(currentEntry.status)) return "";
+  if (currentEntry.status !== "completed") {
+    return getPackagePlannedProgressLabel(packageItem, currentEntry, entries);
   }
 
-  return getPackageProgressLabel(
-    packageItem,
-    isUpcomingPackageVisit(currentEntry) ? getPackageSessionCount(currentEntry) : 0,
+  const used = getPackageUsedVisits(packageItem);
+  const history = getPackageWriteOffs(packageItem);
+  const index = history.findIndex((item) =>
+    currentEntry.visitId != null && String(item?.visitId) === String(currentEntry.visitId),
   );
+  if (index >= 0) {
+    // Older packages may start with a consumed balance before the first recorded debit.
+    return `${Math.max(0, used - sessionsInWriteOffs(history.slice(index + 1)))}/${total}`;
+  }
+
+  const completed = entries.filter((entry) =>
+    entry?.kind === "visit" && entry.status === "completed" &&
+    String(entry.packageUsageId ?? "") === packageId,
+  ).sort((a, b) => getPackageEntrySortValue(a).localeCompare(getPackageEntrySortValue(b)));
+  // A partial calendar cannot establish an unlinked historical visit's position.
+  if (completed.reduce((sum, entry) => sum + getPackageSessionCount(entry), 0) !== used) return "";
+  const position = completed.findIndex((entry) => String(entry.id) === String(currentEntry.id));
+  if (position < 0) return "";
+  const consumed = completed.slice(0, position + 1).reduce((sum, entry) => sum + getPackageSessionCount(entry), 0);
+  return `${consumed}/${total}`;
 };
 
 export const getPackagePlannedProgressLabel = (

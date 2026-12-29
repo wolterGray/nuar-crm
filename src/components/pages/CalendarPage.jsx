@@ -1267,7 +1267,7 @@ return (
                               )}
                               {entry.kind === "visit" && entry.restricted !== true && entry.packageUsageId && (() => {
                                 const packageItem = clientPackages.find(
-                                  (item) => item.id === entry.packageUsageId,
+                                  (item) => String(item.id) === String(entry.packageUsageId),
                                 );
                                 return packageItem ? (
                                   <small className="nuar-calendar-package-label">

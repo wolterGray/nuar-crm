@@ -7,7 +7,7 @@ import {
 
 describe("package visit progress", () => {
   it("shows the historical visit position instead of the current package progress", () => {
-    const packageItem = {id: 10, remainingVisits: 1, totalVisits: 6};
+    const packageItem = {id: 10, remainingVisits: 4, totalVisits: 6};
     const entries = [
       {
         date: "2026-07-31",
@@ -31,6 +31,16 @@ describe("package visit progress", () => {
 
     expect(getPackageVisitProgressLabel(packageItem, entries[0], entries)).toBe("1/6");
     expect(getPackageVisitProgressLabel(packageItem, entries[1], entries)).toBe("2/6");
+  });
+
+  it("uses the debit ledger even when only the last calendar entry is loaded", () => {
+    const pkg = {id: 10, totalVisits: 6, remainingVisits: 0, writeOffHistory: [
+      {visitId: 81, sessionsUsed: 1}, {visitId: 82, sessionsUsed: 1},
+    ]};
+    const entry = {id: 1, kind: "visit", status: "completed", packageUsageId: 10, visitId: 81};
+    expect(getPackageVisitProgressLabel(pkg, entry, [entry])).toBe("5/6");
+    expect(getPackageVisitProgressLabel(pkg, {...entry, visitId: 82}, [])).toBe("6/6");
+    expect(getPackageVisitProgressLabel(pkg, {...entry, visitId: null}, [entry])).toBe("");
   });
 
   it("skips cancelled package visits", () => {
