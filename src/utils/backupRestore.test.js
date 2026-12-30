@@ -59,7 +59,7 @@ describe("backupRestore", () => {
 
     expect(setters.setVisits).toHaveBeenCalled();
     expect(setters.setClientProfiles).toHaveBeenCalledWith([
-      {id: 1, name: "Anna", source: "Booksy"},
+      {id: 1, name: "Anna", source: "Instagram"},
     ]);
     expect(setters.setAppSettings).toHaveBeenCalledWith({
       studioName: "NUAR Test",

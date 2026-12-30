@@ -67,10 +67,6 @@ export function processMailImports(
         };
         nextClients = [client, ...nextClients];
         addedClients += 1;
-      } else if (client.source !== "Booksy") {
-        nextClients = nextClients.map((candidate) =>
-          candidate.id === client.id ? {...candidate, source: "Booksy"} : candidate,
-        );
       }
 
       const previousDate = booking.previousDate || booking.date;

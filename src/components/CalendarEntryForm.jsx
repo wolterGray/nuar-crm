@@ -1,3 +1,4 @@
+import {BOOKING_CHANNELS, getBookingChannel, getSourceOptions} from "../utils/acquisitionSources.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {zodResolver} from "@hookform/resolvers/zod";
 import {Controller, useForm, useWatch} from "react-hook-form";
@@ -72,6 +73,7 @@ const calendarEntrySchema = z
     cashAmount: optionalMoneyField,
     cardAmount: optionalMoneyField,
     commissionType: z.string().optional(),
+    bookingChannel: z.string().optional(),
     tip: optionalMoneyField,
     extra: optionalMoneyField,
     debt: optionalMoneyField,
@@ -175,6 +177,7 @@ function CalendarEntryForm({
   services,
   selectedDate,
   selectedClient,
+  selectedBookingChannel,
   selectedAmount,
   selectedDuration,
   selectedKind,
@@ -236,6 +239,7 @@ function CalendarEntryForm({
       cashAmount: initialEntry?.cashAmount ?? "",
       cardAmount: initialEntry?.cardAmount ?? "",
       commissionType: initialEntry?.commissionType ?? "Без комиссии",
+      bookingChannel: initialEntry ? getBookingChannel(initialEntry) : selectedBookingChannel || BOOKING_CHANNELS[0],
       tip: initialEntry?.tip ?? "",
       extra: initialEntry?.extra ?? "",
       debt: initialEntry?.debt ?? "",
@@ -1161,6 +1165,14 @@ function CalendarEntryForm({
                   </label>
                 </>
               )}
+              <label className="calendar-form-field col-span-2">
+                <FieldLabel hint="Через какой канал записались на этот визит. Не изменяет первичный источник клиента. Комиссия Booksy 45% учитывается как Boost.">Канал записи</FieldLabel>
+                <Select {...register("bookingChannel")} className="w-full">
+                  {getSourceOptions(BOOKING_CHANNELS, initialEntry ? getBookingChannel(initialEntry) : selectedBookingChannel).map((channel) => (
+                    <option key={channel} value={channel}>{channel}</option>
+                  ))}
+                </Select>
+              </label>
               <label className="calendar-commission-field calendar-form-field">
                 Комиссия
                 <Select

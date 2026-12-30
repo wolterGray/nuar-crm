@@ -310,6 +310,8 @@ export function useCalendarActions({
         tip: toVisitNumber(entry.tip),
         commission: 0,
         commissionType: entry.commissionType || "Без комиссии",
+        bookingChannel: entry.bookingChannel,
+        externalSource: entry.externalSource,
         extra: toVisitNumber(entry.extra),
         debt: toVisitNumber(entry.debt),
         discount: toVisitNumber(entry.discount),
@@ -941,6 +943,7 @@ export function useCalendarActions({
       setActivePage("calendar");
       openCreateCalendarEntry({
         amount: appointment.repeatDefaults.amount,
+        bookingChannel: "Прямая повторная запись",
         client: client.name,
         clientId: client.id,
         date: getTodayInput(),

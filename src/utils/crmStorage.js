@@ -40,7 +40,6 @@ import {defaultAppSettings, initialMessageTemplates} from "../constants/appDefau
 import {updateStudioBrand} from "./studioBrand.js";
 import {MESSAGE_TEMPLATE_PURPOSES, mergeAutomatedMessageTemplates} from "./messageTemplates.js";
 import {syncSettingsWithColorTheme} from "./colorTheme.js";
-import {applyBooksySources} from "./booksySources.js";
 import {migrateClientLinks} from "./clientLinks.js";
 import {mergeLegacyCertificateSales, syncCertificateStatus} from "./certificates.js";
 import {normalizeServiceColors} from "./serviceColors.js";
@@ -251,9 +250,7 @@ export const loadStoredEmployees = () => {
 };
 
 export const loadStoredClients = (user = null) => {
-  return loadScopedCollection(CLIENTS_STORAGE_KEY, user, () =>
-    applyBooksySources(initialClients, loadStoredVisits(user)),
-  );
+  return loadScopedCollection(CLIENTS_STORAGE_KEY, user, initialClients);
 };
 
 export const loadStoredServices = () => {

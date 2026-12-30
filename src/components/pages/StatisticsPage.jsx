@@ -34,6 +34,8 @@ import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import {exportRowsToExcel} from "../../utils/exportExcel.js";
 import AppIcon from "../ui/AppIcon.jsx";
 import {Button, Input, Select} from "../ui/index.js";
+import AcquisitionReport from "./AcquisitionReport.jsx";
+import {buildAcquisitionReport} from "../../utils/acquisitionSources.js";
 import "./StatisticsPage.css";
 
 const CURRENCY_CACHE_KEY = "nuar-crm-nbp-rates";
@@ -600,6 +602,7 @@ function StatisticsPage({
     return {
       ...currentStats,
       dates,
+      acquisitionReport: canViewSalonStats ? buildAcquisitionReport({records: lifecycleRecords, clients, employees, startDate, endDate, master}) : null,
       previousPeriodIncome: previousStats.totalIncome,
     };
   }, [
@@ -1201,6 +1204,8 @@ function StatisticsPage({
             ))}
           </div>
 
+          {analytics.acquisitionReport && <AcquisitionReport report={analytics.acquisitionReport} formatIncome={formatIncome} master={master} />}
+
           <section className="flex flex-col gap-2">
             <div className="flex justify-between items-center text-xs">
               <h3 className="font-semibold text-muted-foreground">График дохода</h3>
@@ -1297,6 +1302,7 @@ function StatisticsPage({
       <div className="statistics-desktop-filters">{filtersPanel}</div>
 
       {incomeCard}
+      {analytics.acquisitionReport && <AcquisitionReport report={analytics.acquisitionReport} formatIncome={formatIncome} master={master} />}
 
       <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card">
         <div className="flex flex-col">

@@ -1,3 +1,4 @@
+import {isUnknownSource} from "./acquisitionSources.js";
 import {normalizeClientName} from "./clientLinks.js";
 
 const normalizePhoneKey = (phone) => {
@@ -34,7 +35,7 @@ const groupByKey = (clients = [], getKey) => {
 
 export const buildClientQualityReport = (clients = []) => {
   const missingPhone = clients.filter((client) => isBlank(client.phone));
-  const missingSource = clients.filter((client) => isBlank(client.source));
+  const missingSource = clients.filter((client) => isUnknownSource(client.source));
   const missingMessageLanguage = clients.filter((client) =>
     isBlank(client.messageLanguage),
   );

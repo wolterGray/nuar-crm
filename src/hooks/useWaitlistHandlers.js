@@ -369,6 +369,7 @@ export function useWaitlistHandlers({
 
       openCreateCalendarEntry({
         amount: details.bookedPrice ?? "",
+        bookingChannel: details.siteBookingRequestId ? "Сайт" : undefined,
         client: details.clientName,
         clientId: details.linkedClient?.id || entry.clientId || null,
         date: slot?.date || entry.preferredDate || getTodayInput(),

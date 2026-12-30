@@ -48,7 +48,7 @@ export function useClientHandlers({
         prefill?.name
           ? {
               name: prefill.name,
-              source: "Instagram",
+              source: "Не указано",
               messageLanguage: "Польский",
               preference: "Любой мастер",
               status: "Новый",
@@ -331,7 +331,7 @@ export function useClientHandlers({
           birthday: "",
           instagram: "",
           telegram: "",
-          source: "Визит",
+          source: "Не указано",
           messageLanguage: "Польский",
           preference: "Любой мастер",
           status: "Новый",
