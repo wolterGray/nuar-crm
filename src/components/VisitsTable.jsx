@@ -10,6 +10,8 @@ import ClientAutocomplete from "./ClientAutocomplete.jsx";
 import {RowActionsMenu} from "./RowActionMenuPortal.jsx";
 import {AppIcon, Badge, Button, IconButton, PaginationBar} from "./ui/index.js";
 import {calculateDynamicPageSize} from "../utils/pagination.js";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
+import {findClientById} from "../utils/clientLinks.js";
 
 const parseVisitDateValue = (value) => {
   const date = String(value ?? "").trim();
@@ -30,10 +32,66 @@ const getPaymentIcon = (method) => {
   return "wallet";
 };
 
+const JOURNAL_STATUS = {
+  scheduled: "Запланирован", confirmed: "Подтверждён", in_progress: "Идёт сейчас",
+  needs_closing: "Не закрыт", completed: "Завершён", cancelled: "Отменён", no_show: "Не пришёл",
+};
+
+function VisitDetails({visit, debt, linkedClient, onOpenClient}) {
+  return (
+    <div className="payments-detail-panel">
+      <div className="payments-detail-grid">
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Стоимость</span>
+          <strong className="payments-detail-val">{formatMoney(visit.amount)}</strong>
+        </div>
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Скидка</span>
+          <strong className="payments-detail-val">
+            {Number(visit.discount) > 0 ? `${visit.discount}%` : "0%"}
+          </strong>
+        </div>
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Комиссия</span>
+          <strong className="payments-detail-val">
+            {formatMoney(getVisitCommission(visit))}
+          </strong>
+        </div>
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Чаевые</span>
+          <strong className="payments-detail-val">{formatMoney(visit.tip)}</strong>
+        </div>
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Доп. сумма</span>
+          <strong className="payments-detail-val">{formatMoney(visit.extra)}</strong>
+        </div>
+        <div className="payments-detail-item">
+          <span className="payments-detail-label">Долг</span>
+          <strong className={`payments-detail-val ${debt > 0 ? "is-debt" : ""}`}>
+            {formatMoney(debt)}
+          </strong>
+        </div>
+      </div>
+      {visit.note ? (
+        <div className="payments-detail-note">
+          <span>Заметка:</span> {visit.note}
+        </div>
+      ) : null}
+      {linkedClient && onOpenClient ? (
+        <Button className="payments-client-profile-link" leftIcon="user" size="sm" variant="secondary" onClick={() => onOpenClient(linkedClient)}>
+          Профиль клиента
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function VisitsTable({
   canDeleteVisit = () => true,
   canEditVisit = () => true,
   filters,
+  clientProfiles = [],
+  onOpenClient,
   masters = [],
   onDeleteVisit,
   onEditVisit,
@@ -43,6 +101,7 @@ function VisitsTable({
   openActionMenuId,
   visits = [],
 }) {
+  const {isMobile} = useBreakpoint();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortField, setSortField] = useState("date");
   const [sortAsc, setSortAsc] = useState(false);
@@ -96,7 +155,9 @@ function VisitsTable({
   }, []);
 
   const pageSize = autoPageSize;
-  const extraFilterCount = [filters.client, filters.date].filter(Boolean).length;
+  const extraFilterCount = (isMobile ? [filters.client, filters.date, filters.master, filters.payment] : [filters.client, filters.date]).filter(Boolean).length;
+  const activeFilters = [filters.master, filters.payment, filters.client, filters.date ? toDisplayDate(filters.date) : ""].filter(Boolean);
+  const changeFilter = (key, value) => { setCurrentPage(1); onFilterChange(key, value); };
 
   const safeVisits = useMemo(
     () => (Array.isArray(visits) ? visits.filter(Boolean) : []),
@@ -174,16 +235,18 @@ function VisitsTable({
   const handlePageChange = (newPage) => {
     if (newPage >= 1 && newPage <= totalPages) {
       setCurrentPage(newPage);
+      if (isMobile) tableWrapRef.current?.scrollIntoView({block: "start"});
     }
   };
 
   return (
     <div className="payments-journal-container flex-1 min-h-0 h-full flex flex-col overflow-hidden">
       {/* 1. Compact Filter Bar */}
-      <div className="payments-filter-bar shrink-0">
+      <div className={`payments-filter-bar shrink-0 ${isMobile && showExtraFilters ? "is-mobile-expanded" : ""}`}>
         <div className="payments-search-wrap">
           <AppIcon className="payments-search-icon" name="search" size="xs" />
           <input
+            aria-label="Поиск визитов"
             className="payments-search-input"
             placeholder="Клиент или услуга..."
             type="text"
@@ -213,7 +276,7 @@ function VisitsTable({
             aria-label="Фильтр по мастеру"
             className="payments-filter-select"
             value={filters.master || ""}
-            onChange={(e) => onFilterChange("master", e.target.value)}
+            onChange={(e) => changeFilter("master", e.target.value)}
           >
             <option value="">Все мастера</option>
             {masters.map((master) => (
@@ -230,7 +293,7 @@ function VisitsTable({
             aria-label="Фильтр по способу оплаты"
             className="payments-filter-select"
             value={filters.payment || ""}
-            onChange={(e) => onFilterChange("payment", e.target.value)}
+            onChange={(e) => changeFilter("payment", e.target.value)}
           >
             <option value="">Все способы</option>
             {paymentMethods.map((payment) => (
@@ -254,7 +317,7 @@ function VisitsTable({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onFilterChange("date", "");
+                changeFilter("date", "");
               }}
             >
               <AppIcon name="x" size="xs" />
@@ -267,12 +330,13 @@ function VisitsTable({
             className="payments-date-native-input"
             type="date"
             value={filters.date || ""}
-            onChange={(e) => onFilterChange("date", e.target.value)}
+            onChange={(e) => changeFilter("date", e.target.value)}
           />
         </div>
 
         <button
           aria-expanded={showExtraFilters}
+          aria-label="Фильтры визитов"
           className={`payments-filter-toggle-btn ${showExtraFilters || extraFilterCount ? "is-active" : ""}`}
           type="button"
           onClick={() => setShowExtraFilters((prev) => !prev)}
@@ -285,6 +349,10 @@ function VisitsTable({
         </button>
       </div>
 
+      {isMobile && activeFilters.length > 0 && !showExtraFilters ? (
+        <div className="payments-active-filters"><span>{activeFilters.join(" · ")}</span><button type="button" onClick={() => {onResetFilters?.(); setSearchQuery(""); setCurrentPage(1);}}>Сбросить</button></div>
+      ) : null}
+
       {/* Expandable Extra Filters (Client & Reset) */}
       {showExtraFilters ? (
         <div className="payments-extra-filters-panel">
@@ -296,7 +364,7 @@ function VisitsTable({
               name="client-filter"
               placeholder="Все клиенты"
               value={filters.client || ""}
-              onChange={(event) => onFilterChange("client", event.target.value)}
+              onChange={(event) => changeFilter("client", event.target.value)}
             />
           </div>
           <div className="payments-extra-filter-item payments-mobile-date-filter">
@@ -313,7 +381,7 @@ function VisitsTable({
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onFilterChange("date", "");
+                    changeFilter("date", "");
                   }}
                 >
                   <AppIcon name="x" size="xs" />
@@ -326,7 +394,7 @@ function VisitsTable({
                 className="payments-date-native-input"
                 type="date"
                 value={filters.date || ""}
-                onChange={(event) => onFilterChange("date", event.target.value)}
+                onChange={(event) => changeFilter("date", event.target.value)}
               />
             </div>
           </div>
@@ -349,7 +417,49 @@ function VisitsTable({
 
       {/* 2. Journal Table */}
       <div ref={tableWrapRef} className="payments-table-wrap flex-1 min-h-0 overflow-y-auto">
-        <table className="payments-table">
+        {isMobile ? (
+          <div className="payments-mobile-ledger" aria-label="Журнал визитов и операций">
+            {pagedVisits.map((visit, index) => {
+              const isExpanded = expandedRowIds.has(visit.id);
+              const debt = getVisitDebt(visit);
+              const canEdit = !visit.readOnly && onEditVisit && canEditVisit(visit);
+              const canDelete = !visit.readOnly && onDeleteVisit && canDeleteVisit(visit);
+              const status = visit.recordType === "operation" || visit.recordType === "package_sale" ? null : visit.displayStatus || (visit.isPlanned ? "scheduled" : visit.status);
+              const startsGroup = index === 0 || pagedVisits[index - 1].date !== visit.date;
+              const endsGroup = index === pagedVisits.length - 1 || pagedVisits[index + 1].date !== visit.date;
+              return (
+                <div key={visit.id}>
+                  {startsGroup ? <h2 className="payments-ledger-date">{visit.date || "Без даты"}</h2> : null}
+                  <article className={`payments-ledger-row ${startsGroup ? "is-group-start" : ""} ${endsGroup ? "is-group-end" : ""} ${isExpanded ? "is-expanded" : ""}`}>
+                    <div className="payments-ledger-line">
+                      <button className="payments-ledger-open" type="button" aria-expanded={isExpanded} onClick={() => toggleRowExpanded(visit.id)}>
+                        <span className="payments-ledger-heading">
+                          <strong>{visit.client || (visit.recordType === "operation" ? "Операция" : "Без имени")}</strong>
+                          <strong className="payments-ledger-amount">{formatMoney(getVisitTransactionTotal(visit))}</strong>
+                        </span>
+                        <span className="payments-ledger-service">{visit.service || "Услуга"}</span>
+                        <span className="payments-ledger-footer">
+                        <span className="payments-ledger-meta">
+                          {visit.master && visit.master !== "—" ? <span>{visit.master}</span> : null}
+                          <span><AppIcon name={getPaymentIcon(visit.payment)} size="xs" /> {visit.payment || "Не указано"}</span>
+                        </span>
+                        <span className="payments-ledger-status">
+                          {JOURNAL_STATUS[status] ? <span className={`payments-ledger-state is-${status}`}>{JOURNAL_STATUS[status]}</span> : null}
+                          {debt > 0 ? <span className="payments-ledger-debt">Долг: {formatMoney(debt)}</span> : null}
+                        </span>
+                        <AppIcon name={isExpanded ? "chevronUp" : "chevronDown"} size="xs" className="payments-ledger-chevron" />
+                        </span>
+                      </button>
+                      {canEdit || canDelete ? <RowActionsMenu className="payments-ledger-menu" itemId={visit.id} openMenuId={openActionMenuId} setOpenMenuId={onToggleActionMenu} onDelete={canDelete ? () => onDeleteVisit(visit) : undefined} onEdit={canEdit ? () => onEditVisit(visit) : undefined} /> : null}
+                    </div>
+                    {isExpanded ? <VisitDetails visit={visit} debt={debt} linkedClient={findClientById(clientProfiles, Object.hasOwn(visit, "profileClientId") ? visit.profileClientId : visit.clientId)} onOpenClient={onOpenClient} /> : null}
+                  </article>
+                </div>
+              );
+            })}
+            {!filteredVisits.length ? <div className="payments-empty-state"><strong>Ничего не найдено</strong><span>Измените поиск или фильтры.</span></div> : null}
+          </div>
+        ) : <table className="payments-table">
           <thead>
             <tr>
               <th
@@ -457,45 +567,7 @@ function VisitsTable({
 
                     {/* Expandable detail card */}
                     {isExpanded ? (
-                      <div className="payments-detail-panel">
-                        <div className="payments-detail-grid">
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Стоимость</span>
-                            <strong className="payments-detail-val">{formatMoney(visit.amount)}</strong>
-                          </div>
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Скидка</span>
-                            <strong className="payments-detail-val">
-                              {Number(visit.discount) > 0 ? `${visit.discount}%` : "0%"}
-                            </strong>
-                          </div>
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Комиссия</span>
-                            <strong className="payments-detail-val">
-                              {formatMoney(getVisitCommission(visit))}
-                            </strong>
-                          </div>
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Чаевые</span>
-                            <strong className="payments-detail-val">{formatMoney(visit.tip)}</strong>
-                          </div>
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Доп. сумма</span>
-                            <strong className="payments-detail-val">{formatMoney(visit.extra)}</strong>
-                          </div>
-                          <div className="payments-detail-item">
-                            <span className="payments-detail-label">Долг</span>
-                            <strong className={`payments-detail-val ${debt > 0 ? "is-debt" : ""}`}>
-                              {formatMoney(debt)}
-                            </strong>
-                          </div>
-                        </div>
-                        {visit.note ? (
-                          <div className="payments-detail-note">
-                            <span>Заметка:</span> {visit.note}
-                          </div>
-                        ) : null}
-                      </div>
+                      <VisitDetails visit={visit} debt={debt} linkedClient={findClientById(clientProfiles, Object.hasOwn(visit, "profileClientId") ? visit.profileClientId : visit.clientId)} onOpenClient={onOpenClient} />
                     ) : null}
                   </td>
                 </tr>
@@ -512,7 +584,7 @@ function VisitsTable({
               </tr>
             ) : null}
           </tbody>
-        </table>
+        </table>}
       </div>
 
       {/* 3. Pagination Footer */}

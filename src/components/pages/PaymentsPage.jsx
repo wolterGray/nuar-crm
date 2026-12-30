@@ -142,6 +142,7 @@ function PaymentsPage({
   onEditVisit,
   onFilterChange,
   onOpenCalendarIssue,
+  onOpenClient,
   onResetFilters,
   onToggleActionMenu,
 }) {
@@ -300,6 +301,7 @@ function PaymentsPage({
             visits={visits}
             onDeleteVisit={onDeleteVisit}
             onEditVisit={onEditVisit}
+            onOpenClient={onOpenClient}
             onFilterChange={onFilterChange}
             onResetFilters={onResetFilters}
             onToggleActionMenu={onToggleActionMenu}

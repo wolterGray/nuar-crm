@@ -5,6 +5,7 @@ import IconButton from "../../ui/IconButton.jsx";
 import Textarea from "../../ui/Textarea.jsx";
 import ClientLoyaltyCard from "./ClientLoyaltyCard.jsx";
 import ClientRowActions from "./ClientRowActions.jsx";
+import {getTodayInput} from "../../../utils/dateHelpers.js";
 import { getCertificateBalanceLabel } from "../../../utils/certificates.js";
 
 const formatInstagram = (raw) => {
@@ -98,6 +99,7 @@ function ClientWorkspace({
             variant="secondary"
             onClick={onClose}
           />
+          <span>Профиль клиента</span>
         </div>
       )}
 
@@ -143,7 +145,7 @@ function ClientWorkspace({
               </div>
 
               {/* Contact sub-line */}
-              <div className="flex items-center gap-3 text-xs text-textMuted mt-0.5">
+              <div className="client-workspace-contact-line flex items-center gap-3 text-xs text-textMuted mt-0.5">
                 {client.phone ? (
                   <div className="flex items-center gap-1">
                     <a
@@ -154,7 +156,7 @@ function ClientWorkspace({
                     </a>
                     <button
                       aria-label="Скопировать телефон"
-                      className="p-0.5 hover:text-textPrimary text-textFaint transition-colors"
+                      className="client-workspace-copy-phone p-0.5 hover:text-textPrimary text-textFaint transition-colors"
                       type="button"
                       onClick={() => copyToClipboard(client.phone, "phone")}>
                       <AppIcon name={copiedField === "phone" ? "check" : "copy"} size="xs" />
@@ -199,7 +201,7 @@ function ClientWorkspace({
             onClick={() => onAddVisit?.({
               client: client.name,
               clientId: client.id,
-              date: new Date().toISOString().slice(0, 10),
+              date: getTodayInput(),
               kind: "visit",
             })}>
             <span>{isMobile ? "Новый визит" : "+ Новый визит"}</span>
@@ -214,14 +216,14 @@ function ClientWorkspace({
             Написать
           </Button>
 
-          <Button
+          {onEditClient && <Button
             className="shrink-0"
             leftIcon="edit"
             size="sm"
             variant="secondary"
             onClick={() => onEditClient?.(client)}>
             Изменить
-          </Button>
+          </Button>}
 
           {!isMobile && <div className="client-workspace-actions-menu shrink-0">
             <ClientRowActions
@@ -240,17 +242,14 @@ function ClientWorkspace({
         {isMobile && (
           <div className="client-workspace-mobile-summary">
             <div>
-              <AppIcon name="calendar" size="sm" />
               <strong>{client.visitsCount}</strong>
               <span>{client.visitsCount === 1 ? "визит" : "визитов"}</span>
             </div>
             <div>
-              <AppIcon name="creditCard" size="sm" />
               <strong>{formatMoney(client.averageCheck)}</strong>
               <span>средний чек</span>
             </div>
             <div>
-              <AppIcon name="info" size="sm" />
               <strong>{client.lastVisit === "—" ? "—" : String(client.lastVisit).slice(0, 5)}</strong>
               <span>последний визит</span>
             </div>
@@ -258,10 +257,11 @@ function ClientWorkspace({
         )}
 
         {/* Row 3: Navigation Tabs */}
-        <div className="client-workspace-tabs flex items-center gap-1 border-t border-border/50 pt-2 overflow-x-auto scrollbar-none">
+        <div className="client-workspace-tabs flex items-center gap-1 border-t border-border/50 pt-2 overflow-x-auto scrollbar-none" role="group" aria-label="Разделы профиля">
           <button
             type="button"
             className={`clients-ws-tab ${activeTab === "overview" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "overview"}
             onClick={() => setActiveTab("overview")}>
             <AppIcon name="user" size="xs" />
             <span>Обзор</span>
@@ -270,6 +270,7 @@ function ClientWorkspace({
           <button
             type="button"
             className={`clients-ws-tab ${activeTab === "visits" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "visits"}
             onClick={() => setActiveTab("visits")}>
             <AppIcon name="calendar" size="xs" />
             <span>Визиты</span>
@@ -279,6 +280,7 @@ function ClientWorkspace({
           <button
             type="button"
             className={`clients-ws-tab ${activeTab === "payments" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "payments"}
             onClick={() => setActiveTab("payments")}>
             <AppIcon name="dollarSign" size="xs" />
             <span>Оплаты</span>
@@ -287,6 +289,7 @@ function ClientWorkspace({
           <button
             type="button"
             className={`clients-ws-tab ${activeTab === "packages" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "packages"}
             onClick={() => setActiveTab("packages")}>
             <AppIcon name="package" size="xs" />
             <span>Пакеты</span>
@@ -300,6 +303,7 @@ function ClientWorkspace({
           <button
             type="button"
             className={`clients-ws-tab client-workspace-secondary-tab ${activeTab === "notes" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "notes"}
             onClick={() => setActiveTab("notes")}>
             <AppIcon name="fileText" size="xs" />
             <span>Заметки</span>
@@ -309,6 +313,7 @@ function ClientWorkspace({
           <button
             type="button"
             className={`clients-ws-tab client-workspace-secondary-tab ${activeTab === "messages" ? "is-active" : ""}`}
+            aria-pressed={activeTab === "messages"}
             onClick={() => setActiveTab("messages")}>
             <AppIcon name="message" size="xs" />
             <span>Сообщения</span>
@@ -374,23 +379,23 @@ function ClientWorkspace({
                   <strong className="text-xs font-semibold text-textPrimary truncate">
                     {formatAppointmentSummary(client.nextAppointment)}
                   </strong>
-                  <span className="text-[11px] text-textMuted truncate">
+                  <span className="text-[11px] text-textMuted break-words">
                     {client.nextAppointment?.service || "Нет запланированных сеансов"}
                   </span>
                 </div>
               </div>
 
-              <Button
+              {(!isMobile || !client.nextAppointment) && <Button
                 size="sm"
                 variant={client.nextAppointment ? "secondary" : "primary"}
                 onClick={() => onAddVisit?.({
                   client: client.name,
                   clientId: client.id,
-                  date: new Date().toISOString().slice(0, 10),
+                  date: getTodayInput(),
                   kind: "visit",
                 })}>
-                {client.nextAppointment ? "Ещё" : "+ Запись"}
-              </Button>
+                {client.nextAppointment ? "Ещё" : "Записать"}
+              </Button>}
             </div>
 
             {/* Contacts & Parameters: Compact grouped list */}
@@ -581,11 +586,11 @@ function ClientWorkspace({
                     </span>
                   </div>
 
-                  <div className="font-medium text-textPrimary truncate">
+                  <div className="font-medium text-textPrimary break-words">
                     {appointment.service}
                   </div>
 
-                  <div className="flex items-center justify-between text-textMuted text-[11px] pt-1">
+                  <div className="client-appointment-meta flex items-center justify-between text-textMuted text-[11px] pt-1">
                     <span>{appointment.master} · {appointment.payment}</span>
                     <div className="flex items-center gap-2">
                       <strong className="text-textPrimary font-semibold">
@@ -643,7 +648,7 @@ function ClientWorkspace({
                     className="p-3 text-xs flex items-center justify-between gap-2 hover:bg-field/50 transition-colors">
                     <div className="flex flex-col min-w-0">
                       <span className="font-semibold text-textPrimary">{appointment.date}</span>
-                      <span className="text-textMuted text-[11px] truncate">{appointment.service} · {appointment.payment}</span>
+                      <span className="text-textMuted text-[11px] break-words">{appointment.service} · {appointment.payment}</span>
                     </div>
                     <strong className="text-textPrimary font-bold text-sm shrink-0">
                       {formatMoney(appointment.total)}

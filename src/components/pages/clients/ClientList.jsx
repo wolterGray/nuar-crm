@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import AppIcon from "../../ui/AppIcon.jsx";
 import Button from "../../ui/Button.jsx";
 import PaginationBar from "../../ui/PaginationBar.jsx";
@@ -55,9 +55,10 @@ function ClientList({
 }) {
   const { isMobile } = useBreakpoint();
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
+  const listRef = useRef(null);
 
   const hasActiveCustomFilters =
-    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== "recent";
+    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter);
 
   return (
     <div className="clients-list-pane flex flex-col h-full w-full min-h-0 bg-surface border border-border rounded-card overflow-hidden">
@@ -69,7 +70,7 @@ function ClientList({
             <input
               aria-label="Поиск по клиентам"
               className="clients-mobile-search-input"
-              placeholder="Поиск по имени, телефону, заметке…"
+              placeholder="Имя, телефон, заметка"
               type="text"
               value={search}
               onChange={onSearchChange}
@@ -249,7 +250,7 @@ function ClientList({
       </div>
 
       {/* 3. Client Rows List */}
-      <div className="clients-list-scroll flex-1 min-h-0 overflow-y-auto">
+      <div ref={listRef} className="clients-list-scroll flex-1 min-h-0 overflow-y-auto">
         {clients.map((client) => {
           const isSelected = selectedClientId === client.id;
           const isFocused = isFocusedClient(client);
@@ -262,81 +263,34 @@ function ClientList({
 
           if (isMobile) {
             return (
-              <div
+              <button
                 key={client.id}
                 id={`alert-focus-client-${client.id}`}
-                role="button"
-                tabIndex="0"
+                type="button"
+                aria-label={`Открыть профиль ${client.name || client.phone || "Без имени"}`}
                 onClick={() => onSelectClient(client)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectClient(client);
-                  }
-                }}
                 className={`client-mobile-row ${isSelected ? "is-selected" : ""} ${isFocused ? "is-focused animate-pulse" : ""}`}>
-                {/* Left: Circle Avatar (38px) */}
-                <div className="client-mobile-avatar">
-                  {getClientInitials(client.name || client.phone)}
-                </div>
-
-                {/* Center: Info */}
-                <div className="client-mobile-center">
-                  <div className="client-mobile-name-line">
-                    <strong className="client-mobile-name" title={client.name}>
-                      {client.name || client.phone || "Без имени"}
-                    </strong>
-
-                    {client.autoStatus === "Новый" && (
-                      <span className="client-badge client-badge-new">
-                        Новый
-                      </span>
-                    )}
-
-                    {client.isVip && (
-                      <span className="client-badge client-badge-vip">
-                        <AppIcon name="crown" size="xs" />
-                        <span>VIP</span>
-                      </span>
-                    )}
-
-                    {client.hasDebt && (
-                      <span className="client-badge client-badge-debt" title={`Долг: ${formatMoney(client.totalDebt)}`}>
-                        Долг
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="client-mobile-phone-line">
-                    {client.phone ? (
-                      <span>{client.phone}</span>
-                    ) : (
-                      <span className="client-no-phone">
-                        <AppIcon name="phone" size="xs" />
-                        <span>Без телефона</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {client.hasNote && client.note && (
-                    <div className="client-mobile-note-line" title={client.note}>
-                      <AppIcon name="fileText" size="xs" className="shrink-0" />
-                      <span className="truncate">{client.note}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right: Revenue, Visits count, Last visit date */}
-                <div className="client-mobile-right">
-                  <span className="client-mobile-income">{formatMoney(client.totalIncome)}</span>
-                  <span className="client-mobile-visits">{formatVisitsCount(client.visitsCount)}</span>
-                  <span className="client-mobile-date">{hasLastVisit ? client.lastVisit : "—"}</span>
-                  {isReactivation && <span className="client-mobile-reactivation" title={client.lastMaster}>{client.daysAbsent} дн. · {client.lastMaster || "—"}</span>}
-                </div>
-
-                {/* Trailing Chevron */}
-                <AppIcon name="chevronRight" size="xs" className="client-mobile-chevron" />
-              </div>
+                <span className="client-mobile-avatar">{getClientInitials(client.name || client.phone)}</span>
+                <span className="client-mobile-center">
+                  <strong className="client-mobile-name">{client.name || client.phone || "Без имени"}</strong>
+                  <span className="client-mobile-phone-line">{client.phone || "Без телефона"}</span>
+                  <span className="client-mobile-badges">
+                    {client.autoStatus === "Новый" && <span className="client-badge client-badge-new">Новый</span>}
+                    {client.isVip && <span className="client-badge client-badge-vip"><AppIcon name="crown" size="xs" /> VIP</span>}
+                    {client.hasDebt && <span className="client-badge client-badge-debt">Долг {formatMoney(client.totalDebt)}</span>}
+                  </span>
+                  {client.hasNote && client.note && <span className="client-mobile-note-line" title={client.note}><AppIcon name="fileText" size="xs" /><span className="truncate">{client.note}</span></span>}
+                  <span className="client-mobile-history">
+                    <span>{formatVisitsCount(client.visitsCount)}</span>
+                    {hasLastVisit ? <span>Последний: {client.lastVisit}</span> : <span>Визитов пока нет</span>}
+                    {isReactivation && <span className="client-mobile-reactivation">{client.daysAbsent} дн. · {client.lastMaster || "—"}</span>}
+                  </span>
+                </span>
+                <span className="client-mobile-right">
+                  <strong className="client-mobile-income">{formatMoney(client.totalIncome)}</strong>
+                  <AppIcon name="chevronRight" size="xs" className="client-mobile-chevron" />
+                </span>
+              </button>
             );
           }
 
@@ -481,7 +435,7 @@ function ClientList({
           pageSize={pageSize}
           totalItems={totalFilteredCount}
           totalPages={pageCount}
-          onPageChange={onPageChange}
+          onPageChange={(nextPage) => {onPageChange(nextPage); listRef.current?.scrollTo({top: 0});}}
         />
       </div>
 
@@ -500,6 +454,8 @@ function ClientList({
                 onClick={() => {
                   onStatusFilterChange({ target: { value: "all" } });
                   onSegmentFilterChange({ target: { value: "all" } });
+                  onQuickFilterChange(null);
+                  onLastMasterFilterChange?.("");
                   onSortOrderChange({ target: { value: "recent" } });
                 }}>
                 Сбросить

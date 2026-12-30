@@ -2596,6 +2596,7 @@ function App() {
               openEditTask(task);
             }}
             openCalendarIssue={openCalendarIssue}
+            openClientFromJournal={openClientFromSearch}
             openPaymentQualityCheck={() => {
               setActivePage("payments");
               setPaymentQualityFocusToken(Date.now());
