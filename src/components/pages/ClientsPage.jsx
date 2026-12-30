@@ -2,13 +2,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./ClientsPage.css";
 import {
   formatMoney,
-  getDaysSinceDisplayDate,
-  getLatestDisplayDate,
   toDisplayDate,
-  toInputDate,
 } from "../../utils/formatters.jsx";
 import { getVisitTotal } from "../../utils/visits.jsx";
-import { matchesClientRecord } from "../../utils/clientLinks.js";
+import {buildClientAppointmentRecords, makeClientIdentityResolver, matchesLifecycleClient, summarizeClientLifecycle} from "../../utils/clientLifecycle.js";
 import { buildClientQualityReport } from "../../utils/clientQuality.js";
 import {
   isActiveClientPackage,
@@ -58,42 +55,6 @@ function formatAppointmentSummary(appointment) {
   return `${appointment.date}${appointment.time !== "—" ? ` · ${appointment.time}` : ""}`;
 }
 
-function getAppointmentStatus(entry) {
-  if (entry.status === "cancelled") return "Отменён";
-  if (entry.status === "no_show") return "Не пришёл";
-  if (entry.status === "completed") return "Окончен";
-
-  const end = new Date(`${entry.date}T${entry.time || "00:00"}:00`);
-  end.setMinutes(end.getMinutes() + Number(entry.duration || 0));
-
-  return end < new Date() ? "Окончен" : "Запланирован";
-}
-
-function getClientAutoStatus(
-  visitsCount,
-  daysAbsent,
-  inactiveClientDays = 14,
-  hasFutureAppointments = false,
-) {
-  const count = Number(visitsCount) || 0;
-  if (count <= 1) {
-    return "Новый";
-  }
-  if (hasFutureAppointments) {
-    return "Активный";
-  }
-  if (daysAbsent === null || daysAbsent === undefined) {
-    return "Новый";
-  }
-  if (daysAbsent <= inactiveClientDays) {
-    return "Активный";
-  }
-  if (daysAbsent <= 45) {
-    return "Редко";
-  }
-  return "Давно";
-}
-
 function getClientAutoVip(visitsCount, totalIncome) {
   return (Number(visitsCount) || 0) >= 10 || (Number(totalIncome) || 0) >= 2000;
 }
@@ -132,6 +93,7 @@ function ClientsPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("recent");
   const [segmentFilter, setSegmentFilter] = useState("all");
+  const [lastMasterFilter, setLastMasterFilter] = useState("");
   const [quickFilter, setQuickFilter] = useState(null); // 'active' | 'vip' | 'note' | 'debt' | null
   const [page, setPage] = useState(1);
   const [showQuality, setShowQuality] = useState(false);
@@ -252,87 +214,45 @@ function ClientsPage({
     setPage(1);
   }, []);
 
-  // 1. Data calculation per client
-  const clientsData = useMemo(
-    () =>
-      clients.map((client) => {
-        const clientVisits = visits.filter(
-          (visit) =>
-            matchesClientRecord(visit, clients, client) &&
-            visit.recordType !== "operation",
-        );
-        const clientOperations = visits.filter(
-          (visit) =>
-            matchesClientRecord(visit, clients, client) &&
-            visit.recordType === "operation",
-        );
-        const scheduledEntries = calendarEntries.filter(
-          (entry) =>
-            entry.kind === "visit" && matchesClientRecord(entry, clients, client),
-        );
-        const completedCalendarDates = scheduledEntries
-          .filter((entry) => getAppointmentStatus(entry) === "Окончен")
-          .map((entry) => toDisplayDate(entry.date));
-        const linkedVisitIds = new Set(
-          scheduledEntries.map((entry) => entry.visitId).filter(Boolean),
-        );
-        const appointments = [
-          ...scheduledEntries.map((entry) => {
-            const journalVisit = clientVisits.find(
-              (visit) => visit.id === entry.visitId,
-            );
-
-            return {
-              id: `calendar-${entry.id}`,
-              date: toDisplayDate(entry.date),
-              inputDate: entry.date,
-              time: entry.time || "—",
-              service: entry.service || "Услуга не указана",
-              master: entry.master || "—",
-              payment: journalVisit?.payment || entry.payment || "—",
-              total: journalVisit
-                ? getVisitTotal(journalVisit, employees)
-                : null,
-              status: getAppointmentStatus(entry),
-              repeatDefaults: {
-                amount: entry.amount || journalVisit?.amount || "",
-                duration: entry.duration || journalVisit?.duration || 60,
-                master: entry.master || journalVisit?.master || "",
-                payment: entry.payment || journalVisit?.payment || "Наличные",
-                service: entry.service || journalVisit?.service || "",
-                serviceId: entry.serviceId || "",
-              },
-            };
-          }),
-          ...clientVisits
-            .filter((visit) => !linkedVisitIds.has(visit.id))
-            .map((visit) => ({
-              id: `journal-${visit.id}`,
-              date: visit.date,
-              inputDate: toInputDate(visit.date),
-              time: visit.time || "—",
-              service: visit.service || "Услуга не указана",
-              master: visit.master || "—",
-              payment: visit.payment || "—",
-              total: getVisitTotal(visit, employees),
-              status: "Окончен",
-              repeatDefaults: {
-                amount: visit.amount || "",
-                duration: visit.duration || 60,
-                master: visit.master || "",
-                payment: visit.payment || "Наличные",
-                service: visit.service || "",
-                serviceId: "",
-              },
-            })),
-        ].sort((first, second) =>
-          `${second.inputDate}T${second.time}`.localeCompare(
-            `${first.inputDate}T${first.time}`,
-          ),
-        );
+  // 1. Calculate lifecycle from one deduplicated, status-aware appointment timeline.
+  const clientsData = useMemo(() => {
+    const now = new Date();
+    const resolveIdentity = makeClientIdentityResolver(clients);
+    const records = buildClientAppointmentRecords({clients, visits, calendarEntries, now});
+    const statuses = {completed: "Окончен", planned: "Запланирован", cancelled: "Отменён", no_show: "Не пришёл", unconfirmed: "Не закрыт"};
+    return clients.map((client) => {
+        const clientRecords = records.filter((record) => record.clientKey === `id:${client.id}`);
+        const uncertainRecords = records.filter((record) => !record.clientKey && record.candidateKeys.includes(`id:${client.id}`));
+        const lifecycle = summarizeClientLifecycle(clientRecords, now, inactiveClientDays || 14, uncertainRecords);
+        const clientVisits = clientRecords.filter((record) => record.status === "completed" && record.journal).map((record) => record.journal);
+        const clientOperations = visits.filter((visit) => visit.recordType === "operation" && matchesLifecycleClient(visit, client, resolveIdentity));
+        const scheduledEntries = clientRecords.filter((record) => record.status === "planned" && record.calendar).map((record) => record.calendar);
+        const appointments = clientRecords.map((record) => {
+          const entry = record.calendar ?? record.journal;
+          const journalVisit = record.journal;
+          return {
+            id: record.id,
+            date: toDisplayDate(record.date) || "—",
+            inputDate: record.date,
+            time: record.time || "—",
+            service: entry.service || journalVisit?.service || "Услуга не указана",
+            master: record.master || "—",
+            payment: journalVisit?.payment || entry.payment || "—",
+            total: journalVisit && record.status === "completed" ? getVisitTotal(journalVisit, employees) : null,
+            status: statuses[record.status],
+            repeatDefaults: {
+              amount: entry.amount || journalVisit?.amount || "",
+              duration: entry.duration || journalVisit?.duration || 60,
+              master: record.master || "",
+              payment: entry.payment || journalVisit?.payment || "Наличные",
+              service: entry.service || journalVisit?.service || "",
+              serviceId: entry.serviceId || journalVisit?.serviceId || "",
+            },
+          };
+        }).sort((first, second) => `${second.inputDate}T${second.time}`.localeCompare(`${first.inputDate}T${first.time}`));
 
         const packages = clientPackages.filter((packageItem) =>
-          matchesClientRecord(packageItem, clients, client),
+          matchesLifecycleClient(packageItem, client, resolveIdentity),
         );
         const activePackages = packages.filter(isActiveClientPackage);
         const activeCertificates = getActiveCertificatesForClient(
@@ -358,24 +278,10 @@ function ClientsPage({
             sum + (Number(packageItem.remainingVisits) || 0),
           0,
         );
-        const lastVisit =
-          getLatestDisplayDate([
-            ...clientVisits.map((visit) => visit.date),
-            ...completedCalendarDates,
-          ]) || "—";
-        const daysAbsent = getDaysSinceDisplayDate(lastVisit);
-        const completedAppointments = appointments.filter(
-          (appointment) => appointment.status !== "Запланирован",
-        );
-        const futureAppointments = appointments
-          .filter((appointment) => appointment.status === "Запланирован")
-          .sort((first, second) =>
-            `${first.inputDate}T${first.time}`.localeCompare(
-              `${second.inputDate}T${second.time}`,
-            ),
-          );
-        const averageCheck =
-          clientVisits.length > 0 ? Math.round(totalIncome / clientVisits.length) : 0;
+        const lastVisit = lifecycle.last ? toDisplayDate(lifecycle.last.date) : "—";
+        const daysAbsent = lifecycle.daysAbsent;
+        const completedAppointments = appointments.filter((appointment) => appointment.status === "Окончен");
+        const averageCheck = completedAppointments.length > 0 ? Math.round(totalIncome / completedAppointments.length) : 0;
         const favoriteService = getFavoriteService(completedAppointments);
 
         // Debt calculation
@@ -393,18 +299,15 @@ function ClientsPage({
 
         return {
           ...client,
-          visitsCount: appointments.length,
-          autoStatus: getClientAutoStatus(
-            appointments.length,
-            daysAbsent,
-            inactiveClientDays || 14,
-            futureAppointments.length > 0,
-          ),
-          isVip: getClientAutoVip(appointments.length, totalIncome) || Boolean(client.isVip || client.vip),
-          completedVisitsCount: clientVisits.length,
-          upcomingVisitsCount: appointments.filter(
-            (appointment) => appointment.status === "Запланирован",
-          ).length,
+          visitsCount: lifecycle.completedCount,
+          autoStatus: lifecycle.autoStatus,
+          isVip: getClientAutoVip(lifecycle.completedCount, totalIncome) || Boolean(client.isVip || client.vip),
+          completedVisitsCount: lifecycle.completedCount,
+          upcomingVisitsCount: lifecycle.upcomingCount,
+          reactivationEligible: lifecycle.reactivationEligible,
+          lastMaster: lifecycle.last?.masters?.join(" / ") || lifecycle.last?.master || "",
+          lastMasters: lifecycle.last?.masters ?? [],
+          needsVisitReview: lifecycle.needsReview,
           appointments,
           totalIncome,
           averageCheck,
@@ -419,15 +322,14 @@ function ClientsPage({
           packagesLeft,
           archivedPackagesCount: packages.filter(isArchivedClientPackage).length,
           lastVisit,
-          nextAppointment: futureAppointments[0] ?? null,
+          nextAppointment: lifecycle.next ? appointments.find((appointment) => appointment.id === lifecycle.next.id) ?? null : null,
           daysAbsent,
           totalDebt,
           hasDebt,
           hasNote,
         };
-      }),
-    [calendarEntries, certificates, clientPackages, clients, employees, inactiveClientDays, visits],
-  );
+      });
+  }, [calendarEntries, certificates, clientPackages, clients, employees, inactiveClientDays, visits]);
 
   const clientQualityReport = useMemo(
     () => buildClientQualityReport(clientsData),
@@ -480,16 +382,21 @@ function ClientsPage({
     let vip = 0;
     let withNote = 0;
     let withDebt = 0;
+    let reactivate = 0;
 
     for (const client of clientsData) {
       if (client.autoStatus === "Активный") active += 1;
       if (client.isVip) vip += 1;
       if (client.hasNote) withNote += 1;
       if (client.hasDebt) withDebt += 1;
+      if (client.reactivationEligible) reactivate += 1;
     }
 
-    return { all: clientsData.length, active, vip, withNote, withDebt };
+    return { all: clientsData.length, active, vip, withNote, withDebt, reactivate };
   }, [clientsData]);
+
+  const lastMasterOptions = useMemo(() => [...new Set(clientsData.filter((client) => client.reactivationEligible).flatMap((client) => client.lastMasters))].sort((a, b) => a.localeCompare(b)), [clientsData]);
+  const isReactivation = quickFilter === "reactivate" || segmentFilter === "reactivate";
 
   // 4. Filtering & Sorting
   const normalizedSearch = search.trim().toLowerCase();
@@ -537,6 +444,8 @@ function ClientsPage({
       return false;
     }
 
+    if (isReactivation && (!client.reactivationEligible || (lastMasterFilter && !client.lastMasters.includes(lastMasterFilter)))) return false;
+
     // Segment dropdown filter
     if (segmentFilter === "vip" && !client.isVip) return false;
     if (segmentFilter === "packages" && client.packagesCount <= 0) return false;
@@ -553,7 +462,7 @@ function ClientsPage({
       return (second.daysAbsent ?? -1) - (first.daysAbsent ?? -1);
     }
     return (first.daysAbsent ?? Number.MAX_SAFE_INTEGER) - (second.daysAbsent ?? Number.MAX_SAFE_INTEGER);
-  }), [clientsData, normalizedPhoneSearch, normalizedSearch, quickFilter, segmentFilter, sortOrder, statusFilter]);
+  }), [clientsData, normalizedPhoneSearch, normalizedSearch, quickFilter, segmentFilter, sortOrder, statusFilter, isReactivation, lastMasterFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filteredClients.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -683,6 +592,10 @@ function ClientsPage({
           handleMessageClient={handleMessageClient}
           inactiveClientDays={inactiveClientDays}
           indicatorCounts={indicatorCounts}
+          isReactivation={isReactivation}
+          lastMasterOptions={lastMasterOptions}
+          lastMasterFilter={lastMasterFilter}
+          onLastMasterFilterChange={(value) => {setLastMasterFilter(value); setPage(1);}}
           isFocusedClient={isFocusedClient}
           onAddClient={onAddClient}
           onClearSearch={handleClearSearch}
@@ -691,11 +604,14 @@ function ClientsPage({
           onPageChange={setPage}
           onQuickFilterChange={(filter) => {
             setQuickFilter(filter);
+            if (filter === "reactivate") {setStatusFilter("all"); setSegmentFilter("all"); setLastMasterFilter("");}
             setPage(1);
           }}
           onSearchChange={handleSearchChange}
           onSegmentFilterChange={(e) => {
             setSegmentFilter(e.target.value);
+            setLastMasterFilter("");
+            if (e.target.value === "reactivate") {setQuickFilter(null); setStatusFilter("all");}
             setPage(1);
           }}
           onSelectClient={handleSelectClient}

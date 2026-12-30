@@ -27,6 +27,7 @@ import {
   isCancelledVisit,
 } from "../../utils/finance.js";
 import {buildOperatingResultRows, getPaymentQualitySignals} from "../../utils/financeReport.js";
+import {buildClientAppointmentRecords, getClientPeriodActivity} from "../../utils/clientLifecycle.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import PageHeader from "../PageHeader.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
@@ -100,20 +101,6 @@ const toSafeFinanceNumber = (value) => {
 const getVisitClientName = (visit) =>
   String((typeof visit?.client === "object" ? visit.client?.name : visit?.client) || visit?.clientName || visit?.name || "").trim();
 
-const getClientActivity = (appointments = []) => {
-  const counts = appointments.reduce((items, visit) => {
-    const name = getVisitClientName(visit);
-    if (!name) return items;
-    items.set(name, (items.get(name) ?? 0) + 1);
-    return items;
-  }, new Map());
-
-  return {
-    clientsCount: counts.size,
-    repeatClients: [...counts.values()].filter((count) => count > 1).length,
-  };
-};
-
 const buildPaymentsView = (stats) =>
   paymentDisplay.map((item) => ({
     ...item,
@@ -130,9 +117,8 @@ const buildPackageSalesView = (stats) =>
     value: toSafeFinanceNumber(stats.packagePaymentsByMethod?.[item.key]),
   }));
 
-const buildStatisticsAnalytics = (stats) => {
+const buildStatisticsAnalytics = (stats, clientActivity = {clientsCount: 0, completedVisitsCount: 0, repeatClients: 0, newClients: 0, unidentifiedVisits: 0}) => {
   const filteredAppointments = stats.completedAppointments ?? [];
-  const clientActivity = getClientActivity(filteredAppointments);
   const payments = buildPaymentsView(stats);
   const packageSalesPayments = buildPackageSalesView(stats);
   const paymentTotal = payments.reduce((sum, item) => sum + item.value, 0);
@@ -154,6 +140,9 @@ const buildStatisticsAnalytics = (stats) => {
     averageCheck: toSafeFinanceNumber(stats.averageReceivedCheck),
     certificatesCount: stats.certificateSaleCount ?? 0,
     clientsCount: clientActivity.clientsCount,
+    completedClientVisits: clientActivity.completedVisitsCount,
+    newClients: clientActivity.newClients,
+    unidentifiedVisits: clientActivity.unidentifiedVisits,
     debts: toSafeFinanceNumber(stats.debtAmount),
     filteredAppointments,
     financialOperationsIncome: toSafeFinanceNumber(stats.otherOperationsIncome),
@@ -563,6 +552,9 @@ function StatisticsPage({
     const previousEnd = shiftAppDate(startDate, -1);
     const now = new Date();
 
+    const lifecycleRecords = buildClientAppointmentRecords({clients, visits, calendarEntries, now});
+    const visibleLifecycleRecords = canViewSalonStats ? lifecycleRecords : lifecycleRecords.filter((record) => record.masters.includes(master));
+    const clientActivity = getClientPeriodActivity(visibleLifecycleRecords, {startDate, endDate, master});
     const currentStats = buildStatisticsAnalytics(buildFinanceStats({
       calendarEntries,
       certificates: scopedCertificates,
@@ -573,7 +565,7 @@ function StatisticsPage({
       now,
       startDate,
       visits,
-    }));
+    }), clientActivity);
     const previousStats = buildStatisticsAnalytics(buildFinanceStats({
       calendarEntries,
       certificates: scopedCertificates,
@@ -612,6 +604,8 @@ function StatisticsPage({
     };
   }, [
     calendarEntries,
+    clients,
+    canViewSalonStats,
     scopedClientPackages,
     scopedCertificates,
     employees,
@@ -688,14 +682,14 @@ function StatisticsPage({
     {
       label: "Клиенты",
       value: analytics.clientsCount,
-      helper: `${analytics.repeatClients} повторных`,
+      helper: `${analytics.newClients} впервые в периоде${analytics.unidentifiedVisits ? ` · ${analytics.unidentifiedVisits} виз. без связи` : ""}`,
       icon: "users",
       color: "var(--color-kpi-clients)",
     },
     {
       label: "Визиты",
-      value: analytics.filteredAppointments.length,
-      helper: "завершено",
+      value: analytics.completedClientVisits,
+      helper: "завершено · календарь и журнал",
       icon: "calendarRange",
       color: "var(--color-kpi-visits)",
     },
@@ -723,9 +717,9 @@ function StatisticsPage({
       color: "var(--color-kpi-debts)",
     },
     {
-      label: "Возвратность",
-      value: `${Math.round(repeatRate)}%`,
-      helper: `${analytics.repeatClients} из ${analytics.clientsCount || 0} клиентов`,
+      label: "Доля вернувшихся",
+      value: analytics.clientsCount ? `${Math.round(repeatRate)}%` : "—",
+      helper: `${analytics.repeatClients} из ${analytics.clientsCount || 0} · по истории CRM`,
       icon: "rotateCcw",
       color: "var(--color-kpi-repeat)",
     },
@@ -734,7 +728,9 @@ function StatisticsPage({
     ["Пакетов продано", analytics.filteredPackages.length],
     ["Сертификатов", analytics.certificatesCount],
     ["Клиентов в базе", clients.length],
-    ["Возвратность", `${Math.round(repeatRate)}%`],
+    ["Доля вернувшихся (по истории CRM)", analytics.clientsCount ? `${Math.round(repeatRate)}%` : "—"],
+    ["Впервые в периоде", analytics.newClients],
+    ["Визиты без надёжной связи", analytics.unidentifiedVisits],
   ];
   const earnings = buildOperatingResultRows(analytics);
   const visitPaymentRows = analytics.payments.filter(
@@ -838,9 +834,9 @@ function StatisticsPage({
         valuePln: analytics.outstandingDebts,
       },
       {
-        metric: "Завершённые визиты",
+        metric: "Завершённые визиты (календарь и журнал)",
         section: "Активность",
-        value: analytics.filteredAppointments.length,
+        value: analytics.completedClientVisits,
         valuePln: "",
       },
       {

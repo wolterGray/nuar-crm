@@ -2296,3 +2296,12 @@
   overflow-y: visible !important;
 }
 
+
+/* Client reactivation: compact, read-only segment controls. */
+.clients-reactivation-bar { display:flex; align-items:center; justify-content:space-between; gap: .75rem; padding:.55rem .85rem; border-bottom:1px solid var(--color-border); min-width:0; }
+.clients-reactivation-copy { display:flex; flex-direction:column; gap:.2rem; min-width:0; }
+.clients-reactivation-copy strong { font-size:.8rem; color:var(--color-text-primary); }
+.clients-reactivation-copy span { font-size:.7rem; color:var(--color-text-muted); line-height:1.35; }
+.clients-reactivation-bar select { min-width:0; max-width:9rem; flex-shrink:0; }
+.client-mobile-reactivation { font-size:.65rem; line-height:1.2; color:var(--color-text-muted); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width: 480px) { .clients-reactivation-bar { align-items:flex-start; padding:.55rem .65rem; gap:.5rem;} .clients-reactivation-bar select { max-width:7rem; } }
