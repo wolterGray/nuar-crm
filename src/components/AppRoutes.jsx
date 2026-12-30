@@ -355,6 +355,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onEditTask={props.openEditTask}
             onEditWaitlistEntry={props.openEditWaitlistEntry}
             onMessageWaitlistEntry={props.messageWaitlistEntryFromPanel}
+            onMarkWaitlistOffered={props.markWaitlistOffered}
             onMoveTask={props.moveTaskToDate}
             onUndoTaskMove={props.undoTaskMove}
             onTransferChecklistItem={props.transferChecklistItemToDate}

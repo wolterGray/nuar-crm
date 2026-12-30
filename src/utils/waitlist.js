@@ -165,6 +165,24 @@ export const isWaitlistEntryActive = (entry) => {
   return status === "active" || !status;
 };
 
+export const isWaitlistEntryBookable = (entry) =>
+  (isWaitlistEntryActive(entry) || isWaitlistEntryOffered(entry)) && !entry?.payload?.linkedCalendarEntryId;
+
+// Display-only urgency. Never close or delete a request because time elapsed.
+export const getWaitlistUrgency = (entry, now = new Date()) => {
+  if (!isWaitlistEntryBookable(entry)) return null;
+  const local = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Warsaw", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(now);
+  const [day, time] = local.split(" ");
+  const date = String(entry.preferredDate || "");
+  const exactSite = entry.payload?.source === "site-booking" || Boolean(entry.payload?.siteBookingRequestId);
+  const deadline = exactSite ? entry.preferredTimeFrom : entry.preferredTimeTo;
+  if (date && (date < day || (date === day && deadline && deadline.slice(0,5) < time))) return {label:"Срок прошёл", tone:"danger", rank:0};
+  if (date && date === day) return {label:"Сегодня", tone:"warning", rank:1};
+  const since = Date.parse(entry.lastOfferedAt || entry.createdAt);
+  if (Number.isFinite(since) && now.getTime() - since >= 60 * 60 * 1000) return {label:isWaitlistEntryOffered(entry) ? "Ждём ответ" : "Требует внимания", tone:"warning", rank:2};
+  return null;
+};
+
 export const parseWaitlistEntryDetails = (entry = {}, clientProfiles = []) => {
   const note = String(entry.note ?? "").trim();
   const payload = (entry.payload && typeof entry.payload === "object" ? entry.payload : {}) || {};
@@ -183,18 +201,20 @@ export const parseWaitlistEntryDetails = (entry = {}, clientProfiles = []) => {
 
   // Extract human comment
   let clientComment = "";
-  const commentMatch = note.match(/(?:Комментарий|Comment|Uwagi|Заметка):\s*([\s\S]+?)(?=\n(?:Заявка сайта|Телефон|Email|$))/i);
+  const commentMatch = note.match(/(?:Комментарий|Comment|Uwagi|Заметка):\s*([\s\S]+?)(?=\n(?:Заявка сайта|Телефон|Email):|$)/i);
   if (commentMatch) {
     clientComment = commentMatch[1].trim();
   } else if (!phoneMatch && !emailMatch && !requestMatch) {
     clientComment = note;
   }
 
-  // Linked client fallback
-  const linkedClient = clientProfiles.find((item) =>
-    String(item.id) === String(entry.clientId) ||
-    normalizeClientName(item.name) === normalizeClientName(entry.clientName)
-  );
+  // An explicit ID is authoritative. Legacy name-only records can be linked
+  // only when there is precisely one matching profile.
+  const matches = clientProfiles.filter((item) =>
+    normalizeClientName(item.name) === normalizeClientName(entry.clientName));
+  const linkedClient = entry.clientId != null && String(entry.clientId) !== ""
+    ? clientProfiles.find((item) => String(item.id) === String(entry.clientId))
+    : matches.length === 1 ? matches[0] : undefined;
 
   if (!clientPhone && linkedClient?.phone) {
     clientPhone = linkedClient.phone;
@@ -236,7 +256,7 @@ export const parseWaitlistEntryDetails = (entry = {}, clientProfiles = []) => {
   if (isDeleted) {
     statusBadge = { label: "Удалена", variant: "neutral" };
   } else if (isCompleted) {
-    statusBadge = { label: "Записан", variant: "success" };
+    statusBadge = String(entry.status).toLowerCase() === "closed" ? {label: "Закрыта", variant: "neutral"} : { label: "Записан", variant: "success" };
   } else if (isOffered) {
     statusBadge = { label: "Предложено", variant: "warning" };
   }
@@ -251,6 +271,7 @@ export const parseWaitlistEntryDetails = (entry = {}, clientProfiles = []) => {
     durationMinutes,
     id: entry.id,
     isActive,
+    canBook: isWaitlistEntryBookable(entry),
     isCompleted,
     isDeleted,
     isOffered,

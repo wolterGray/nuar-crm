@@ -1,3 +1,4 @@
+import {getWaitlistUrgency} from "../utils/waitlist.js";
 import {BOOKING_CHANNELS, getBookingChannel, getSourceOptions} from "../utils/acquisitionSources.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {zodResolver} from "@hookform/resolvers/zod";
@@ -177,7 +178,9 @@ function CalendarEntryForm({
   services,
   selectedDate,
   selectedClient,
+  selectedClientId,
   selectedBookingChannel,
+  waitlistBooking = false,
   selectedAmount,
   selectedDuration,
   selectedKind,
@@ -194,10 +197,11 @@ function CalendarEntryForm({
   );
   const [creatingClient, setCreatingClient] = useState(false);
   const [insightsNow] = useState(() => new Date());
+  const quotedSitePrice = waitlistBooking && selectedBookingChannel === "Сайт" && Number(selectedAmount) > 0;
   const skipInitialPricingRef = useRef(Boolean(initialEntry));
   const pricingTouchedRef = useRef(
     Boolean(
-      initialEntry &&
+      quotedSitePrice || initialEntry &&
         ((initialEntry.paidAmount !== undefined &&
           initialEntry.paidAmount !== null &&
           String(initialEntry.paidAmount).trim() !== "") ||
@@ -219,6 +223,7 @@ function CalendarEntryForm({
     formState: {errors},
     handleSubmit,
     register,
+    setError,
     setValue,
   } = useForm({
     defaultValues: {
@@ -627,6 +632,7 @@ function CalendarEntryForm({
     );
     const clientRecords = [...visits, ...calendarEntries].filter(
       (visit) =>
+        (!waitlistBooking || String(visit.clientId ?? "") === String(selectedClientId ?? "")) &&
         visit.kind !== "reserved" &&
         matchesClientRecord(visit, clients, client) &&
         (!initialEntry || visit.id !== initialEntry.id),
@@ -648,6 +654,7 @@ function CalendarEntryForm({
 
         return (
           entry.kind === "visit" &&
+          (!waitlistBooking || String(entry.clientId ?? "") === String(selectedClientId ?? "")) &&
           matchesClientRecord(entry, clients, client) &&
           (!initialEntry || entry.id !== initialEntry.id) &&
           Number.isFinite(timestamp) &&
@@ -683,6 +690,8 @@ function CalendarEntryForm({
     initialEntry,
     insightsNow,
     kind,
+    selectedClientId,
+    waitlistBooking,
     visits,
   ]);
   const durationOptions = useMemo(
@@ -708,12 +717,18 @@ function CalendarEntryForm({
     );
   const submitForm = (event) => {
     const form = event.currentTarget;
-    handleSubmit(() => onSubmit(form))(event);
+    handleSubmit((values) => {
+      if (waitlistBooking && getWaitlistUrgency({status: "active", preferredDate: values.date, preferredTimeFrom: values.time, payload: {source:"site-booking"}})?.rank === 0) {
+        setError("time", {type:"manual", message:"Этот срок уже прошёл. Выберите новые дату и время."});
+        return;
+      }
+      onSubmit(form);
+    })(event);
   };
 
   return (
     <form className="calendar-entry-form" noValidate onSubmit={submitForm}>
-      {!initialEntry && (
+      {!initialEntry && !waitlistBooking && (
         <div className="calendar-kind-switch">
           <Button
             className={`calendar-kind-option ${kind === "visit" ? "is-active" : ""}`}
@@ -744,7 +759,9 @@ function CalendarEntryForm({
             <Controller
               control={control}
               name="client"
-              render={({field}) => (
+              render={({field}) => waitlistBooking ? (
+                <Input name={field.name} value={field.value ?? ""} readOnly aria-label="Клиент из заявки" />
+              ) : (
                 <ClientAutocomplete
                   clients={clients}
                   id="calendar-client-options"
@@ -764,7 +781,8 @@ function CalendarEntryForm({
             />
             <FieldError message={errors.client?.message} />
           </label>
-          {client && !clientExists && clientMatches.length === 0 && (
+          {waitlistBooking ? <p className="text-xs text-muted-foreground">Клиент связан с заявкой. После сохранения заявка станет обработанной.</p> : null}
+          {!waitlistBooking && client && !clientExists && clientMatches.length === 0 && (
             <div className="flex items-center justify-between calendar-info-card calendar-info-card-error">
               <span className="calendar-info-card-title">Такого клиента нет в базе.</span>
               <Button
@@ -1062,7 +1080,7 @@ function CalendarEntryForm({
                 <FieldError message={errors.serviceId?.message} />
               </label>
               <label className="calendar-amount-field calendar-form-field">
-                <FieldLabel hint="Цена из прайса. Можно изменить вручную.">Стоимость</FieldLabel>
+                <FieldLabel hint={quotedSitePrice ? "Сохранена цена из заявки. При смене услуги или длительности проверьте новую цену." : "Цена из прайса. Можно изменить вручную."}>Стоимость</FieldLabel>
                 <Input
                   {...register("amount")}
                   value={amount}

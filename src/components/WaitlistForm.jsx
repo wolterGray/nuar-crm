@@ -1,8 +1,8 @@
+import "./WaitlistPanel.css";
 import {useState} from "react";
 import ClientAutocomplete from "./ClientAutocomplete.jsx";
 import {FieldLabel} from "./HintIcon.jsx";
-import {findClientByName} from "../utils/clientLinks.js";
-import {summarizeWaitlistEntry} from "../utils/waitlist.js";
+import {normalizeClientName} from "../utils/clientLinks.js";
 import {Button, Field, Input, Select, Textarea} from "./ui/index.js";
 
 function getInitialClientName(clientProfiles, defaults, editingEntry) {
@@ -50,11 +50,21 @@ function WaitlistForm({
   );
   const [note, setNote] = useState(editingEntry?.note ?? defaults?.note ?? "");
 
-  const handleSubmit = (event) => {
+  const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const matches = clientProfiles.filter((client) => normalizeClientName(client.name) === normalizeClientName(clientName));
+  const invalidTime = Boolean(preferredTimeFrom && preferredTimeTo && preferredTimeFrom >= preferredTimeTo);
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const client = findClientByName(clientProfiles, clientName);
-
-    onSubmit?.({
+    if (saving || invalidTime) return;
+    if (!editingEntry && matches.length !== 1) {
+      setSubmitError(matches.length > 1 ? "Есть несколько клиентов с таким именем. Уточните профиль в базе." : "Выберите клиента из базы.");
+      return;
+    }
+    const client = editingEntry ? clientProfiles.find((item) => String(item.id) === String(editingEntry.clientId)) : matches[0];
+    setSaving(true);
+    setSubmitError("");
+    try { await onSubmit?.({
       client,
       note,
       preferredDate,
@@ -62,11 +72,11 @@ function WaitlistForm({
       preferredService,
       preferredTimeFrom,
       preferredTimeTo,
-    });
+    }); } finally {setSaving(false);}
   };
 
   return (
-    <form className="modal-form" onSubmit={handleSubmit}>
+    <form className="modal-form waitlist-compact-form" onSubmit={handleSubmit}>
       <Field label="Клиент">
         <ClientAutocomplete
           clients={clientProfiles}
@@ -78,13 +88,14 @@ function WaitlistForm({
         />
       </Field>
       <label>
-        <FieldLabel hint="Пусто — любая дата">Предпочитаемая дата</FieldLabel>
+        <FieldLabel hint="Пусто — любая дата">Желаемая дата</FieldLabel>
         <Input
           type="date"
           value={preferredDate}
           onChange={(event) => setPreferredDate(event.target.value)}
         />
       </label>
+      <div className="waitlist-form-pair">
       <Field label="Мастер">
         <Select
           value={preferredMaster}
@@ -109,7 +120,8 @@ function WaitlistForm({
           ))}
         </Select>
       </Field>
-      <div className="settings-options-grid">
+      </div>
+      <div className="waitlist-form-pair">
         <Field label="Время от">
           <Input
             type="time"
@@ -125,22 +137,21 @@ function WaitlistForm({
           />
         </Field>
       </div>
-      <Field label="Заметка">
+      {invalidTime ? <p className="text-xs text-danger" role="alert">Конец интервала должен быть позже начала.</p> : null}
+      <Field label="Комментарий">
         <Textarea
           rows="3"
           value={note}
           onChange={(event) => setNote(event.target.value)}
         />
       </Field>
-      {editingEntry ? (
-        <p className="field-hint">Текущие пожелания: {summarizeWaitlistEntry(editingEntry)}</p>
-      ) : null}
+      {submitError ? <p className="text-xs text-danger" role="alert">{submitError}</p> : null}
       <div className="modal-actions">
         <Button type="button" variant="secondary" onClick={onClose}>
           Отмена
         </Button>
-        <Button type="submit" variant="primary">
-          {editingEntry ? "Сохранить" : "Добавить"}
+        <Button type="submit" variant="primary" disabled={saving || invalidTime}>
+          {saving ? "Сохраняем…" : editingEntry ? "Сохранить" : "Добавить"}
         </Button>
       </div>
     </form>

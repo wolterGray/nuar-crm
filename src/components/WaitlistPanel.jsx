@@ -8,6 +8,9 @@ import {
   getActiveWaitlistEntries,
   getDeletedWaitlistEntries,
   getOfferedWaitlistEntries,
+  getWaitlistUrgency,
+  isWaitlistEntryCompleted,
+  isWaitlistEntryBookable,
   isWaitlistEntryDeleted,
   parseWaitlistEntryDetails,
 } from "../utils/waitlist.js";
@@ -30,22 +33,13 @@ const WaitlistCard = memo(function WaitlistCard({
     onOpenDetails?.(entry);
   }, [entry, onOpenDetails]);
 
-  const handleKeyDown = useCallback(
-    (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onOpenDetails?.(entry);
-      }
-    },
-    [entry, onOpenDetails],
-  );
-
   const handleMessageClick = useCallback(
     (event) => {
       event.stopPropagation();
-      onMessage?.(entry);
+      if (details.linkedClient) onMessage?.(entry);
+      else onOpenDetails?.(entry);
     },
-    [entry, onMessage],
+    [details.linkedClient, entry, onMessage, onOpenDetails],
   );
 
   const handleBookClick = useCallback(
@@ -64,120 +58,41 @@ const WaitlistCard = memo(function WaitlistCard({
     [entry.id, onRestore],
   );
 
+  const urgency = getWaitlistUrgency(entry);
   return (
-    <article
-      aria-label={`Заявка от ${details.clientName}`}
-      className={`waitlist-card ${details.isDeleted ? "waitlist-card-deleted" : ""}`}
-      role="button"
-      tabIndex={0}
-      onClick={handleCardClick}
-      onKeyDown={handleKeyDown}
-    >
-      {/* 1. Header: Client Name & Status */}
+    <article className={`waitlist-card ${details.isDeleted ? "waitlist-card-deleted" : ""}`} onClick={handleCardClick}>
       <div className="waitlist-card-head">
         <div className="waitlist-card-title-group">
-          <h3 className="waitlist-card-client-name">{details.clientName}</h3>
+          <button type="button" className="waitlist-card-client-name waitlist-card-details-btn" aria-label={`Детали заявки: ${details.clientName}`} onClick={(event) => {event.stopPropagation(); handleCardClick();}}>
+            {details.clientName} <AppIcon name="chevronRight" size="xs" />
+          </button>
           <div className="waitlist-card-source-row">
-            <span className={`waitlist-source-pill waitlist-source-${details.source}`}>
-              <AppIcon name={details.source === "site" ? "globe" : "user"} size="xs" />
-              {details.sourceLabel}
-            </span>
-            {details.createdAt ? (
-              <span className="waitlist-drawer-created">
-                {new Date(details.createdAt).toLocaleDateString("ru-RU", {
-                  day: "numeric",
-                  month: "short",
-                })}
-              </span>
-            ) : null}
+            <span className={`waitlist-source-pill waitlist-source-${details.source}`}>{details.sourceLabel}</span>
+            {details.createdAt ? <span className="waitlist-drawer-created">{new Date(details.createdAt).toLocaleDateString("ru-RU", {day:"numeric",month:"short"})}</span> : null}
           </div>
         </div>
-        <Badge size="sm" variant={details.statusBadge.variant}>
-          {details.statusBadge.label}
-        </Badge>
+        <Badge size="sm" variant={details.statusBadge.variant}>{details.statusBadge.label}</Badge>
       </div>
-
-      {/* 2. Main Slot: Preferred Date & Time */}
-      <div className="waitlist-card-time-block">
-        <AppIcon className="waitlist-card-time-icon" name="calendar" size="sm" />
-        <span>
-          {formatWaitlistDisplayDate(details.preferredDate)} ·{" "}
-          {formatWaitlistDisplayTime(details.preferredTimeFrom, details.preferredTimeTo)}
-        </span>
-      </div>
-
-      {/* 3. Detailed Parameter Chips: Service, Duration, Master */}
-      <div className="waitlist-card-chips">
-        <span className="waitlist-chip">
-          <AppIcon className="waitlist-chip-icon" name="sparkles" size="xs" />
-          <span>
-            Услуга: <strong>{details.preferredService || "Любая"}</strong>
-          </span>
-        </span>
-        {details.bookedPrice ? (
-          <span className="waitlist-chip waitlist-chip-price">
-            <AppIcon className="waitlist-chip-icon" name="banknote" size="xs" />
-            <span>
-              Цена: <strong>{formatMoney(details.bookedPrice)}</strong>
-            </span>
-          </span>
-        ) : null}
-        <span className="waitlist-chip">
-          <AppIcon className="waitlist-chip-icon" name="clock" size="xs" />
-          <span>{details.durationMinutes} мин</span>
-        </span>
-        <span className="waitlist-chip">
-          <AppIcon className="waitlist-chip-icon" name="user" size="xs" />
-          <span>
-            Мастер: <strong>{details.preferredMaster || "Любой"}</strong>
-          </span>
-        </span>
-      </div>
-
-      {/* 4. Client Comment Snippet */}
-      {details.clientComment ? (
-        <p className="waitlist-card-note" title={details.clientComment}>
-          💬 {details.clientComment}
-        </p>
-      ) : null}
-
-      {/* 5. Footer: Quick Actions & Open Hint */}
-      <div className="waitlist-card-foot">
-        <div className="waitlist-card-actions">
-          {details.isDeleted ? (
-            <Button
-              leftIcon="refreshCw"
-              size="sm"
-              variant="secondary"
-              onClick={handleRestoreClick}
-            >
-              Восстановить
-            </Button>
-          ) : (
-            <>
-              <Button
-                leftIcon="messageSquare"
-                size="sm"
-                variant="ghost"
-                onClick={handleMessageClick}
-              >
-                Связаться
-              </Button>
-              <Button
-                leftIcon="calendarPlus"
-                size="sm"
-                variant="secondary"
-                onClick={handleBookClick}
-              >
-                Записать
-              </Button>
-            </>
-          )}
+      <div className="waitlist-card-primary">
+        <div className="waitlist-card-appointment">
+          <strong>{formatWaitlistDisplayDate(details.preferredDate)} · {details.preferredTimeFrom || formatWaitlistDisplayTime("", details.preferredTimeTo)}</strong>
+          <span>{details.preferredService || "Любая услуга"} · {details.durationMinutes} мин</span>
+          <span>{details.preferredMaster || "Любой мастер"}{!details.isSiteBooking && details.preferredTimeTo ? ` · до ${details.preferredTimeTo}` : ""}</span>
         </div>
-        <span className="waitlist-card-open-hint">
-          Детали <AppIcon name="chevronRight" size="xs" />
-        </span>
+        {details.bookedPrice !== null ? <div className="waitlist-card-price"><strong>{formatMoney(details.bookedPrice)}</strong><small>Цена заявки</small></div> : null}
       </div>
+      {urgency || details.clientComment ? <div className="waitlist-card-context">
+        {urgency ? <Badge size="sm" variant={urgency.tone}>{urgency.label}</Badge> : null}
+        {details.clientComment ? <p className="waitlist-card-note" title={details.clientComment}>{details.clientComment}</p> : null}
+      </div> : null}
+      {details.isDeleted || details.canBook ? <div className="waitlist-card-foot">
+        <div className="waitlist-card-actions">
+          {details.isDeleted ? <Button leftIcon="refreshCw" size="sm" variant="secondary" onClick={handleRestoreClick}>Восстановить</Button> : <>
+            <Button leftIcon="message" size="sm" variant="secondary" onClick={handleMessageClick}>Связаться</Button>
+            <Button leftIcon="calendarPlus" size="sm" variant="primary" onClick={handleBookClick}>{urgency?.rank === 0 ? "Подобрать время" : "Записать"}</Button>
+          </>}
+        </div>
+      </div> : null}
     </article>
   );
 });
@@ -190,6 +105,7 @@ function WaitlistPanel({
   onBook,
   onEdit,
   onMessage,
+  onMarkOffered,
   onRemove,
   onRestore,
   onAlertFocusHandled,
@@ -215,6 +131,8 @@ function WaitlistPanel({
     [waitlistEntries],
   );
 
+  const completedEntries = useMemo(() => waitlistEntries.filter(isWaitlistEntryCompleted), [waitlistEntries]);
+
   // Determine current active item for detail drawer
   const selectedEntry = useMemo(
     () => waitlistEntries.find((item) => item.id === selectedEntryId) || null,
@@ -228,7 +146,7 @@ function WaitlistPanel({
     );
     if (!focusedEntry) return;
     const timer = window.setTimeout(() => {
-      setFilter(isWaitlistEntryDeleted(focusedEntry) ? "deleted" : "all");
+      setFilter(isWaitlistEntryDeleted(focusedEntry) ? "deleted" : isWaitlistEntryCompleted(focusedEntry) ? "completed" : isWaitlistEntryBookable(focusedEntry) && focusedEntry.status === "offered" ? "offered" : "active");
       setSelectedEntryId(focusedEntry.id);
       onAlertFocusHandled?.();
     }, 0);
@@ -242,13 +160,15 @@ function WaitlistPanel({
         return offeredEntries;
       case "deleted":
         return deletedEntries;
+      case "completed":
+        return completedEntries;
       case "all":
         return allNonDeletedEntries;
       case "active":
       default:
-        return activeEntries;
+        return [...activeEntries].sort((a,b) => (getWaitlistUrgency(a)?.rank ?? 3) - (getWaitlistUrgency(b)?.rank ?? 3) || String(a.preferredDate || "9999").localeCompare(String(b.preferredDate || "9999")) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
     }
-  }, [filter, activeEntries, offeredEntries, deletedEntries, allNonDeletedEntries]);
+  }, [filter, activeEntries, offeredEntries, deletedEntries, allNonDeletedEntries, completedEntries]);
 
   const handleOpenDetails = useCallback((entry) => {
     setSelectedEntryId(entry.id);
@@ -265,9 +185,9 @@ function WaitlistPanel({
         <div className="waitlist-toolbar-top">
           <div className="waitlist-toolbar-title-group">
             <h2 className="waitlist-toolbar-title">Очередь заявок</h2>
-            {activeEntries.length > 0 ? (
+            {activeEntries.length + offeredEntries.length > 0 ? (
               <Badge size="sm" variant="danger">
-                {activeEntries.length}
+                {activeEntries.length + offeredEntries.length}
               </Badge>
             ) : null}
           </div>
@@ -286,13 +206,13 @@ function WaitlistPanel({
         </p>
 
         {/* 2. Filter Tabs Bar */}
-        <div className="waitlist-filters-bar" role="tablist">
+        <div className="waitlist-filters-bar" role="group" aria-label="Статусы заявок">
           <button
             className={`waitlist-filter-chip ${filter === "active" ? "is-active" : ""}`}
             type="button"
             onClick={() => setFilter("active")}
           >
-            <span>Активные</span>
+            <span>Новые</span>
             <span className="waitlist-filter-chip-count">{activeEntries.length}</span>
           </button>
           <button
@@ -300,8 +220,11 @@ function WaitlistPanel({
             type="button"
             onClick={() => setFilter("offered")}
           >
-            <span>Предложено</span>
+            <span>Ждём ответ</span>
             <span className="waitlist-filter-chip-count">{offeredEntries.length}</span>
+          </button>
+          <button className={`waitlist-filter-chip ${filter === "completed" ? "is-active" : ""}`} type="button" aria-label={`Обработанные ${completedEntries.length}`} onClick={() => setFilter("completed")}>
+            <span className="waitlist-tab-desktop">Обработанные</span><span className="waitlist-tab-mobile" aria-hidden="true">Готово</span><span className="waitlist-filter-chip-count">{completedEntries.length}</span>
           </button>
           <button
             className={`waitlist-filter-chip ${filter === "all" ? "is-active" : ""}`}
@@ -331,7 +254,7 @@ function WaitlistPanel({
           icon={filter === "deleted" ? "trash" : "clock"}
           title={
             filter === "active"
-              ? "Активных заявок пока нет"
+              ? "Нет новых заявок"
               : filter === "offered"
               ? "Нет заявок со статусом «Предложено»"
               : filter === "deleted"
@@ -369,6 +292,7 @@ function WaitlistPanel({
         onClose={handleCloseDetails}
         onEdit={onEdit}
         onMessage={onMessage}
+        onMarkOffered={onMarkOffered}
         onRemove={onRemove}
         onRestore={onRestore}
       />

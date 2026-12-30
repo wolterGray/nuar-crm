@@ -98,15 +98,15 @@ describe("waitlist", () => {
   it("parses site booking entry details correctly", () => {
     const rawEntry = {
       id: 101,
-      clientName: "Olha",
-      note: "Телефон: +48452402306\nEmail: nuar.contact@gmail.com\nКомментарий: Болит поясница\nЗаявка сайта: 6bbc321a-a163-470a-b558-25cf19ba370e",
+      clientName: "Test Client",
+      note: "Телефон: +48000000000\nEmail: customer@example.invalid\nКомментарий: Тестовый комментарий\nЗаявка сайта: 00000000-0000-4000-8000-000000000001",
       payload: {
         source: "site-booking",
-        clientPhone: "+48452402306",
-        clientEmail: "nuar.contact@gmail.com",
+        clientPhone: "+48000000000",
+        clientEmail: "customer@example.invalid",
         bookedPrice: 310,
         durationMinutes: 75,
-        siteBookingRequestId: "6bbc321a-a163-470a-b558-25cf19ba370e",
+        siteBookingRequestId: "00000000-0000-4000-8000-000000000001",
       },
       preferredDate: "2026-10-20",
       preferredMaster: "Max",
@@ -117,11 +117,11 @@ describe("waitlist", () => {
     };
 
     const parsed = parseWaitlistEntryDetails(rawEntry, []);
-    expect(parsed.clientName).toBe("Olha");
-    expect(parsed.clientPhone).toBe("+48452402306");
-    expect(parsed.clientEmail).toBe("nuar.contact@gmail.com");
-    expect(parsed.clientComment).toBe("Болит поясница");
-    expect(parsed.siteBookingRequestId).toBe("6bbc321a-a163-470a-b558-25cf19ba370e");
+    expect(parsed.clientName).toBe("Test Client");
+    expect(parsed.clientPhone).toBe("+48000000000");
+    expect(parsed.clientEmail).toBe("customer@example.invalid");
+    expect(parsed.clientComment).toBe("Тестовый комментарий");
+    expect(parsed.siteBookingRequestId).toBe("00000000-0000-4000-8000-000000000001");
     expect(parsed.source).toBe("site");
     expect(parsed.durationMinutes).toBe(75);
     expect(parsed.bookedPrice).toBe(310);
@@ -145,3 +145,38 @@ describe("waitlist", () => {
   });
 });
 
+
+describe("waitlist request safety", () => {
+  it("only opens a booking for an unresolved entry without a linked visit", async () => {
+    const {isWaitlistEntryBookable} = await import("./waitlist.js");
+    expect(isWaitlistEntryBookable({status:"active"})).toBe(true);
+    expect(isWaitlistEntryBookable({status:"offered"})).toBe(true);
+    for (const status of ["booked","closed","completed","deleted"]) expect(isWaitlistEntryBookable({status})).toBe(false);
+    expect(isWaitlistEntryBookable({status:"active",payload:{linkedCalendarEntryId:123}})).toBe(false);
+  });
+  it("never resolves an explicit client id via another client's matching name", () => {
+    const clients = [{id:1,name:"Same",phone:"111"},{id:2,name:"Same",phone:"222"}];
+    expect(parseWaitlistEntryDetails({clientId:2,clientName:"Same"},clients).clientPhone).toBe("222");
+    expect(parseWaitlistEntryDetails({clientId:3,clientName:"Same"},clients).linkedClient).toBeUndefined();
+    expect(parseWaitlistEntryDetails({clientName:"Same"},clients).linkedClient).toBeUndefined();
+    expect(parseWaitlistEntryDetails({note:"Комментарий: Позвонить позже"},[]).clientComment).toBe("Позвонить позже");
+    expect(parseWaitlistEntryDetails({status:"closed"},[]).statusBadge.label).toBe("Закрыта");
+  });
+  it("flags elapsed and today's requests in Warsaw without changing their status", async () => {
+    const {getWaitlistUrgency} = await import("./waitlist.js");
+    const now = new Date("2026-12-30T10:00:00Z");
+    const base={status:"active", preferredDate:"2026-12-30", payload:{source:"site-booking"}};
+    expect(getWaitlistUrgency({...base,preferredTimeFrom:"10:30"},now).label).toBe("Срок прошёл");
+    expect(getWaitlistUrgency({...base,preferredTimeFrom:"13:00"},now).label).toBe("Сегодня");
+    expect(getWaitlistUrgency({...base,status:"booked"},now)).toBeNull();
+    expect(getWaitlistUrgency({status:"active",createdAt:"2026-12-30T08:00:00Z"}, now).label).toBe("Требует внимания");
+  });
+  it("retains the booked client's id if another profile has the same name", async () => {
+    const {buildCalendarEntryFromForm} = await import("./calendarEntryForm.js");
+    const form = new FormData();
+    Object.entries({kind:"visit", date:"2026-12-30", time:"13:00",duration:"60", master:"A", client:"Same", serviceId:"1", amount:"200",payment:"Не указано"}).forEach(([key,value])=>form.set(key,value));
+    const result = buildCalendarEntryFromForm(form,{clientPackages:[],clientProfiles:[{id:1,name:"Same"},{id:2,name:"Same"}],createLocalId:()=>11,lockedWaitlistClientId:2,getCalendarServiceColor:()=>"",serviceCatalog:[{id:1,name:"Massage"}]});
+    expect(result.clientId).toBe(2);
+    expect(result.amount).toBe(200);
+  });
+});

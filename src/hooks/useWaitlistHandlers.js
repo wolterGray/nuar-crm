@@ -15,6 +15,8 @@ import {
   findWaitlistMatches,
   formatWaitlistSlotLabel,
   parseWaitlistEntryDetails,
+  isWaitlistEntryBookable,
+  isWaitlistEntryActive,
   personalizeWaitlistOfferTemplate,
 } from "../utils/waitlist.js";
 
@@ -40,6 +42,7 @@ export function useWaitlistHandlers({
   const [editingWaitlistEntry, setEditingWaitlistEntry] = useState(null);
   const [waitlistDefaults, setWaitlistDefaults] = useState(null);
   const restoringIdsRef = useRef(new Set());
+  const offeringIdsRef = useRef(new Set());
 
   const closeWaitlistModal = useCallback(() => {
     setWaitlistModalOpen(false);
@@ -232,6 +235,8 @@ export function useWaitlistHandlers({
 
   const markWaitlistOffered = useCallback(
     async (entry, slot) => {
+      if (!isWaitlistEntryActive(entry) || !isWaitlistEntryBookable(entry) || offeringIdsRef.current.has(entry.id)) return false;
+      offeringIdsRef.current.add(entry.id);
       const nextEntry = {
         updatedAt: entry.updatedAt,
         lastOfferedAt: new Date().toISOString(),
@@ -247,10 +252,13 @@ export function useWaitlistHandlers({
           message: error?.message || "Backend не принял предложение слота",
           persist: false,
         });
-        return;
+        return false;
+      } finally {
+        offeringIdsRef.current.delete(entry.id);
       }
 
       setWaitlistEntries((current) => applyWaitlistUpdate(current, savedEntry));
+      return true;
     },
     [pushNotification, setWaitlistEntries],
   );
@@ -286,7 +294,7 @@ export function useWaitlistHandlers({
   );
 
   const messageWaitlistClient = useCallback(
-    (entry, slot) => {
+    (entry) => {
       const client = clientProfiles.find(
         (item) => String(item.id) === String(entry.clientId),
       );
@@ -295,14 +303,13 @@ export function useWaitlistHandlers({
         return;
       }
 
-      void markWaitlistOffered(entry, slot);
+      // Opening the composer is not evidence that an offer was sent.
       openClientMessageTemplates(client);
       closeWaitlistOffer();
     },
     [
       clientProfiles,
       closeWaitlistOffer,
-      markWaitlistOffered,
       openClientMessageTemplates,
     ],
   );
@@ -358,20 +365,27 @@ export function useWaitlistHandlers({
   const bookWaitlistEntryFromPanel = useCallback(
     (entry, slot = null) => {
       const details = parseWaitlistEntryDetails(entry, clientProfiles);
+      if (!isWaitlistEntryBookable(entry)) {
+        pushNotification({title: "Заявка уже обработана", message: "Обновите очередь перед повторной записью.", persist: false});
+        return false;
+      }
+      if (!details.linkedClient?.id) {
+        pushNotification({title: "Не найден профиль клиента", message: "Проверьте связь заявки с карточкой клиента перед записью.", persist: false});
+        return false;
+      }
       const requestedServiceId = entry.payload?.serviceId ?? entry.serviceId;
       const preferredService = details.preferredService || slot?.service || "";
       const cleanServiceName = preferredService.toLowerCase().trim();
+      const namedServices = (serviceCatalog || []).filter((service) => String(service.name || "").trim().toLowerCase() === cleanServiceName);
       const matchedService = (serviceCatalog || []).find((service) => String(service.id) === String(requestedServiceId))
-        ?? (cleanServiceName && (serviceCatalog || []).find((service) => {
-          const name = String(service.name || "").toLowerCase().trim();
-          return name && (name === cleanServiceName || name.includes(cleanServiceName) || cleanServiceName.includes(name));
-        }));
+        ?? (namedServices.length === 1 ? namedServices[0] : null);
 
       openCreateCalendarEntry({
         amount: details.bookedPrice ?? "",
-        bookingChannel: details.siteBookingRequestId ? "Сайт" : undefined,
-        client: details.clientName,
-        clientId: details.linkedClient?.id || entry.clientId || null,
+        bookingChannel: details.isSiteBooking ? "Сайт" : undefined,
+        client: details.linkedClient.name,
+        clientId: details.linkedClient.id,
+        payment: "Не указано",
         date: slot?.date || entry.preferredDate || getTodayInput(),
         duration: details.durationMinutes,
         kind: "visit",
@@ -383,8 +397,9 @@ export function useWaitlistHandlers({
         waitlistEntryId: entry.id,
         waitlistUpdatedAt: entry.updatedAt,
       });
+      return true;
     },
-    [clientProfiles, openCreateCalendarEntry, serviceCatalog],
+    [clientProfiles, openCreateCalendarEntry, pushNotification, serviceCatalog],
   );
 
   const bookWaitlistClient = useCallback((entry, slot) => {

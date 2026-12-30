@@ -298,14 +298,16 @@ export default function AppModals({
         onClose={onCloseCalendarEntryModal}>
         <CalendarEntryForm
           calendarEntries={calendarEntries}
-          certificates={certificates}
-          clientPackages={clientPackages}
-          clients={clientProfiles}
+          certificates={calendarEntryDefaults.waitlistEntryId ? certificates.filter((item) => [item.clientId, item.recipientId].some((id) => id != null && String(id) === String(calendarEntryDefaults.clientId))) : certificates}
+          clientPackages={calendarEntryDefaults.waitlistEntryId ? clientPackages.filter((item) => item.clientId != null && String(item.clientId) === String(calendarEntryDefaults.clientId)) : clientPackages}
+          clients={calendarEntryDefaults.waitlistEntryId ? clientProfiles.filter((item) => String(item.id) === String(calendarEntryDefaults.clientId)) : clientProfiles}
           employees={activeEmployees}
           initialEntry={editingCalendarEntry}
           selectedAmount={calendarEntryDefaults.amount ?? ""}
           selectedClient={calendarEntryDefaults.client ?? ""}
+          selectedClientId={calendarEntryDefaults.clientId}
           selectedBookingChannel={calendarEntryDefaults.bookingChannel}
+          waitlistBooking={Boolean(calendarEntryDefaults.waitlistEntryId)}
           selectedDate={calendarEntryDefaults.date ?? defaultStatsDate}
           selectedDuration={calendarEntryDefaults.duration ?? 60}
           selectedKind={calendarEntryDefaults.kind ?? "visit"}

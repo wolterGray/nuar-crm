@@ -418,6 +418,7 @@ export function useCalendarActions({
       const formElement = eventOrForm.currentTarget ?? eventOrForm;
       const form = new FormData(formElement);
       const entry = buildCalendarEntryFromForm(form, {
+        lockedWaitlistClientId: calendarEntryDefaults?.waitlistEntryId ? calendarEntryDefaults.clientId : undefined,
         certificates,
         clientPackages,
         clientProfiles,
@@ -606,6 +607,7 @@ export function useCalendarActions({
     [
       appSettings,
       calendarEntries,
+      calendarEntryDefaults,
       certificates,
       clientPackages,
       clientProfiles,
