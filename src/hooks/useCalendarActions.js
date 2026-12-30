@@ -289,6 +289,12 @@ export function useCalendarActions({
               getVisitDiscountedAmount({amount, discount: entry.discount}),
             )
           : 0;
+      if (entry.payment === "Сертификат" && !entry.packageUsageId &&
+          (Math.round(certificateAmountUsed * 100) !== Math.round(getVisitDiscountedAmount({amount, discount: entry.discount}) * 100) ||
+           Number(certificate?.remainingBalance ?? 0) < Number(certificateAmountUsed))) {
+        pushNotification({title: "Недостаточно средств сертификата", message: "Проверьте согласованную стоимость и остаток; частичное списание без доплаты запрещено.", persist: false});
+        return;
+      }
       const visit = attachClientLink(clientProfiles, {
         id: createLocalId(),
         calendarEntryId: entry.id,

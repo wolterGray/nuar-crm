@@ -62,6 +62,7 @@ import {
   TASKS_STORAGE_KEY,
 } from "./utils/crmStorage.js";
 import {buildPaymentRows, filterPaymentRows} from "./utils/paymentRows.js";
+import {getCertificateSaleSummary} from "./utils/finance.js";
 import {buildEmployeeStats} from "./utils/employeeStats.js";
 import {openSupplyOrderUrl} from "./utils/supplyOrder.js";
 import {resolveColorTheme} from "./utils/colorTheme.js";
@@ -1091,13 +1092,9 @@ function App() {
       ),
     [clientPackages],
   );
-  const certificateSalesIncome = useMemo(
-    () =>
-      certificates.reduce(
-        (sum, certificate) => sum + (Number(certificate.nominal) || 0),
-        0,
-      ),
-    [certificates],
+  const certificateSalesSummary = useMemo(
+    () => getCertificateSaleSummary(visits, certificates),
+    [visits, certificates],
   );
 
   const paymentRows = useMemo(
@@ -2465,7 +2462,7 @@ function App() {
             calendarEntries={calendarEntries}
             calendarEntriesWithServiceColors={calendarEntriesWithServiceColors}
             calendarEntryModalOpen={calendarEntryModalOpen}
-            certificateSalesIncome={certificateSalesIncome}
+            certificateSalesSummary={certificateSalesSummary}
             certificates={certificates}
             changeSupplyStock={changeSupplyStock}
             clearAlertFocus={clearAlertFocus}

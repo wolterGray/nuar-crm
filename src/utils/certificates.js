@@ -4,6 +4,7 @@ import {toDisplayDate, toInputDate} from "./formatters.jsx";
 import {matchesClientRecord} from "./clientLinks.js";
 import {toFinanceNumber} from "./finance.js";
 import {toVisitNumber} from "./visits.jsx";
+import {getAssetBusinessDate, getAssetDateIssue} from "./assetSale.js";
 
 export const CERTIFICATE_ARCHIVED_STATUSES = new Set(["Погашен", "Просрочен", "Архив"]);
 
@@ -42,7 +43,7 @@ export const computeCertificateExpiryDate = (
   return toDisplayDate(shiftAppDate(baseDate, days));
 };
 
-export const isCertificateExpired = (certificate, today = getTodayInput()) => {
+export const isCertificateExpired = (certificate, today = getAssetBusinessDate()) => {
   const expiryInput = toInputDate(certificate?.expiryDate);
 
   if (!expiryInput) {
@@ -65,14 +66,13 @@ export const resolveCertificateStatus = (
   if (remaining <= 0) {
     return "Погашен";
   }
+  if (normalizedStatus === "Архив" || normalizedStatus === "Погашен") return normalizedStatus;
 
   if (isCertificateExpired({expiryDate})) {
     return "Просрочен";
   }
 
-  if (CERTIFICATE_ARCHIVED_STATUSES.has(normalizedStatus) && remaining > 0) {
-    return remaining < total ? "Частично" : "Активен";
-  }
+  if (normalizedStatus === "Просрочен") return normalizedStatus;
 
   if (remaining < total) {
     return "Частично";
@@ -91,16 +91,28 @@ export const syncCertificateStatus = (certificate) => ({
   ),
 });
 
-export const isArchivedCertificate = (certificate) => {
-  if (!certificate) {
-    return true;
-  }
-
-  return CERTIFICATE_ARCHIVED_STATUSES.has(String(certificate.status ?? ""));
+export const getCertificateStatusAt = (certificate, date = getAssetBusinessDate()) => {
+  if (!certificate) return "Активен";
+  const rawStatus = String(certificate.status ?? certificate.payload?.status ?? "Активен");
+  const status = ({active:"Активен", partial:"Частично", redeemed:"Погашен", archived:"Архив", expired:"Просрочен"})[rawStatus.toLowerCase()] ?? rawStatus;
+  const remaining = toFinanceNumber(certificate.remainingBalance ?? certificate.payload?.remainingBalance ?? certificate.nominal);
+  if (remaining <= 0) return "Погашен";
+  if (status === "Архив" || status === "Погашен") return status;
+  if (!["Активен", "Частично", "Просрочен"].includes(status)) return "Уточнить статус";
+  const issue = getAssetDateIssue(certificate, date);
+  if (issue === "expired" || status === "Просрочен") return "Просрочен";
+  if (issue === "not_purchased") return "Не начался";
+  if (issue === "invalid") return "Уточнить срок";
+  return remaining < toFinanceNumber(certificate.nominal ?? certificate.payload?.nominal) ? "Частично" : "Активен";
 };
 
-export const isActiveCertificate = (certificate) =>
-  !isArchivedCertificate(certificate);
+export const isArchivedCertificate = (certificate) =>
+  !certificate || CERTIFICATE_ARCHIVED_STATUSES.has(getCertificateStatusAt(certificate));
+
+export const isActiveCertificate = (certificate) => !isArchivedCertificate(certificate);
+
+export const isRedeemableCertificate = (certificate, date = getAssetBusinessDate()) =>
+  Boolean(certificate && ["Активен", "Частично"].includes(getCertificateStatusAt(certificate, date)));
 
 export const matchesCertificateClient = (certificate, clients = [], clientRef) => {
   if (
@@ -159,7 +171,7 @@ export const computeCertificateRedemptionAmount = (
     return 0;
   }
 
-  return Math.min(balance, amount);
+  return Math.round(Math.min(balance, amount) * 100) / 100;
 };
 
 export const getVisitCertificateAmountUsed = (visit, certificates = []) => {
@@ -231,9 +243,10 @@ export const getActiveCertificatesForClient = (
   certificates = [],
   clients = [],
   clientRef,
+  date = getAssetBusinessDate(),
 ) =>
   certificates.filter(
     (item) =>
-      isActiveCertificate(item) &&
+      isRedeemableCertificate(item, date) &&
       matchesCertificateClient(item, clients, clientRef),
   );

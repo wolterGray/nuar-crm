@@ -10,6 +10,7 @@ import {formatMoney, toDisplayDate} from "../utils/formatters.jsx";
 import {toFinanceNumber} from "../utils/finance.js";
 import {getPackageProgressLabel} from "../utils/packages.jsx";
 import {getTodayInput} from "../utils/dateHelpers.js";
+import {areAssetSaleDatesValid, parseSaleAmount} from "../utils/assetSale.js";
 import {
   createClient,
   deleteClient,
@@ -367,7 +368,7 @@ export function useClientHandlers({
   );
 
   const openCreateClientPackage = useCallback((clientName) => {
-    setEditingClientPackage(clientName ? { client: clientName } : null);
+    setEditingClientPackage(typeof clientName === "string" && clientName.trim() ? { client: clientName } : null);
     setClientPackageModalOpen(true);
   }, [setClientPackageModalOpen, setEditingClientPackage]);
 
@@ -392,15 +393,23 @@ export function useClientHandlers({
         return;
       }
 
-      const totalVisits =
-        Number(form.get("totalVisits")) ||
-        packageTemplate?.visitsCount ||
-        editingClientPackage?.totalVisits ||
-        0;
-      const remainingVisits = Number(form.get("remainingVisits")) || 0;
+      const editing = Boolean(editingClientPackage?.id);
+      const totalVisits = Number(form.get("totalVisits"));
+      const remainingVisits = Number(form.get("remainingVisits"));
+      const purchaseDate = String(form.get("purchaseDate") || "");
+      const expiryDate = String(form.get("expiryDate") || "");
+      const price = parseSaleAmount(form.get("price"));
+      const missingHistoricalPrice = editing && (editingClientPackage.price == null || editingClientPackage.price === "") && String(form.get("price") ?? "").trim() === "";
+      const dateChanged = !editing || toDisplayDate(purchaseDate) !== toDisplayDate(editingClientPackage?.purchaseDate) ||
+        toDisplayDate(expiryDate) !== toDisplayDate(editingClientPackage?.expiryDate);
+      if (!Number.isSafeInteger(totalVisits) || totalVisits <= 0 || !Number.isSafeInteger(remainingVisits) ||
+          remainingVisits < 0 || remainingVisits > totalVisits || (price == null && !missingHistoricalPrice) ||
+          (dateChanged && !areAssetSaleDatesValid(purchaseDate, expiryDate, !editing || Boolean(purchaseDate)))) {
+        pushNotification({title: "Проверьте данные пакета", message: "Укажите сумму, дату продажи, корректный срок и остаток визитов.", persist: false});
+        return;
+      }
       const payment = String(form.get("payment") ?? "Не указано");
       const isMixedPayment = payment === "Наличные + карта";
-      const price = Number(form.get("price")) || packageTemplate?.price || 0;
       const cashAmount = isMixedPayment
         ? Math.max(0, toFinanceNumber(form.get("cashAmount")))
         : 0;
@@ -424,21 +433,19 @@ export function useClientHandlers({
           : {}),
         client: form.get("client"),
         packageId: packageTemplate?.id ?? editingClientPackage?.packageId,
-        packageName:
-          packageTemplate?.name ?? editingClientPackage?.packageName ?? "",
-        service: packageTemplate?.service ?? editingClientPackage?.service ?? "",
-        master: form.get("master") || editingClientPackage?.master || "",
+        packageName: editing ? editingClientPackage?.packageName ?? packageTemplate?.name ?? "" : packageTemplate?.name ?? "",
+        service: editing ? editingClientPackage?.service ?? packageTemplate?.service ?? "" : packageTemplate?.service ?? "",
+        master: String(form.get("master") ?? ""),
+        ...(editingClientPackage?.employeeId && String(form.get("master") ?? "") === (editingClientPackage.master ?? "") ? {employeeId: editingClientPackage.employeeId} : {}),
         totalVisits,
-        remainingVisits: Math.min(remainingVisits, totalVisits),
+        remainingVisits,
         price,
-        purchaseDate: toDisplayDate(form.get("purchaseDate")),
+        purchaseDate: toDisplayDate(purchaseDate),
+        expiryDate: toDisplayDate(expiryDate),
         payment,
         cashAmount,
         cardAmount,
-        status: resolveClientPackageStatus(
-          Math.min(remainingVisits, totalVisits),
-          form.get("status"),
-        ),
+        status: remainingVisits <= 0 ? resolveClientPackageStatus(0) : String(form.get("status") || "Активен"),
       });
       let savedClientPackage;
 

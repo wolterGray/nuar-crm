@@ -3,17 +3,20 @@ import {motion} from "framer-motion";
 import {
   isActiveClientPackage,
   isArchivedClientPackage,
+  getPackageStatusAt,
+  isRedeemableClientPackage,
 } from "../../utils/clientPackages.js";
 import {
   getCertificateBalanceLabel,
   isActiveCertificate,
   isArchivedCertificate,
+  getCertificateStatusAt,
+  isRedeemableCertificate,
 } from "../../utils/certificates.js";
-import {formatMoney} from "../../utils/formatters.jsx";
+import {formatMoney, toDisplayDate} from "../../utils/formatters.jsx";
+import {getAssetDateInput} from "../../utils/assetSale.js";
 import {
   getPackageRemainingLabel,
-  getPackageUsedLabel,
-  getPackageUsedVisits,
 } from "../../utils/packages.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
 import PageHeader from "../ui/PageHeader.jsx";
@@ -64,12 +67,11 @@ function getClientPackageDisplay(item, packages = [], clients = []) {
     (typeof linkedPackage?.service === "string" && linkedPackage.service.trim()) ||
     "";
 
-  const price =
-    item.price !== undefined && item.price !== null && Number(item.price) > 0
-      ? Number(item.price)
-      : payload.price !== undefined && payload.price !== null && Number(payload.price) > 0
-        ? Number(payload.price)
-        : Number(linkedPackage?.price) || Number(item.price) || 0;
+  // A sold package keeps the recorded price, including an explicit zero. Never
+  // substitute the current template price for an old payment.
+  const recordedPrice = item.price ?? payload.price;
+  const price = recordedPrice != null && String(recordedPrice).trim() !== "" && Number.isFinite(Number(recordedPrice))
+    ? Number(recordedPrice) : null;
 
   return {client: clientName, packageName, service, price};
 }
@@ -119,9 +121,8 @@ function ClientPackageCard({
 }) {
   const display = getClientPackageDisplay(packageItem, packages, clients);
   const archived = isArchivedClientPackage(packageItem);
-  const progressLabel = archived
-    ? getPackageUsedLabel(packageItem)
-    : getPackageRemainingLabel(packageItem);
+  const status = getPackageStatusAt(packageItem);
+  const progressLabel = getPackageRemainingLabel(packageItem);
 
   const resolvedItem = {
     ...packageItem,
@@ -133,8 +134,7 @@ function ClientPackageCard({
   };
 
   const totalVisits = Math.max(Number(packageItem.totalVisits) || 1, 1);
-  const usedVisits = getPackageUsedVisits(packageItem);
-  const percentUsed = Math.min(100, Math.max(0, Math.round((usedVisits / totalVisits) * 100)));
+  const percentRemaining = Math.min(100, Math.max(0, Math.round((Number(packageItem.remainingVisits) || 0) / totalVisits * 100)));
 
   return (
     <article className={`package-card client-package-card ${archived ? "is-archived" : ""}`}>
@@ -167,25 +167,26 @@ function ClientPackageCard({
         <div className="package-card-progress-header">
           <span className="package-card-progress-label">
             <AppIcon name="calendar" size="xs" />
-            <span>{archived ? "Использовано" : "Осталось визитов"}</span>
+            <span>Осталось визитов</span>
           </span>
           <span className="package-card-progress-counter">{progressLabel}</span>
         </div>
-        <div className="package-card-progress-track" role="progressbar" aria-valuenow={percentUsed} aria-valuemin="0" aria-valuemax="100">
+        <div className="package-card-progress-track" role="progressbar" aria-label="Остаток визитов" aria-valuenow={percentRemaining} aria-valuemin="0" aria-valuemax="100">
           <div
             className="package-card-progress-fill"
-            style={{width: `${percentUsed}%`}}
+            style={{width: `${percentRemaining}%`}}
           />
         </div>
       </div>
 
       <div className="package-card-footer">
         <div className="package-card-cost-block">
-          <span className="package-card-cost-label">Стоимость</span>
-          <strong className="package-card-price">{formatMoney(display.price)}</strong>
+          <span className="package-card-cost-label">Продано за</span>
+          <strong className="package-card-price">{display.price == null ? "—" : formatMoney(display.price)}</strong>
+          <small className="asset-card-date">{packageItem.expiryDate ? `До ${toDisplayDate(packageItem.expiryDate) || "уточнить"}` : "Без срока"} · {packageItem.purchaseDate ? `Продан ${toDisplayDate(packageItem.purchaseDate) || "—"}` : "Дата продажи не указана"}</small>
         </div>
-        <span className={`package-status-pill ${packageItem.status === "Активен" ? "is-active" : ""}`}>
-          {packageItem.status || "Активен"}
+        <span className={`package-status-pill ${status === "Активен" ? "is-active" : "is-unavailable"}`}>
+          {status}
         </span>
       </div>
     </article>
@@ -203,6 +204,7 @@ function CertificateCard({
 }) {
   const display = getCertificateDisplay(certificate, clients);
   const archived = isArchivedCertificate(certificate);
+  const status = getCertificateStatusAt(certificate);
   const remainingBalance = certificate.remainingBalance !== undefined ? certificate.remainingBalance : display.balance;
   const nominal = certificate.nominal !== undefined ? certificate.nominal : display.nominal;
 
@@ -217,8 +219,7 @@ function CertificateCard({
   };
 
   const safeNominal = Math.max(Number(nominal) || 1, 1);
-  const usedAmount = Math.max(0, safeNominal - Number(remainingBalance));
-  const percentUsed = Math.min(100, Math.max(0, Math.round((usedAmount / safeNominal) * 100)));
+  const percentRemaining = Math.min(100, Math.max(0, Math.round((Number(remainingBalance) || 0) / safeNominal * 100)));
 
   return (
     <article className={`package-card certificate-card ${archived ? "is-archived" : ""}`}>
@@ -235,11 +236,7 @@ function CertificateCard({
             <span className="package-recipient-tag">
               Получатель: {display.recipient}
             </span>
-          ) : (
-            <span className="package-expiry-tag">
-              До {certificate.expiryDate || "—"}
-            </span>
-          )}
+          ) : null}
         </div>
         {canManage ? <RowActionsMenu
           itemId={certificate.id}
@@ -254,14 +251,14 @@ function CertificateCard({
         <div className="package-card-progress-header">
           <span className="package-card-progress-label">
             <AppIcon name="creditCard" size="xs" />
-            <span>{archived ? "Использовано" : "Остаток баланса"}</span>
+            <span>Остаток баланса</span>
           </span>
           <span className="package-card-progress-counter">{getCertificateBalanceLabel(certificate)}</span>
         </div>
-        <div className="package-card-progress-track" role="progressbar" aria-valuenow={percentUsed} aria-valuemin="0" aria-valuemax="100">
+        <div className="package-card-progress-track" role="progressbar" aria-label="Остаток баланса" aria-valuenow={percentRemaining} aria-valuemin="0" aria-valuemax="100">
           <div
             className="package-card-progress-fill"
-            style={{width: `${percentUsed}%`}}
+            style={{width: `${percentRemaining}%`}}
           />
         </div>
       </div>
@@ -270,9 +267,10 @@ function CertificateCard({
         <div className="package-card-cost-block">
           <span className="package-card-cost-label">Номинал</span>
           <strong className="package-card-price">{formatMoney(nominal)}</strong>
+          <small className="asset-card-date">{certificate.expiryDate ? `До ${toDisplayDate(certificate.expiryDate) || "уточнить"}` : "Без срока"} · {certificate.purchaseDate ? `Продан ${toDisplayDate(certificate.purchaseDate) || "—"}` : "Дата продажи не указана"}</small>
         </div>
-        <span className={`package-status-pill ${certificate.status === "Активен" ? "is-active" : ""}`}>
-          {certificate.status || "Активен"}
+        <span className={`package-status-pill ${["Активен", "Частично"].includes(status) ? "is-active" : "is-unavailable"}`}>
+          {status}
         </span>
       </div>
     </article>
@@ -326,7 +324,7 @@ function PackageTemplateCard({
         </div>
         <div>
           <span>Срок</span>
-          <strong>{packageItem.validityDays} дн.</strong>
+          <strong>{Number(packageItem.validityDays) > 0 ? `${packageItem.validityDays} дн.` : "Без срока"}</strong>
         </div>
         <div>
           <span>Статус</span>
@@ -342,56 +340,17 @@ function PackagesKpiGrid({
   clientPackagesCount,
   packageSalesIncome,
   certificatesCount,
-  certificateSalesIncome,
+  certificateSalesSummary,
   activeCertificateBalance,
   remainingVisits,
   isMobile,
 }) {
   const stats = [
-    {
-      label: "Пакетов продано",
-      val: clientPackagesCount,
-      icon: "package",
-      tone: "accent",
-    },
-    ...(canViewSalonStats
-      ? [
-          {
-            label: "Доход от пакетов",
-            val: formatMoney(packageSalesIncome),
-            icon: "banknote",
-            tone: "success",
-          },
-        ]
-      : []),
-    {
-      label: "Сертиф. продано",
-      val: certificatesCount,
-      icon: "gift",
-      tone: "info",
-    },
-    ...(canViewSalonStats
-      ? [
-          {
-            label: "Доход от сертиф.",
-            val: formatMoney(certificateSalesIncome),
-            icon: "wallet",
-            tone: "success",
-          },
-        ]
-      : []),
-    {
-      label: "Остаток сертиф.",
-      val: formatMoney(activeCertificateBalance),
-      icon: "sparkles",
-      tone: "warning",
-    },
-    {
-      label: "Визитов в пакетах",
-      val: remainingVisits,
-      icon: "calendarClock",
-      tone: "cyan",
-    },
+    {label: "Продано пакетов", val: clientPackagesCount, helper: canViewSalonStats ? formatMoney(packageSalesIncome) : "", icon: "package", tone: "accent"},
+    {label: canViewSalonStats ? "Продано сертификатов" : "Карточки сертификатов", val: canViewSalonStats ? certificateSalesSummary.count : certificatesCount,
+      helper: canViewSalonStats ? `${formatMoney(certificateSalesSummary.income)} по журналу` : "", icon: "gift", tone: "info"},
+    {label: "Доступно визитов", val: remainingVisits, icon: "calendarClock", tone: "cyan"},
+    {label: "Доступный баланс", val: formatMoney(activeCertificateBalance), icon: "wallet", tone: "warning"},
   ];
 
   return (
@@ -404,6 +363,7 @@ function PackagesKpiGrid({
           <div className="packages-summary-copy">
             <span className="packages-summary-label">{item.label}</span>
             <strong className="packages-summary-value">{item.val}</strong>
+            {item.helper ? <small className="asset-kpi-helper">{item.helper}</small> : null}
           </div>
         </div>
       ))}
@@ -420,7 +380,7 @@ function PackagesPage({
   clientProfiles = [],
   clients = [],
   certificates = [],
-  certificateSalesIncome,
+  certificateSalesSummary = {count: 0, income: 0, unlinkedCards: 0, unlinkedSales: 0},
   onAdd,
   onEdit,
   onDelete,
@@ -520,14 +480,16 @@ function PackagesPage({
     [archivedCertificates, allClients],
   );
 
-  const remainingVisits = activeClientPackages.reduce(
+  const remainingVisits = activeClientPackages.filter((item) => isRedeemableClientPackage(item)).reduce(
     (sum, packageItem) => sum + (Number(packageItem.remainingVisits) || 0),
     0,
   );
-  const activeCertificateBalance = activeCertificates.reduce(
+  const activeCertificateBalance = activeCertificates.filter((item) => isRedeemableCertificate(item)).reduce(
     (sum, certificate) => sum + (Number(certificate.remainingBalance) || 0),
     0,
   );
+
+  const undatedPackages = clientPackages.filter((item) => !getAssetDateInput(item.purchaseDate ?? item.payload?.purchaseDate)).length;
 
   const filterByQuery = useCallback((values, fields) => {
     const query = search.trim().toLowerCase();
@@ -767,11 +729,20 @@ function PackagesPage({
         clientPackagesCount={clientPackages.length}
         packageSalesIncome={packageSalesIncome}
         certificatesCount={certificates.length}
-        certificateSalesIncome={certificateSalesIncome}
+        certificateSalesSummary={certificateSalesSummary}
         activeCertificateBalance={activeCertificateBalance}
         remainingVisits={remainingVisits}
         isMobile={isMobile}
       />
+
+      {canViewSalonStats && (certificateSalesSummary.unlinkedCards > 0 || certificateSalesSummary.unlinkedSales > 0 || undatedPackages > 0) ? (
+        <aside className="asset-reconciliation-note" aria-label="Проверка учёта">
+          <strong>Требует сверки</strong>
+          {certificateSalesSummary.unlinkedCards > 0 ? <span>Карточек без операции продажи: {certificateSalesSummary.unlinkedCards}. Номинал не включён в выручку.</span> : null}
+          {certificateSalesSummary.unlinkedSales > 0 ? <span>Продаж сертификатов без карточки: {certificateSalesSummary.unlinkedSales}.</span> : null}
+          {undatedPackages > 0 ? <span>Пакетов без корректной даты продажи: {undatedPackages}. Проверьте отчёты по периодам.</span> : null}
+        </aside>
+      ) : null}
 
       {/* 4. Main Board Content */}
       <div className="packages-board">

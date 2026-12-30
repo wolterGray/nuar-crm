@@ -1,9 +1,9 @@
-import {useMemo, useState} from "react";
+import {useMemo, useRef, useState} from "react";
 import {paymentMethods} from "../constants/paymentMethods.js";
 import ClientAutocomplete from "./ClientAutocomplete.jsx";
-import {generateCertificateCode} from "../utils/certificates.js";
+import {computeCertificateExpiryDate, generateCertificateCode, getCertificateStatusAt} from "../utils/certificates.js";
 import {toInputDate} from "../utils/formatters.jsx";
-import {getTodayInput} from "../utils/dateHelpers.js";
+import {getAssetBusinessDate} from "../utils/assetSale.js";
 import {Button, Field, Input, Select, Textarea} from "./ui/index.js";
 
 const certificatePaymentMethods = paymentMethods.filter(
@@ -21,8 +21,22 @@ function CertificateForm({
     certificate?.validityDays ?? 365,
   );
   const [selectedPayment, setSelectedPayment] = useState(
-    certificate?.payment ?? "Наличные",
+    certificate?.payment ?? "Не указано",
   );
+  const editing = Boolean(certificate?.id);
+  const [purchaseDate, setPurchaseDate] = useState(toInputDate(certificate?.purchaseDate) || (editing ? "" : getAssetBusinessDate()));
+  const [expiryOverride, setExpiryOverride] = useState(editing ? toInputDate(certificate?.expiryDate) : null);
+  const expiryDate = expiryOverride ?? toInputDate(computeCertificateExpiryDate(purchaseDate, validityDays));
+  const submitLock = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSaving(true);
+    try { await onSubmit?.(event); }
+    finally { submitLock.current = false; setSaving(false); }
+  };
   const generatedCode = useMemo(
     () =>
       certificate?.code ??
@@ -33,7 +47,7 @@ function CertificateForm({
   return (
     <section className="panel package-form-panel package-form-sheet-root">
       <h2>{certificate ? "Редактировать сертификат" : "Продать сертификат"}</h2>
-      <form className="catalog-form" onSubmit={onSubmit}>
+      <form className="catalog-form asset-sale-form" onSubmit={submit}>
         <Field
           description={!certificate ? "Код генерируется автоматически при продаже." : undefined}
           label="Код сертификата">
@@ -58,6 +72,7 @@ function CertificateForm({
           <ClientAutocomplete
             clients={clients}
             defaultValue={certificate?.recipient ?? certificate?.client ?? ""}
+            name="recipient"
             id="certificate-recipient-options"
             placeholder="Если пусто — совпадает с покупателем"
           />
@@ -66,6 +81,7 @@ function CertificateForm({
           <Field label="Номинал">
             <Input
               name="nominal"
+              type="number" min="0.01" step="0.01" inputMode="decimal"
               defaultValue={certificate?.nominal ?? ""}
               placeholder="500"
               required
@@ -75,6 +91,7 @@ function CertificateForm({
             <Field label="Остаток">
               <Input
                 name="remainingBalance"
+                type="number" min="0" step="0.01" inputMode="decimal" required
                 defaultValue={certificate?.remainingBalance ?? ""}
                 placeholder="0"
               />
@@ -83,9 +100,10 @@ function CertificateForm({
             <Field label="Срок действия, дней">
               <Input
                 name="validityDays"
+                type="number" min="1" step="1"
                 value={validityDays}
                 placeholder="365"
-                onChange={(event) => setValidityDays(event.target.value)}
+                onChange={(event) => {setValidityDays(event.target.value); setExpiryOverride(null);}}
               />
             </Field>
           )}
@@ -95,16 +113,19 @@ function CertificateForm({
             <Input
               name="purchaseDate"
               type="date"
-              defaultValue={
-                toInputDate(certificate?.purchaseDate) || getTodayInput()
-              }
+              value={purchaseDate}
+              required={!editing}
+              onChange={(event) => setPurchaseDate(event.target.value)}
             />
           </Field>
           <Field label="Срок действия">
             <Input
               name="expiryDate"
               type="date"
-              defaultValue={toInputDate(certificate?.expiryDate)}
+              value={expiryDate}
+              min={purchaseDate || undefined}
+              required={!editing}
+              onChange={(event) => setExpiryOverride(event.target.value)}
             />
           </Field>
         </div>
@@ -114,6 +135,7 @@ function CertificateForm({
               name="payment"
               value={selectedPayment}
               onChange={(event) => setSelectedPayment(event.target.value)}>
+              {selectedPayment && !certificatePaymentMethods.includes(selectedPayment) ? <option value={selectedPayment}>{selectedPayment}</option> : null}
               {certificatePaymentMethods.map((method) => (
                 <option key={method}>{method}</option>
               ))}
@@ -122,6 +144,7 @@ function CertificateForm({
           <Field label="Кто продал">
             <Select name="master" defaultValue={certificate?.master ?? ""}>
               <option value="">Не указан</option>
+              {certificate?.master && !employees.some((employee) => employee.name === certificate.master) ? <option value={certificate.master}>{certificate.master} (история)</option> : null}
               {employees.map((employee) => (
                 <option key={employee.id} value={employee.name}>
                   {employee.name}
@@ -149,8 +172,8 @@ function CertificateForm({
           </div>
         )}
         {certificate ? (
-          <Field label="Статус">
-            <Select name="status" defaultValue={certificate?.status ?? "Активен"}>
+          <Field label="Статус" description="Для продления измените срок действия и выберите активный статус.">
+            <Select name="status" defaultValue={["Активен", "Частично", "Погашен", "Просрочен", "Архив"].includes(getCertificateStatusAt(certificate)) ? getCertificateStatusAt(certificate) : certificate.status ?? "Активен"}>
               <option>Активен</option>
               <option>Частично</option>
               <option>Погашен</option>
@@ -170,6 +193,7 @@ function CertificateForm({
         <Button
           className="crm-primary-action package-form-submit"
           size="lg"
+          isLoading={saving}
           type="submit"
           variant="primary">
           {certificate ? "Сохранить сертификат" : "Продать сертификат"}

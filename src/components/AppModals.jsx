@@ -237,7 +237,7 @@ export default function AppModals({
         isOpen={clientPackageModalOpen}
         labelledBy="client-package-modal-title"
         title={
-          editingClientPackage
+          editingClientPackage?.id
             ? "Редактировать остаток"
             : "Продать пакет клиенту"
         }

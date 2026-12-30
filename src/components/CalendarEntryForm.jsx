@@ -5,7 +5,7 @@ import {zodResolver} from "@hookform/resolvers/zod";
 import {Controller, useForm, useWatch} from "react-hook-form";
 import {z} from "zod";
 import {getUpcomingBirthday} from "../utils/clientAlerts.js";
-import {isActiveClientPackage} from "../utils/clientPackages.js";
+import {isRedeemableClientPackage} from "../utils/clientPackages.js";
 import {getActiveCertificatesForClient} from "../utils/certificates.js";
 import ClientAutocomplete from "./ClientAutocomplete.jsx";
 import {paymentMethods} from "../constants/paymentMethods.js";
@@ -512,7 +512,7 @@ function CalendarEntryForm({
     clientPackages.filter(
       (item) =>
         matchesClientRecord(item, clients, clientName) &&
-        isActiveClientPackage(item),
+        isRedeemableClientPackage(item, date),
     );
   const applyClientTemplate = (clientName) => {
     const previousVisit = findPreviousVisit(clientName);
@@ -596,6 +596,7 @@ function CalendarEntryForm({
     certificates,
     clients,
     client,
+    date,
   );
   const isSplitPayment = payment === "Наличные + карта";
   const splitCashAmount = useMemo(() => toVisitNumber(cashAmount), [cashAmount]);
@@ -623,12 +624,13 @@ function CalendarEntryForm({
     const activePackages = clientPackages.filter(
       (item) =>
         matchesClientRecord(item, clients, client) &&
-        isActiveClientPackage(item),
+        isRedeemableClientPackage(item, date),
     );
     const activeCertificates = getActiveCertificatesForClient(
       certificates,
       clients,
       client,
+      date,
     );
     const clientRecords = [...visits, ...calendarEntries].filter(
       (visit) =>
@@ -687,6 +689,7 @@ function CalendarEntryForm({
     clientExists,
     clientPackages,
     clients,
+    date,
     initialEntry,
     insightsNow,
     kind,
@@ -721,6 +724,16 @@ function CalendarEntryForm({
       if (waitlistBooking && getWaitlistUrgency({status: "active", preferredDate: values.date, preferredTimeFrom: values.time, payload: {source:"site-booking"}})?.rank === 0) {
         setError("time", {type:"manual", message:"Этот срок уже прошёл. Выберите новые дату и время."});
         return;
+      }
+      if (values.kind === "visit" && values.payment === "Пакет" &&
+          !packageOptions.some((item) => String(item.id) === String(values.packageUsageId)) &&
+          !(initialEntry?.status === "completed" && String(initialEntry.packageUsageId) === String(values.packageUsageId))) {
+        setError("packageUsageId", {type: "manual", message: "Выберите действующий пакет со свободным остатком."}); return;
+      }
+      if (values.kind === "visit" && values.payment === "Сертификат" &&
+          !certificateOptions.some((item) => String(item.id) === String(values.certificateUsageId)) &&
+          !(initialEntry?.status === "completed" && String(initialEntry.certificateUsageId) === String(values.certificateUsageId))) {
+        setError("certificateUsageId", {type: "manual", message: "Выберите действующий сертификат."}); return;
       }
       onSubmit(form);
     })(event);
@@ -1208,6 +1221,7 @@ function CalendarEntryForm({
                   Пакет клиента
                   <Select {...register("packageUsageId")} aria-invalid={Boolean(errors.packageUsageId)} className="w-full">
                     <option value="">Выберите пакет</option>
+                    {initialEntry?.status === "completed" && initialEntry.packageUsageId && !packageOptions.some((item) => String(item.id) === String(initialEntry.packageUsageId)) ? <option value={initialEntry.packageUsageId}>Пакет завершённого визита</option> : null}
                     {packageOptions.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.packageName} · будет {getPlannedPackageLabel(item)}
@@ -1222,6 +1236,7 @@ function CalendarEntryForm({
                   Сертификат
                   <Select {...register("certificateUsageId")} aria-invalid={Boolean(errors.certificateUsageId)} className="w-full">
                     <option value="">Выберите сертификат</option>
+                    {initialEntry?.status === "completed" && initialEntry.certificateUsageId && !certificateOptions.some((item) => String(item.id) === String(initialEntry.certificateUsageId)) ? <option value={initialEntry.certificateUsageId}>Сертификат завершённого визита</option> : null}
                     {certificateOptions.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.code} · остаток {item.remainingBalance} zł
