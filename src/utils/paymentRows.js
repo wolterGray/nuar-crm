@@ -1,5 +1,5 @@
 import {toDisplayDate} from "./formatters.jsx";
-import {isCalendarVisitPlanned} from "./calendarVisitStatus.js";
+import {getCalendarVisitDisplayStatus, isCalendarVisitPlanned} from "./calendarVisitStatus.js";
 import {toVisitNumber} from "./visits.jsx";
 
 export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = [], suppliedNow = new Date()) => {
@@ -23,6 +23,7 @@ export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = 
       calendarEntryId: entry.id,
       date: toDisplayDate(entry.date),
       status: isPlanned ? entry.status : "completed",
+      displayStatus: getCalendarVisitDisplayStatus(entry, now),
       extra: toVisitNumber(entry.extra),
       tip: toVisitNumber(entry.tip),
       debt: toVisitNumber(entry.debt),
@@ -80,6 +81,10 @@ export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = 
         : visit.paidAmount ?? "",
       note: entry.note || visit.note || "",
       status: entry.status === "completed" ? "completed" : visit.status,
+      displayStatus: getCalendarVisitDisplayStatus(entry, now),
+      profileClientId: hasValue(entry.clientId) && hasValue(visit.clientId) && String(entry.clientId) !== String(visit.clientId)
+        ? null
+        : (hasValue(entry.clientId) ? entry.clientId : visit.clientId),
     };
   });
 

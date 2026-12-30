@@ -4,6 +4,8 @@ import {
   formatMoney,
   toDisplayDate,
 } from "../../utils/formatters.jsx";
+import {findClientById, findClientByName} from "../../utils/clientLinks.js";
+import {getTodayInput} from "../../utils/dateHelpers.js";
 import { getVisitTotal } from "../../utils/visits.jsx";
 import {buildClientAppointmentRecords, makeClientIdentityResolver, matchesLifecycleClient, summarizeClientLifecycle} from "../../utils/clientLifecycle.js";
 import { buildClientQualityReport } from "../../utils/clientQuality.js";
@@ -189,7 +191,7 @@ function ClientsPage({
     onAddVisit?.({
       client: client.name,
       clientId: client.id,
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayInput(),
       kind: "visit",
     });
   }, [onAddVisit]);
@@ -247,7 +249,7 @@ function ClientsPage({
               amount: entry.amount || journalVisit?.amount || "",
               duration: entry.duration || journalVisit?.duration || 60,
               master: record.master || "",
-              payment: entry.payment || journalVisit?.payment || "Наличные",
+              payment: "Не указано",
               service: entry.service || journalVisit?.service || "",
               serviceId: entry.serviceId || journalVisit?.serviceId || "",
             },
@@ -345,18 +347,15 @@ function ClientsPage({
       return undefined;
     }
 
-    const client =
-      clientsData.find(
-        (item) =>
-          String(item.id) === String(alertFocus.entityId) ||
-          item.name === alertFocus.entityId,
-      ) ?? null;
+    const client = findClientById(clientsData, alertFocus.entityId) ??
+      findClientByName(clientsData, alertFocus.entityId) ?? null;
 
     const setupTimer = window.setTimeout(() => {
       if (client) {
         setSelectedClientId(client.id);
         setDrawerClient(client);
         setIsDrawerOpen(true);
+        onAlertFocusHandled?.();
       }
 
       document
@@ -669,13 +668,13 @@ function ClientsPage({
                   handleDrawerAction(() => onAddVisit?.(visitDefaults));
                 }}
                 onClose={handleCloseDrawer}
-                onDeleteClient={(c) => {
+                onDeleteClient={onDeleteClient ? (c) => {
                   handleCloseDrawer();
-                  onDeleteClient?.(c);
-                }}
-                onEditClient={(client) => {
-                  handleDrawerAction(() => onEditClient?.(client));
-                }}
+                  onDeleteClient(c);
+                } : undefined}
+                onEditClient={onEditClient ? (client) => {
+                  handleDrawerAction(() => onEditClient(client));
+                } : undefined}
                 onMessageClient={(client) => {
                   handleDrawerAction(() => handleMessageClient(client));
                 }}

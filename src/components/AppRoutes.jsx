@@ -175,6 +175,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onEditVisit={props.editPaymentRow}
             onFilterChange={props.onPaymentFilterChange}
             onOpenCalendarIssue={props.openCalendarIssue}
+            onOpenClient={hasPermission(user, PERMISSIONS.CLIENTS_VIEW) ? props.openClientFromJournal : undefined}
             onResetFilters={props.onPaymentFiltersReset}
             onToggleActionMenu={props.setOpenPaymentActionMenuId}
           />
