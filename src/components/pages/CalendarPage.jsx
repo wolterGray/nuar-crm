@@ -1,4 +1,4 @@
-import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
+import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
 import PageHeader from "../PageHeader.jsx";
@@ -78,9 +78,9 @@ const getInitialCalendarDate = () => {
 
 const toMobileWeekday = (date) =>
   new Intl.DateTimeFormat("ru-RU", {
-    weekday: "long",
+    weekday: "short",
     day: "numeric",
-    month: "long",
+    month: "short",
   }).format(new Date(`${date}T12:00:00`));
 
 const toClockTime = (minutes) =>
@@ -114,27 +114,10 @@ const getEntryServiceLabel = (entry) => {
 const isEntryPointerTarget = (target) =>
   Boolean(target?.closest?.(".schedule-entry, .nuar-calendar-entry-block"));
 
-const isEntryEnded = (entry, selectedDate, now) => {
-  if (entry.kind !== "visit") {
-    return false;
-  }
-
-  if (["completed", "cancelled", "no_show"].includes(entry.status)) {
-    return true;
-  }
-
-  const entryDateValue = normalizeCalendarEntryDate(entry.date || selectedDate);
-  const entryDate = new Date(`${entryDateValue}T12:00:00`);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  if (entryDate < today) {
-    return true;
-  }
-
-  return entryDate.getTime() === today.getTime() &&
-    toMinutes(entry.time) + Number(entry.duration || 0) <=
-      now.getHours() * 60 + now.getMinutes();
-};
+const isEntryEnded = (entry, selectedDate, now) =>
+  entry.kind === "visit" && ["completed", "cancelled", "no_show", "needs_closing"].includes(
+    getCalendarVisitDisplayStatus(entry, now, selectedDate),
+  );
 
 const isEntryActive = (entry, selectedDate, now) =>
   entry.kind === "visit" && !isEntryEnded(entry, selectedDate, now);
@@ -145,6 +128,8 @@ const statusLabels = {
   completed: "Окончен",
   no_show: "Не пришёл",
   cancelled: "Отменён",
+  needs_closing: "Не закрыт",
+  in_progress: "Идёт сейчас",
 };
 
 const employeeAccentPalette = ["#e11d2e", "#7aa2ff", "#88e071", "#ff5f5f", "#a78bfa", "#38bdf8"];
@@ -931,6 +916,8 @@ return (
             <button
               className={`${isSelected ? "selected" : ""} ${today ? "today" : ""}`}
               data-date={date}
+              aria-label={toMobileWeekday(date)}
+              aria-pressed={isSelected}
               key={date}
               type="button"
               onClick={() => {
@@ -1200,6 +1187,7 @@ return (
                             : entry;
                         const ended = isEntryEnded(entry, selectedDate, now);
                         const activeVisit = isEntryActive(entry, selectedDate, now);
+                        const displayStatus = getCalendarVisitDisplayStatus(entry, now, selectedDate);
                         const top =
                           ((toMinutes(entry.time) - visualStartMinutes) / minutesInDay) *
                           gridHeight;
@@ -1277,12 +1265,8 @@ return (
                                 ) : null;
                               })()}
                               {entry.kind === "visit" && (
-                                <b className="nuar-calendar-status-pill">
-                                  {["no_show", "cancelled"].includes(entry.status)
-                                    ? statusLabels[entry.status]
-                                    : ended
-                                    ? "Окончен"
-                                    : statusLabels[entry.status] || statusLabels.scheduled}
+                                <b className={`nuar-calendar-status-pill is-${displayStatus.replaceAll("_", "-")}`}>
+                                  {statusLabels[displayStatus] || statusLabels.scheduled}
                                 </b>
                               )}
                             </div>

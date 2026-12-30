@@ -497,6 +497,11 @@ function TodayPage({
     const now = new Date();
     return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
   });
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
   const openVisitMenuRef = useRef(null);
   const { isMobile } = useBreakpoint();
 
@@ -514,12 +519,13 @@ function TodayPage({
         employees,
         // Для сегодняшней даты берём реальное время: от него зависят свободные окна,
         // «ближайшие визиты» и незакрытые визиты. Для других дат — полдень выбранного дня.
-        now: selectedDate === getInputDate() ? new Date() : new Date(`${selectedDate}T12:00:00`),
+        now: selectedDate === getInputDate() ? clock : new Date(`${selectedDate}T12:00:00`),
         supplies,
         tasks,
         visits,
       }),
     [
+      clock,
       alertSummary,
       alerts,
       appSettings,

@@ -1,5 +1,5 @@
 import {getEntryMasters} from "../../utils/parallelVisits.js";
-import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
+import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {useMemo, useState} from "react";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
@@ -46,22 +46,9 @@ const formatTitle = (value, realToday) => {
 const STATUS_LABELS = {
   confirmed: "Подтверждён",
   completed: "Завершён",
-  in_progress: "Идет сейчас",
+  in_progress: "Идёт сейчас",
   needs_closing: "Не закрыт",
   scheduled: "Запланирован",
-};
-
-const getVisitStatus = (entry, isRealToday, nowMinutes) => {
-  const status = String(entry.status ?? "scheduled") || "scheduled";
-  if (status === "completed") return "completed";
-  if (isRealToday) {
-    const start = getTimeMinutes(entry.time ?? entry.startTime);
-    const end = getVisitEndMinutes(entry);
-    if (nowMinutes >= end) return "needs_closing";
-    if (nowMinutes >= start) return "in_progress";
-  }
-
-  return status === "confirmed" ? "confirmed" : "scheduled";
 };
 
 const getEndTime = (entry) => {
@@ -214,8 +201,8 @@ function TodayMobile({
     : dashboard.todayVisits;
 
   const nextVisitId = useMemo(() => {
-    const now = new Date();
-    const currentMinutes = isRealToday ? now.getHours() * 60 + now.getMinutes() : -1;
+    if (selectedDate < realToday) return null;
+    const currentMinutes = isRealToday ? nowMinutes : -1;
     const candidate = visits
       .filter((entry) => !FINISHED_STATUSES.includes(String(entry.status ?? "")))
       .filter((entry) => getVisitEndMinutes(entry) > currentMinutes)
@@ -226,7 +213,7 @@ function TodayMobile({
       )[0];
 
     return candidate ? getVisitId(candidate) : null;
-  }, [isRealToday, visits]);
+  }, [isRealToday, nowMinutes, realToday, selectedDate, visits]);
 
   const attentionItems = dashboard.actionItems;
   const attentionSummary = useMemo(
@@ -302,7 +289,7 @@ function TodayMobile({
               aria-label="Выбранная дата"
               type="date"
               value={selectedDate}
-              onChange={(event) => onChangeDate(0, event.target.value)}
+              onChange={(event) => { if (event.target.value) onChangeDate(0, event.target.value); }}
             />
           </label>
           <div className="tm-bell">
@@ -317,7 +304,7 @@ function TodayMobile({
       </button>
 
       <section className="tm-metrics-grid" aria-label="Показатели дня">
-        {/* Карточка 1: Проведено визитов с прогресс-баром */}
+        {/* Карточка 1: Закрыто визитов с прогресс-баром */}
         <button className="tm-metric-card" type="button" onClick={onOpenCalendar}>
           <div className="tm-metric-val">
             <strong>{completedVisits}</strong>
@@ -325,8 +312,8 @@ function TodayMobile({
           </div>
           <div className="tm-metric-body">
             <div className="tm-metric-labels">
-              <span className="tm-metric-label-main">Проведено</span>
-              <span className="tm-metric-label-sub">из запланированных</span>
+              <span className="tm-metric-label-main">Закрыто</span>
+              <span className="tm-metric-label-sub">визитов</span>
             </div>
             <div className="tm-metric-progress">
               <div
@@ -346,15 +333,9 @@ function TodayMobile({
             <div className="tm-metric-bottom-row">
               <div className="tm-metric-labels">
                 <span className="tm-metric-label-main">Получено</span>
-                <span className="tm-metric-label-sub">сегодня</span>
+                <span className="tm-metric-label-sub">{isRealToday ? "сегодня" : "за день"}</span>
               </div>
-              <span className="tm-metric-icon" aria-hidden="true">
-                <svg fill="none" height="12" viewBox="0 0 14 12" width="14">
-                  <rect fill="currentColor" height="5" rx="1" width="2.5" x="1" y="7" />
-                  <rect fill="currentColor" height="8.5" rx="1" width="2.5" x="5.75" y="3.5" />
-                  <rect fill="currentColor" height="12" rx="1" width="2.5" x="10.5" y="0" />
-                </svg>
-              </span>
+
             </div>
           </div>
         </button>
@@ -368,11 +349,9 @@ function TodayMobile({
             <div className="tm-metric-bottom-row">
               <div className="tm-metric-labels">
                 <span className="tm-metric-label-main">Свободно</span>
-                <span className="tm-metric-label-sub">{mastersWithSlots > 1 ? "в среднем" : "сегодня"}</span>
+                <span className="tm-metric-label-sub">{mastersWithSlots > 1 ? "в среднем" : "за день"}</span>
               </div>
-              <span className="tm-metric-icon" aria-hidden="true">
-                <AppIcon name="clock" size="xs" />
-              </span>
+
             </div>
           </div>
         </div>
@@ -435,6 +414,7 @@ function TodayMobile({
             <button
               className={`tm-chip ${selectedEmployees.length ? "" : "is-active"}`}
               type="button"
+              aria-pressed={!selectedEmployees.length}
               onClick={() => setSelectedEmployees([])}
             >
               Все
@@ -444,7 +424,8 @@ function TodayMobile({
                 className={`tm-chip ${selectedEmployees.includes(employee) ? "is-active" : ""}`}
                 key={employee}
                 type="button"
-                onClick={() => toggleEmployee(employee)}
+                aria-pressed={selectedEmployees.includes(employee)}
+              onClick={() => toggleEmployee(employee)}
               >
                 {employee}
               </button>
@@ -457,7 +438,7 @@ function TodayMobile({
             {visits.map((entry) => {
               const id = getVisitId(entry);
               const menuOpen = openVisitMenuId === id;
-              const status = getVisitStatus(entry, isRealToday, nowMinutes);
+              const status = getCalendarVisitDisplayStatus(entry, nowDate, selectedDate);
               const isNextOrCurrent = status === "in_progress" || id === nextVisitId;
 
               const clientName = entry.client || "Без клиента";
@@ -470,30 +451,21 @@ function TodayMobile({
               const detailParts = [];
               if (clientTag) detailParts.push(clientTag);
               if (durationLabel) detailParts.push(durationLabel);
-              if (!clientTag && entry.master && selectedEmployees.length === 0) {
-                detailParts.push(entry.master);
-              }
+              const masters = getEntryMasters(entry).filter(Boolean);
+              if (masters.length) detailParts.push(masters.join(" + "));
               const detailsLine = detailParts.join(" • ") || entry.master || "";
 
               return (
                 <article
                   className={`tm-visit-card is-${status} ${isNextOrCurrent ? "is-next" : ""}`}
                   key={id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onEditVisit?.(entry)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      onEditVisit?.(entry);
-                    }
-                  }}
                 >
-                  <div className="tm-visit-time">
+                  <button className="tm-visit-open" type="button" onClick={() => onEditVisit?.(entry)}>
+                  <span className="tm-visit-time">
                     <strong>{entry.time}</strong>
                     <small>{getEndTime(entry)}</small>
-                  </div>
-                  <div className="tm-visit-main">
+                  </span>
+                  <span className="tm-visit-main">
                     <strong title={clientName}>{clientName}</strong>
                     <span className="tm-visit-service" title={serviceName}>
                       {serviceName}
@@ -503,19 +475,20 @@ function TodayMobile({
                         {detailsLine}
                       </small>
                     ) : null}
-                  </div>
-                  <div className="tm-visit-side">
-                    <div className="tm-visit-side-top">
-                      <span className={`tm-status-pill is-${status}`}>
-                        {STATUS_LABELS[status]}
-                      </span>
+                  </span>
+                  <span className="tm-visit-side">
+                    {entry.amount ? <strong className="tm-visit-price">{formatMoney(entry.amount)}</strong> : null}
+                    <span className={`tm-status-pill is-${status}`}>{STATUS_LABELS[status]}</span>
+                  </span>
+                  </button>
                       <div
                         className="tm-visit-menu"
                         ref={menuOpen ? openVisitMenuRef : null}
                         onClick={(event) => event.stopPropagation()}
                       >
                         <button
-                          aria-label="Действия с визитом"
+                          aria-label={`Действия с визитом ${clientName}`}
+                          aria-expanded={menuOpen}
                           className="tm-menu-trigger"
                           type="button"
                           onClick={() => setOpenVisitMenuId(menuOpen ? null : id)}
@@ -552,11 +525,6 @@ function TodayMobile({
                           </div>
                         ) : null}
                       </div>
-                    </div>
-                    {entry.amount ? (
-                      <strong className="tm-visit-price">{formatMoney(entry.amount)}</strong>
-                    ) : null}
-                  </div>
                 </article>
               );
             })}

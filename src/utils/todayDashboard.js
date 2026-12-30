@@ -249,7 +249,7 @@ export const buildTodayDashboard = ({
     priorityAlerts,
     scheduleQuality,
     snapshot: {
-      completedVisits: todayStats.completedAppointments.length,
+      completedVisits: todayVisits.filter((entry) => entry.status === "completed").length,
       debtAmount: todayStats.debtAmount,
       debtVisits: todayStats.debtVisits.length,
       received: todayStats.receivedRevenue,

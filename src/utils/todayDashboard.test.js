@@ -143,6 +143,19 @@ describe("todayDashboard", () => {
     expect(dashboard.forecastRevenue).toBe(900);
   });
 
+  it("counts closed calendar visits rather than financial records, including a pair only once", () => {
+    const date = getTodayInput();
+    const calendarEntries = [
+      {id: "closed", date, kind: "visit", status: "completed", time: "09:00", duration: 60, master: "A", parallelEmployees: [{name: "A"}, {name: "B"}]},
+      {id: "unclosed", date, kind: "visit", status: "scheduled", time: "11:00", duration: 60, master: "A"},
+      {id: "cancelled", date, kind: "visit", status: "cancelled", time: "13:00", duration: 60, master: "A"},
+      {id: "reserve", date, kind: "reserved", time: "14:00", duration: 60, master: "A"},
+    ];
+    const dashboard = buildTodayDashboard({calendarEntries, now: new Date(`${date}T11:30:00`)});
+    expect(dashboard.snapshot.completedVisits).toBe(1);
+    expect(dashboard.snapshot.scheduledVisits).toBe(2);
+  });
+
   it("surfaces unclosed past visits as critical action items", () => {
     const dashboard = buildTodayDashboard({
       alertSummary: {},

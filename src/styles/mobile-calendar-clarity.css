@@ -1,0 +1,21 @@
+/* The mobile schedule keeps the existing geometry and drag/drop behavior. */
+@media (max-width: 767px) {
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-mobile-header .client-alert-button.notification-trigger { width:44px !important; height:44px !important; min-width:44px !important; min-height:44px !important; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-mobile-date-picker > span { font-size: 14px; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-time-axis strong { font-size: 12px !important; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-master-header strong { font-size: 14px; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-master-header > span { font-size: 11px; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block:not(.is-compact) { padding: 5px 6px; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block:not(.is-compact) .nuar-calendar-entry-title { font-size: 13px; line-height: 1.15; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block:not(.is-compact) .nuar-calendar-entry-time,
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block:not(.is-compact) .nuar-calendar-entry-service,
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block:not(.is-compact) .nuar-calendar-entry-money { font-size: 11px; line-height: 1.15; margin-top: 2px; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-service { color: var(--color-text-muted); }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-status-pill { font-size: 10px; line-height: 1.1; letter-spacing: 0; text-transform: none; }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-status-pill.is-needs-closing { color: var(--color-warning); background: var(--status-warning-bg); }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-status-pill.is-in-progress { color: var(--color-success); background: var(--status-success-bg); }
+  .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-entry-block .nuar-calendar-entry-trigger { border: 0; box-shadow: none; background: transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    .tm-page *, .mobile-page-container[data-mobile-page="calendar"] .mobile-calendar-week button { transition: none; }
+  }
+}
