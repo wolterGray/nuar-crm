@@ -309,7 +309,7 @@ function PayoutDetail({payout, onClose}) {
                 <strong>{formatDateTime(earning)} · {service}</strong>
                 <p>{client}</p>
                 <small>
-                  Клиент {formatMoney(earning.actualPrice)} · {toMoneyNumber(earning.commissionPercent)}% · сотруднику {formatMoney(earning.amount)}
+                  Основа {formatMoney(earning.actualPrice)} · {toMoneyNumber(earning.commissionPercent)}% · сотруднику {formatMoney(earning.amount)}
                 </small>
               </article>
             );

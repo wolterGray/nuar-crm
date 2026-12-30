@@ -484,7 +484,7 @@ describe("employee earning calculations", () => {
         service: "Masaż dla dwojga",
         status: "completed",
       },
-    });
+    }, [], {catalogPairRates: false});
 
     expect(snapshots).toHaveLength(2);
     expect(snapshots.map((snapshot) => snapshot.employeeId)).toEqual([7, 8]);

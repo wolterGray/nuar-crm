@@ -1,5 +1,7 @@
 const { Prisma } = require('@prisma/client');
 const {isOwnerCompensation} = require('../utils/employeeCompensation');
+const {resolvePairPayrollBasis} = require('../domain/pairPayrollBasis');
+const {normalizeEmployeeName} = require('../utils/employeeScope');
 const {
   getDayCloseDiscountedAmount,
   getDayCloseServiceReceivedAmount,
@@ -309,7 +311,7 @@ const resolveSecondaryMasterForPair = async (tx, primaryMasterName = '') => {
   return fallbackEmp || allEmployees.find((emp) => !primaryEmp || emp.id !== primaryEmp.id) || null;
 };
 
-const normalizeVisitParticipants = async (tx, visitPayload = {}) => {
+const normalizeVisitParticipants = async (tx, visitPayload = {}, {allowLegacyPairInference = true} = {}) => {
   const rawParticipants = Array.isArray(visitPayload.parallelEmployees)
     ? visitPayload.parallelEmployees
     : Array.isArray(visitPayload.employees)
@@ -368,7 +370,7 @@ const normalizeVisitParticipants = async (tx, visitPayload = {}) => {
     Boolean(secondaryMaster) ||
     isPairService(serviceName);
 
-  if (isPair && participants.length === 1 && tx) {
+  if (isPair && participants.length === 1 && tx && allowLegacyPairInference) {
     const secondaryEmp = await resolveSecondaryMasterForPair(tx, participants[0].name);
     if (secondaryEmp) {
       participants.push({
@@ -434,13 +436,44 @@ const buildEmployeeEarningSnapshot = async (tx, visit) => {
   return snapshots[0] ?? null;
 };
 
-const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = []) => {
+const resolveExactPairEmployee = async (tx, participant) => {
+  const name = normalizeEmployeeName(participant.name);
+  if (participant.employeeId) {
+    const employee = await tx.employee.findUnique({where: {id: Number(participant.employeeId)}});
+    const aliases = Array.isArray(employee?.payload?.aliases) ? employee.payload.aliases : [];
+    return employee && (!name || [employee.name, ...aliases].map(normalizeEmployeeName).includes(name)) ? employee : null;
+  }
+  if (!name) return null;
+  const employees = await tx.employee.findMany();
+  const matches = employees.filter((employee) => {
+    const aliases = Array.isArray(employee?.payload?.aliases) ? employee.payload.aliases : [];
+    return [employee.name, ...aliases].map(normalizeEmployeeName).includes(name);
+  });
+  return matches.length === 1 ? matches[0] : null;
+};
+
+const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {catalogPairRates = true} = {}) => {
   const visitPayload = getVisitPayloadForDayClose(visit);
   if (!isCompletedEarningEligibleVisit(visitPayload)) {
     return [];
   }
 
-  const { participantCount, participants } = await normalizeVisitParticipants(tx, visitPayload);
+  const useIndividualPairRates = catalogPairRates && isPairService(visitPayload.service);
+  const { participantCount, participants } = await normalizeVisitParticipants(tx, visitPayload, {
+    allowLegacyPairInference: !useIndividualPairRates,
+  });
+  if (useIndividualPairRates && participants.length !== 2) {
+    throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
+  }
+  // Load the CRM catalogue only when the new pair needs a new earning. Existing
+  // pair bases remain snapshots even when the customer price or catalogue changes.
+  let pairServices;
+  const resolveIndividualBasis = async (employee, existing, commissionPercent) => {
+    if (existing?.actualPrice != null) return normalizeDecimal(existing.actualPrice);
+    if (commissionPercent.isZero()) return normalizeDecimal(0);
+    pairServices ??= tx.service.findMany();
+    return normalizeDecimal(resolvePairPayrollBasis(await pairServices, employee, visitPayload.duration ?? visitPayload.durationMinutes));
+  };
   const totalActualPrice = await resolveActualPriceForEarning(tx, visitPayload);
   const totalParticipantShares = participants.reduce(
     (total, participant) =>
@@ -456,8 +489,11 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = []) =
 
   const snapshots = await Promise.all(
     participants.map(async (participant) => {
-      const employee = await resolveEmployeeForVisitParticipant(tx, participant, visit, visitPayload);
+      const employee = useIndividualPairRates
+        ? await resolveExactPairEmployee(tx, participant)
+        : await resolveEmployeeForVisitParticipant(tx, participant, visit, visitPayload);
       if (!employee) {
+        if (useIndividualPairRates) throw Object.assign(new Error('Не удалось определить мастера парного массажа.'), {status: 422});
         return null;
       }
       const existing = existingEarnings.find((earning) => Number(earning.employeeId) === Number(employee.id));
@@ -466,8 +502,9 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = []) =
       const commissionPercent = existing
         ? validateCommissionPercent({commissionRate: existing.commissionPercent})
         : validateCommissionPercent(employee);
-      const actualPrice =
-        participant.shareAmount && totalParticipantShares.gt(0)
+      const actualPrice = useIndividualPairRates
+        ? await resolveIndividualBasis(employee, existing, commissionPercent)
+        : participant.shareAmount && totalParticipantShares.gt(0)
           ? normalizeDecimal(
               decimal(totalActualPrice)
                 .mul(decimal(participant.shareAmount))
@@ -487,6 +524,9 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = []) =
     }),
   );
 
+  if (useIndividualPairRates && new Set(snapshots.map((snapshot) => snapshot.employeeId)).size !== 2) {
+    throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
+  }
   return snapshots.filter(Boolean);
 };
 
@@ -553,7 +593,8 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
     include: EMPLOYEE_EARNING_INCLUDE,
     orderBy: { id: 'asc' },
   });
-  const snapshots = await buildEmployeeEarningSnapshots(tx, visit, existing);
+  // Legacy repair jobs must not recalculate historic rows using today's price list.
+  const snapshots = await buildEmployeeEarningSnapshots(tx, visit, existing, {catalogPairRates: !skipPaidConflicts});
 
   if (snapshots.length === 0) {
     if (existing.some((earning) => earning.payoutId)) {
