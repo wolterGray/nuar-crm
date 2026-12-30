@@ -1,3 +1,4 @@
+import {useState} from "react";
 import AppIcon from "../../ui/AppIcon.jsx";
 import Button from "../../ui/Button.jsx";
 import IconButton from "../../ui/IconButton.jsx";
@@ -7,29 +8,29 @@ export default function ClientQualityPanel({
   onClose,
   onEditClient,
   onOpenClient,
+  onCompare,
 }) {
-  const topMissing = [
-    ...report.missingPhone.map((client) => ({
-      client,
-      label: "Нет телефона",
-      type: "phone",
-    })),
-    ...report.missingSource.map((client) => ({
-      client,
-      label: "Нет источника",
-      type: "source",
-    })),
-    ...report.missingMessageLanguage.map((client) => ({
-      client,
-      label: "Нет языка SMS",
-      type: "lang",
-    })),
-  ].slice(0, 5);
-
-  const duplicateGroups = [
-    ...report.duplicatePhones.map((group) => ({ ...group, type: "phone" })),
-    ...report.duplicateNames.map((group) => ({ ...group, type: "name" })),
-  ].slice(0, 4);
+  const [showAllMissing,setShowAllMissing] = useState(false);
+  const missingById = new Map();
+  for (const [clients,label] of [[report.missingPhone,"Нет телефона"],[report.missingSource,"Нет источника"],[report.missingMessageLanguage,"Нет языка SMS"]]) {
+    for (const client of clients) {
+      const row = missingById.get(client.id) ?? {client, labels:[]};
+      row.labels.push(label);
+      missingById.set(client.id,row);
+    }
+  }
+  const missingItems=[...missingById.values()];
+  const topMissing=(showAllMissing ? missingItems : missingItems.slice(0,5)).map(row=>({...row,label:row.labels.join(" · ")}));
+  const groups = new Map();
+  for (const [list,type] of [[report.duplicatePhones,"phone"],[report.duplicateNames,"name"]]) {
+    for (const group of list) {
+      const key=group.clients.map(c=>String(c.id)).sort().join(":");
+      const item=groups.get(key) ?? {...group,key,types:[]};
+      item.types.push(type);
+      groups.set(key,item);
+    }
+  }
+  const duplicateGroups=[...groups.values()];
 
   const isGoodHealth = report.score >= 90;
 
@@ -122,7 +123,7 @@ export default function ClientQualityPanel({
             <div className="quality-action-col-header">
               <AppIcon name="edit3" size="xs" />
               <span>Быстро заполнить профили</span>
-              <span className="col-count">({report.missingPhone.length + report.missingSource.length})</span>
+              <span className="col-count">({missingItems.length})</span>
             </div>
 
             {topMissing.length > 0 ? (
@@ -153,6 +154,7 @@ export default function ClientQualityPanel({
                     </Button>
                   </div>
                 ))}
+                {missingItems.length>5 && <Button variant="ghost" size="sm" onClick={()=>setShowAllMissing(v=>!v)}>{showAllMissing ? "Свернуть" : `Показать все (${missingItems.length})`}</Button>}
               </div>
             ) : (
               <p className="quality-empty-notice">Все важные контакты заполнены.</p>
@@ -164,7 +166,7 @@ export default function ClientQualityPanel({
             <div className="quality-action-col-header">
               <AppIcon name="users" size="xs" />
               <span>Возможные дубликаты</span>
-              <span className="col-count">({report.duplicatePhones.length + report.duplicateNames.length})</span>
+              <span className="col-count">({duplicateGroups.length})</span>
             </div>
 
             {duplicateGroups.length > 0 ? (
@@ -182,15 +184,15 @@ export default function ClientQualityPanel({
                           </span>
                         </div>
                         <span className="quality-item-tag text-amber-400">
-                          {group.type === "phone" ? "Одинаковый телефон" : "Одинаковое имя"} · {group.clients.length} записи
+                          {group.types.length===2 ? "Одинаковые телефон и имя" : group.types.includes("phone") ? "Одинаковый телефон" : "Одинаковое имя"} · {group.clients.length} записи
                         </span>
                       </div>
                       <Button
                         size="sm"
                         variant="subtle"
                         className="quality-action-btn"
-                        onClick={() => onOpenClient(firstClient)}>
-                        <span>Открыть</span>
+                        onClick={() => onCompare ? onCompare(group) : onOpenClient(firstClient)}>
+                        <span>{onCompare ? "Сравнить" : "Открыть"}</span>
                       </Button>
                     </div>
                   );

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
-const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
+const { requirePermission, requireOwner, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const {
   clientSelect,
@@ -136,6 +136,28 @@ router.post('/clients', requirePermission(PERMISSIONS.CLIENTS_MANAGE), async (re
   }
 });
 
+// Compare and merge are deliberately owner-only, even for staff with client edit access.
+const {loadClientMergePlan, applyClientMerge, publicPreview} = require('../services/clientMergeService');
+router.get('/clients/merge-preview', requireOwner, async (req, res) => {
+  try {
+    const plan = await runSerializableTransaction(tx => loadClientMergePlan(tx, req.query));
+    res.json({success:true,data:publicPreview(plan)});
+  } catch (error) {
+    const {status,message} = getHttpErrorResponse(error);
+    res.status(status).json({success:false,error:message});
+  }
+});
+router.post('/clients/merge', requireOwner, async (req, res) => {
+  try {
+    const {replayed,result} = await executeIdempotentMutation(prisma, req, 'merge-client',
+      tx => applyClientMerge(tx, req, req.body), {runTransaction:runSerializableTransaction});
+    if (replayed) res.set('Idempotency-Replayed','true');
+    res.json({success:true,data:result});
+  } catch (error) {
+    const {status,message} = getHttpErrorResponse(error);
+    res.status(status).json({success:false,error:message});
+  }
+});
 router.get('/clients/:id', requirePermission(PERMISSIONS.CLIENTS_VIEW), async (req, res) => {
   const id = Number(req.params.id);
   try {

@@ -37,3 +37,18 @@ describe("client duplicate detection", () => {
     expect(candidates[0].reasons).toContain("похожее имя");
   });
 });
+
+describe("safe duplicate warnings", () => {
+  it("flags an exact name before another ambiguous profile is created", () => {
+    const [match] = findClientDuplicateCandidates([{id:1,name:"Demo",phone:"555000111"}],{name:"Demo",phone:"555000222"});
+    expect(match.reasons).toContain("точное имя");
+    expect(match.isBlocking).toBe(true);
+  });
+  it("matches email case-insensitively and normalizes international prefixes", () => {
+    const [match] = findClientDuplicateCandidates([{id:1,name:"Demo",email:"demo@example.invalid",phone:"0048 555 000 111"}],{name:"Demo C",email:"DEMO@example.invalid",phone:"555000111"});
+    expect(match.reasons).toEqual(expect.arrayContaining(["email","телефон"]));
+    expect(match.isBlocking).toBe(true);
+    expect(normalizeClientPhone("555 ••• 11")).toBe("");
+    expect(normalizeClientPhone("+123456789")).not.toBe(normalizeClientPhone("123456789"));
+  });
+});

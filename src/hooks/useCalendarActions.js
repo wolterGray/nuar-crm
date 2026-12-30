@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from "react";
-import {attachClientLink} from "../utils/clientLinks.js";
+import {attachClientLink,findClientById,findClientByName} from "../utils/clientLinks.js";
 import {
   buildCalendarEntryFromForm,
   buildJournalVisitUpdateFromEntry,
@@ -916,11 +916,7 @@ export function useCalendarActions({
 
   const remindCalendarClient = useCallback(
     (entry) => {
-      const client = clientProfiles.find(
-        (item) =>
-          (entry.clientId && String(item.id) === String(entry.clientId)) ||
-          item.name === entry.client,
-      );
+      const client = entry.clientId ? findClientById(clientProfiles,entry.clientId) : findClientByName(clientProfiles,entry.client);
 
       if (!client) {
         return;

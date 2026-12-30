@@ -9,7 +9,7 @@ import {isRedeemableClientPackage} from "../utils/clientPackages.js";
 import {getActiveCertificatesForClient} from "../utils/certificates.js";
 import ClientAutocomplete from "./ClientAutocomplete.jsx";
 import {paymentMethods} from "../constants/paymentMethods.js";
-import {matchesClientRecord} from "../utils/clientLinks.js";
+import {matchesClientRecord,findClientById,findClientByName,normalizeClientName} from "../utils/clientLinks.js";
 import {getPackagePlannedProgressLabel} from "../utils/packages.jsx";
 import {isParallelService} from "../utils/parallelVisits.js";
 import {isServiceAssignedToEmployee} from "../utils/serviceAssignments.js";
@@ -196,6 +196,7 @@ function CalendarEntryForm({
     Boolean(initialEntry),
   );
   const [creatingClient, setCreatingClient] = useState(false);
+  const [pickedClientId,setPickedClientId] = useState(initialEntry?.clientId ?? selectedClientId ?? null);
   const [insightsNow] = useState(() => new Date());
   const quotedSitePrice = waitlistBooking && selectedBookingChannel === "Сайт" && Number(selectedAmount) > 0;
   const skipInitialPricingRef = useRef(Boolean(initialEntry));
@@ -457,6 +458,10 @@ function CalendarEntryForm({
     return Math.max(0, autoFinalPrice - chargedAmount);
   }, [autoFinalPrice, chargedAmount, paidAmount]);
   const clientQuery = normalizeClientLookup(client);
+  const pickedProfile = findClientById(clients,pickedClientId);
+  const currentProfile = pickedProfile && normalizeClientName(pickedProfile.name)===normalizeClientName(client)
+    ? pickedProfile : findClientByName(clients,client);
+  const clientRef = currentProfile ?? client;
   const clientMatches = useMemo(() => {
     if (!clientQuery) return [];
     return clients.filter((item) => getClientLookupText(item).includes(clientQuery));
@@ -585,17 +590,18 @@ function CalendarEntryForm({
       const savedClient = await onCreateClient(nextClientName);
       if (savedClient?.name) {
         setFormValue("client", savedClient.name, { shouldValidate: false });
-        applyClientTemplate(savedClient.name);
+        setPickedClientId(savedClient.id);
+        applyClientTemplate(savedClient);
       }
     } finally {
       setCreatingClient(false);
     }
   };
-  const packageOptions = getAvailablePackagesForClient(client);
+  const packageOptions = getAvailablePackagesForClient(clientRef);
   const certificateOptions = getActiveCertificatesForClient(
     certificates,
     clients,
-    client,
+    clientRef,
     date,
   );
   const isSplitPayment = payment === "Наличные + карта";
@@ -617,26 +623,23 @@ function CalendarEntryForm({
       return null;
     }
 
-    const selectedClient =
-      clients.find((item) => item.name === client) ??
-      clients.find((item) => matchesClientRecord({client}, clients, item)) ??
-      null;
+    const selectedClient = currentProfile;
     const activePackages = clientPackages.filter(
       (item) =>
-        matchesClientRecord(item, clients, client) &&
+        matchesClientRecord(item, clients, clientRef) &&
         isRedeemableClientPackage(item, date),
     );
     const activeCertificates = getActiveCertificatesForClient(
       certificates,
       clients,
-      client,
+      clientRef,
       date,
     );
     const clientRecords = [...visits, ...calendarEntries].filter(
       (visit) =>
         (!waitlistBooking || String(visit.clientId ?? "") === String(selectedClientId ?? "")) &&
         visit.kind !== "reserved" &&
-        matchesClientRecord(visit, clients, client) &&
+        matchesClientRecord(visit, clients, clientRef) &&
         (!initialEntry || visit.id !== initialEntry.id),
     );
     const pastVisits = clientRecords
@@ -657,7 +660,7 @@ function CalendarEntryForm({
         return (
           entry.kind === "visit" &&
           (!waitlistBooking || String(entry.clientId ?? "") === String(selectedClientId ?? "")) &&
-          matchesClientRecord(entry, clients, client) &&
+          matchesClientRecord(entry, clients, clientRef) &&
           (!initialEntry || entry.id !== initialEntry.id) &&
           Number.isFinite(timestamp) &&
           timestamp > insightsNow.getTime() &&
@@ -685,7 +688,8 @@ function CalendarEntryForm({
   }, [
     calendarEntries,
     certificates,
-    client,
+    clientRef,
+    currentProfile,
     clientExists,
     clientPackages,
     clients,
@@ -723,6 +727,10 @@ function CalendarEntryForm({
     handleSubmit((values) => {
       if (waitlistBooking && getWaitlistUrgency({status: "active", preferredDate: values.date, preferredTimeFrom: values.time, payload: {source:"site-booking"}})?.rank === 0) {
         setError("time", {type:"manual", message:"Этот срок уже прошёл. Выберите новые дату и время."});
+        return;
+      }
+      if (values.kind === "visit" && !waitlistBooking && !currentProfile && clients.filter(c=>normalizeClientName(c.name)===normalizeClientName(values.client)).length>1) {
+        setError("client",{type:"manual",message:"Есть несколько клиентов с таким именем. Выберите нужную карточку из списка."});
         return;
       }
       if (values.kind === "visit" && values.payment === "Пакет" &&
@@ -777,6 +785,7 @@ function CalendarEntryForm({
               ) : (
                 <ClientAutocomplete
                   clients={clients}
+                  distinguishClients
                   id="calendar-client-options"
                   name={field.name}
                   required
@@ -784,16 +793,17 @@ function CalendarEntryForm({
                   onChange={(event) => {
                     const nextClient = event.target.value;
                     field.onChange(nextClient);
+                    const profile = findClientById(clients,event.target.clientId) ?? findClientByName(clients,nextClient);
+                    setPickedClientId(profile?.id ?? null);
                     setClientTemplateApplied(false);
-                    if (clients.some((item) => item.name === nextClient)) {
-                      applyClientTemplate(nextClient);
-                    }
+                    if (profile) applyClientTemplate(profile);
                   }}
                 />
               )}
             />
             <FieldError message={errors.client?.message} />
           </label>
+          <input type="hidden" name="clientId" value={waitlistBooking ? selectedClientId ?? "" : currentProfile?.id ?? ""}/>
           {waitlistBooking ? <p className="text-xs text-muted-foreground">Клиент связан с заявкой. После сохранения заявка станет обработанной.</p> : null}
           {!waitlistBooking && client && !clientExists && clientMatches.length === 0 && (
             <div className="flex items-center justify-between calendar-info-card calendar-info-card-error">

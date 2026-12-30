@@ -1,4 +1,4 @@
-import {attachClientLink} from "./clientLinks.js";
+import {attachClientLink,findClientById,normalizeClientName} from "./clientLinks.js";
 import {computeCertificateRedemptionAmount} from "./certificates.js";
 import {toDisplayDate} from "./formatters.jsx";
 import {normalizeCalendarEntryTiming} from "./calendarEntryTiming.js";
@@ -76,6 +76,12 @@ export const buildCalendarEntryFromForm = (
             shareAmount: parallelParticipantPrices[index] ?? null,
           }))
       : [];
+  const requestedClientId = lockedWaitlistClientId ?? form.get("clientId");
+  const requestedClient = findClientById(clientProfiles,requestedClientId);
+  const editedClient = findClientById(clientProfiles,editingCalendarEntry?.clientId);
+  const clientId = lockedWaitlistClientId ??
+    (requestedClient && normalizeClientName(requestedClient.name)===normalizeClientName(form.get("client")) ? requestedClient.id
+      : editedClient && normalizeClientName(editedClient.name)===normalizeClientName(form.get("client")) ? editedClient.id : null);
   const entryDraft = {
     id: editingCalendarEntry?.id ?? createLocalId(),
     status: editingCalendarEntry?.status ?? "scheduled",
@@ -91,7 +97,7 @@ export const buildCalendarEntryFromForm = (
     parallelParticipants,
     title: kind === "visit" ? "" : String(form.get("title") ?? "").trim(),
     client: kind === "visit" ? form.get("client") : "",
-    ...(kind === "visit" && lockedWaitlistClientId ? {clientId: lockedWaitlistClientId} : {}),
+    ...(kind === "visit" && clientId ? {clientId} : {}),
     serviceId: kind === "visit" ? Number(form.get("serviceId")) : "",
     service: kind === "visit" ? service?.name ?? "" : "",
     comboItems,

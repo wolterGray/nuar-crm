@@ -50,3 +50,21 @@ describe("client mutation safety", () => {
     expect(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]).toBe(firstKey);
   });
 });
+
+describe("client merge request",()=>{
+  it("uses a read-only comparison and idempotent confirmed mutation",async()=>{
+    const {fetchClientMergePreview,mergeClients}=await import("./clients.js");
+    const mock=vi.fn().mockImplementation(async()=>successfulResponse());
+    vi.stubGlobal("fetch",mock);
+    try {
+      await fetchClientMergePreview(1,2);
+      const preview={target:{id:1},source:{id:2},token:"a".repeat(64)};
+      await mergeClients(preview);await mergeClients(preview);
+      expect(mock.mock.calls[0][0]).toContain("merge-preview?targetId=1&sourceId=2");
+      expect(mock.mock.calls[0][1].method).toBe("GET");
+      const [,request]=mock.mock.calls[1];
+      expect(JSON.parse(request.body)).toEqual({targetId:1,sourceId:2,token:preview.token,confirmed:true});
+      expect(request.headers["Idempotency-Key"]).toBe(mock.mock.calls[2][1].headers["Idempotency-Key"]);
+    }finally{vi.unstubAllGlobals();}
+  });
+});

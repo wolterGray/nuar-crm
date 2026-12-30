@@ -1,3 +1,4 @@
+const {assertLiveClientReference} = require('../services/clientMergeService');
 const {assertNoForgedProductSale} = require('../domain/inventory');
 const express = require('express');
 const router = express.Router();
@@ -627,6 +628,7 @@ router.post('/calendar-entries', async (req, res) => {
       }
       if (isOpenCalendarVisit(payload)) await assertPaymentDaysOpen(tx, [payload.date]);
       await assertCalendarEntryAvailable(tx, payload);
+      await assertLiveClientReference(tx,payload.clientId);
       const waitlistEntryId = Number(payload.waitlistEntryId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
       let bookedWaitlistVersion;
@@ -712,6 +714,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
         await assertPaymentDaysOpen(tx, [payload.date]);
       }
       await assertCalendarEntryAvailable(tx, payload, id);
+      await assertLiveClientReference(tx,payload.clientId);
 
       const linkedVisit = await findLinkedCalendarVisit(tx, before);
       const calendarEntry = await updateWithVersion(tx.calendarEntry, {

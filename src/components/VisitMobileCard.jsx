@@ -1,3 +1,4 @@
+import {findClientById,findClientByName} from "../utils/clientLinks.js";
 import { formatMoney } from "../utils/formatters.jsx";
 import { getVisitDebt, getVisitTransactionTotal } from "../utils/visits.jsx";
 import { useBreakpoint } from "../hooks/useBreakpoint.js";
@@ -92,11 +93,7 @@ function VisitMobileCard({
     ? `Наличные ${formatMoney(visit.cashAmount ?? 0)} · Карта ${formatMoney(visit.cardAmount ?? 0)}`
     : "";
 
-  const clientProfile = clientProfiles.find(
-    (c) =>
-      c.id === visit.clientId ||
-      (visit.client && c.name?.toLowerCase() === visit.client.toLowerCase())
-  );
+  const clientProfile = visit.clientId ? findClientById(clientProfiles,visit.clientId) : findClientByName(clientProfiles,visit.client);
   const isVip = clientProfile && (clientProfile.visitsCount >= 10 || (clientProfile.totalIncome || 0) >= 2000);
 
   const hasSwipeActions =

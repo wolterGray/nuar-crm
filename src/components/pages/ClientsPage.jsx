@@ -23,6 +23,7 @@ import { useBreakpoint } from "../../hooks/useBreakpoint.js";
 import ClientList from "./clients/ClientList.jsx";
 import ClientWorkspace from "./clients/ClientWorkspace.jsx";
 import ClientQualityPanel from "./clients/ClientQualityPanel.jsx";
+import ClientMergePanel from "./clients/ClientMergePanel.jsx";
 
 function getClientInitials(name) {
   if (!name || typeof name !== "string") return "—";
@@ -75,6 +76,7 @@ function ClientsPage({
   onDeleteClient,
   onEditClient,
   onUpdateClientNote,
+  canMergeClients = false,
   appSettings,
 }) {
   const [selectedClientId, setSelectedClientId] = useState(null);
@@ -97,6 +99,7 @@ function ClientsPage({
   const [quickFilter, setQuickFilter] = useState(null); // 'active' | 'vip' | 'note' | 'debt' | null
   const [page, setPage] = useState(1);
   const [showQuality, setShowQuality] = useState(false);
+  const [compareGroup, setCompareGroup] = useState(null);
   const pageSize = 20;
 
   const { isMobile } = useBreakpoint();
@@ -559,15 +562,16 @@ function ClientsPage({
       {/* 2. Quality Analysis Modal Sheet (Eliminates scroll-in-scroll) */}
       {showQuality && (
         <MobileSheet
-          className="clients-quality-sheet w-full md:max-w-2xl max-h-[85vh] p-0 overflow-hidden flex flex-col"
-          description={`${clientQualityReport.score}% чистоты базы • ${clientQualityReport.issuesCount} пунктов требуют внимания`}
+          className={`clients-quality-sheet ${compareGroup ? "client-merge-sheet" : ""} w-full md:max-w-2xl max-h-[85vh] p-0 overflow-hidden flex flex-col`}
+          description={compareGroup ? "Сохранение истории и проверка связей" : `${clientQualityReport.score}% чистоты базы • ${clientQualityReport.issuesCount} пунктов требуют внимания`}
           fullscreen={isMobile}
           isOpen
-          title="Анализ качества базы"
-          onClose={() => setShowQuality(false)}>
+          title={compareGroup ? "Сравнение карточек" : "Анализ качества базы"}
+          onClose={() => {setShowQuality(false);setCompareGroup(null);}}>
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            <ClientQualityPanel
+            {compareGroup ? <ClientMergePanel group={compareGroup} onBack={()=>setCompareGroup(null)} onComplete={()=>window.location.reload()} /> : <ClientQualityPanel
               report={clientQualityReport}
+              onCompare={canMergeClients ? setCompareGroup : undefined}
               onClose={() => setShowQuality(false)}
               onEditClient={(client) => {
                 setShowQuality(false);
@@ -577,7 +581,7 @@ function ClientsPage({
                 setShowQuality(false);
                 handleSelectClient(client);
               }}
-            />
+            />}
           </div>
         </MobileSheet>
       )}
