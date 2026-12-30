@@ -40,6 +40,8 @@ export const buildJournalVisitEntry = (visit, {clientProfiles, serviceCatalog}) 
     packageName: visit.packageName ?? "",
     packageSessionsUsed: visit.packageSessionsUsed ?? 0,
     commissionType: visit.commissionType || "Без комиссии",
+    bookingChannel: visit.bookingChannel,
+    externalSource: visit.externalSource,
     tip: visit.tip ?? "",
     extra: visit.extra ?? "",
     debt: visit.debt ?? "",

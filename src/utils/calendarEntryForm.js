@@ -135,6 +135,10 @@ export const buildCalendarEntryFromForm = (
             ? toVisitNumber(rawPaidAmount)
             : ""
         : "",
+    ...(kind === "visit" ? {
+      bookingChannel: String(form.get("bookingChannel") ?? editingCalendarEntry?.bookingChannel ?? "").trim(),
+      ...Object.fromEntries(["externalSource", "externalMessageId", "externalBookingId"].filter((key) => editingCalendarEntry?.[key] != null).map((key) => [key, editingCalendarEntry[key]])),
+    } : {}),
     commissionType:
       kind === "visit"
         ? String(form.get("commissionType") ?? "Без комиссии")
@@ -184,6 +188,7 @@ export const buildJournalVisitUpdateFromEntry = (
     certificateAmountUsed: entry.certificateAmountUsed || 0,
     tip: entry.tip,
     commissionType: entry.commissionType || "Без комиссии",
+    bookingChannel: entry.bookingChannel ?? previousVisit?.bookingChannel,
     extra: entry.extra,
     debt: entry.debt,
     discount: entry.discount,

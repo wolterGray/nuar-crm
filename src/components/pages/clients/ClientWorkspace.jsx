@@ -478,7 +478,7 @@ function ClientWorkspace({
                 {client.source && (
                   <div className="client-workspace-info-row flex items-center justify-between py-1">
                     <AppIcon name="link" size="sm" />
-                    <span className="text-textMuted text-[11px]">Источник</span>
+                    <span className="text-textMuted text-[11px]">Первичный источник</span>
                     <strong className="text-textPrimary">{client.source}</strong>
                   </div>
                 )}

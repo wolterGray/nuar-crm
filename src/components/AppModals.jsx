@@ -305,6 +305,7 @@ export default function AppModals({
           initialEntry={editingCalendarEntry}
           selectedAmount={calendarEntryDefaults.amount ?? ""}
           selectedClient={calendarEntryDefaults.client ?? ""}
+          selectedBookingChannel={calendarEntryDefaults.bookingChannel}
           selectedDate={calendarEntryDefaults.date ?? defaultStatsDate}
           selectedDuration={calendarEntryDefaults.duration ?? 60}
           selectedKind={calendarEntryDefaults.kind ?? "visit"}

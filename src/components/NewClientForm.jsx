@@ -4,6 +4,7 @@ import {useForm, useWatch} from "react-hook-form";
 import {z} from "zod";
 import {FieldLabel} from "./HintIcon.jsx";
 import {AppIcon, Button, Field, Input, Select, Textarea} from "./ui/index.js";
+import {CLIENT_SOURCES, getSourceOptions, UNKNOWN_SOURCE} from "../utils/acquisitionSources.js";
 import {findClientDuplicateCandidates} from "../utils/clientDuplicates.js";
 
 const optionalEmail = z
@@ -23,7 +24,7 @@ const clientFormSchema = z.object({
   birthday: z.string().optional(),
   instagram: z.string().optional(),
   telegram: z.string().optional(),
-  source: z.string().min(1, "Укажите источник"),
+  source: z.string(),
   messageLanguage: z.string().min(1, "Укажите язык SMS"),
   preference: z.string().min(1, "Укажите предпочтение"),
   note: z.string().optional(),
@@ -75,7 +76,7 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
       birthday: client?.birthday ?? "",
       instagram: showContactFields ? client?.instagram ?? "" : "",
       telegram: showContactFields ? client?.telegram ?? "" : "",
-      source: client?.source ?? "Instagram",
+      source: client?.id ? client.source ?? "" : client?.source ?? UNKNOWN_SOURCE,
       messageLanguage: client?.messageLanguage ?? "Польский",
       preference: currentPreference,
       note: client?.note ?? "",
@@ -193,13 +194,11 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
           </>
         ) : null}
         <div className="form-split">
-          <Field error={errors.source?.message} label="Источник">
+          <Field error={errors.source?.message} label="Первичный источник">
             <Select {...register("source")} aria-invalid={Boolean(errors.source)}>
-              <option>Instagram</option>
-              <option>Booksy</option>
-              <option>Google</option>
-              <option>Рекомендация</option>
-              <option>Проходил мимо</option>
+              {getSourceOptions(CLIENT_SOURCES, client?.id ? client.source ?? "" : client?.source).map((source) => (
+                <option key={source} value={source}>{source || UNKNOWN_SOURCE}</option>
+              ))}
             </Select>
           </Field>
           <Field error={errors.preference?.message} label="Предпочтение">

@@ -296,7 +296,7 @@ const earningMatchesMaster = (earning, name, employees) => {
 
 // Salon cost includes every recorded participant, not only the primary master.
 // A legacy/incomplete record remains explicitly provisional rather than hiding its missing cost.
-const getVisitPayoutEstimate = (visit, employees) => {
+export const getVisitPayoutEstimate = (visit, employees = []) => {
   if (isCancelledVisit(visit) || isPackageVisit(visit) || isBarterVisit(visit)) {
     return {amount: 0, provisional: false};
   }

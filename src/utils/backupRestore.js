@@ -1,5 +1,4 @@
 import {BACKUP_SCHEMA_VERSION} from "./backupFormat.js";
-import {applyBooksySources} from "./booksySources.js";
 import {migrateCrmSnapshot} from "./clientLinks.js";
 import {normalizeServiceColors} from "./serviceColors.js";
 
@@ -13,10 +12,7 @@ export const restoreBackupSnapshot = (
   backup,
   {defaultAppSettings, setters},
 ) => {
-  const migrated = migrateCrmSnapshot({
-    ...backup,
-    clients: applyBooksySources(backup.clients, backup.visits),
-  });
+  const migrated = migrateCrmSnapshot(backup);
 
   setters.setVisits(migrated.visits);
   setters.setEmployees(backup.employees);
