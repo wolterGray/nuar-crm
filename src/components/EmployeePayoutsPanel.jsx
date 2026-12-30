@@ -11,7 +11,8 @@ import {
 } from "../api/employeePayouts.js";
 import {formatMoney} from "../utils/formatters.jsx";
 import ConfirmDialog from "./ConfirmDialog.jsx";
-import {Button, EmptyState} from "./ui/index.js";
+import {AppIcon, Button, Checkbox, EmptyState, Input} from "./ui/index.js";
+import styles from "./EmployeePayoutsPanel.module.css";
 
 const toMoneyNumber = (value) => {
   const number = Number(value);
@@ -95,169 +96,123 @@ const getVisitLabel = (earning) => {
 
 function PeriodFilters({customRange, mode, onCustomRange, onMode}) {
   const filters = [
-    ["thisWeek", "Эта неделя"],
-    ["previousWeek", "Прошлая"],
-    ["thisMonth", "Этот месяц"],
-    ["all", "Всё время"],
-    ["custom", "Период"],
+    ["thisWeek", "Эта неделя"], ["previousWeek", "Прошлая"],
+    ["thisMonth", "Этот месяц"], ["all", "Всё время"], ["custom", "Период"],
   ];
-
   return (
-    <div className="employee-payout-period-controls">
-      {filters.map(([key, label]) => (
-        <button
-          className={`employee-payout-period-tab ${mode === key ? "is-active" : ""}`}
-          key={key}
-          type="button"
-          onClick={() => onMode(key)}>
-          {label}
-        </button>
-      ))}
+    <div className={styles.periodControls}>
+      <div className={styles.periodTabs} role="group" aria-label="Период расчёта">
+        {filters.map(([key, label]) => (
+          <Button aria-pressed={mode === key} className={styles.periodTab} key={key} size="sm" variant="ghost" onClick={() => onMode(key)}>{label}</Button>
+        ))}
+      </div>
       {mode === "custom" ? (
-        <div className="employee-payout-period-dates">
-          <input
-            className="employee-payout-date-input"
-            type="date"
-            value={customRange.startDate}
-            onChange={(event) => onCustomRange({...customRange, startDate: event.target.value})}
-          />
-          <input
-            className="employee-payout-date-input"
-            type="date"
-            value={customRange.endDate}
-            onChange={(event) => onCustomRange({...customRange, endDate: event.target.value})}
-          />
+        <div className={styles.periodDates}>
+          <Input aria-label="Начало периода" type="date" value={customRange.startDate} onChange={(event) => onCustomRange({...customRange, startDate: event.target.value})} />
+          <Input aria-label="Конец периода" type="date" value={customRange.endDate} onChange={(event) => onCustomRange({...customRange, endDate: event.target.value})} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function PayoutValueSkeleton({className = ""}) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`employee-payout-value-skeleton ${className}`.trim()}
-    />
-  );
+function PayoutValueSkeleton() {
+  return <span aria-hidden="true" className={styles.skeleton} />;
 }
 
 function EmployeeSummaryCard({loading = false, row, selected, onOpen}) {
+  const owner = row.compensationMode === "owner";
   return (
-    <button
-      className={`employee-payout-summary-row ${selected ? "is-selected" : ""} ${
-        loading ? "is-loading" : ""
-      }`}
+    <Button
       aria-busy={loading}
-      type="button"
-      onClick={onOpen}>
-      <div className="employee-payout-summary-person">
-        <div className="employee-avatar-tile">{row.employeeName.slice(0, 1)}</div>
-        <div>
-          <h3>{row.employeeName}</h3>
-          <span>
-            {loading ? <PayoutValueSkeleton className="is-count" /> : row.compensationMode === "owner" ? "Владелец · история" : `${row.unpaidCount} к выплате`}
+      aria-pressed={selected}
+      className={`${styles.master} ${selected ? styles.masterSelected : ""}`}
+      variant="ghost" onClick={onOpen}>
+      <span className={styles.masterGrid}>
+        <span className={styles.masterPerson}>
+          <span className={styles.masterAvatar}>{row.employeeName.slice(0, 1)}</span>
+          <span className={styles.masterIdentity}>
+            <strong>{row.employeeName}</strong>
+            <small>{loading ? <PayoutValueSkeleton /> : owner ? "Владелец · история" : `${row.unpaidCount} к выплате`}</small>
           </span>
-        </div>
-      </div>
-      <div className="employee-payout-summary-meta">
-        <span>
-          Заработано{" "}
+        </span>
+        <span className={styles.metric}>
+          <small>Начислено за период</small>
           <b>{loading ? <PayoutValueSkeleton /> : formatMoney(row.earned)}</b>
         </span>
-        <span>
-          Выплачено{" "}
+        <span className={styles.metric}>
+          <small>Выплачено за период</small>
           <b>{loading ? <PayoutValueSkeleton /> : formatMoney(row.paid)}</b>
         </span>
-        <span>
-          Не выплачено{" "}
-          <b>
-            {loading ? (
-              <PayoutValueSkeleton />
-            ) : (
-              `${formatMoney(row.unpaid)} · ${row.unpaidCount}`
-            )}
-          </b>
+        <span className={`${styles.metric} ${styles.dueMetric}`}>
+          <small>{owner ? "К сверке" : "К выплате · всё время"}</small>
+          <b>{loading ? <PayoutValueSkeleton /> : formatMoney(row.unpaid)}</b>
         </span>
-      </div>
-      <div className="employee-payout-summary-due">
-        <span>{row.compensationMode === "owner" ? "К сверке" : "К выплате"}</span>
-        <strong>
-          {loading ? <PayoutValueSkeleton className="is-total" /> : formatMoney(row.unpaid)}
-        </strong>
-      </div>
-    </button>
+      </span>
+    </Button>
   );
 }
 
-function EarningRow({earning, checked, disabled = false, onPayOne, onToggle}) {
+export function EarningRow({earning, checked, disabled = false, onToggle, paidView = false}) {
   const {client, service} = getVisitLabel(earning);
   const paid = Boolean(earning.payoutId);
-  const selectable = !paid && !disabled;
-  const toggle = () => {
-    if (selectable) onToggle(earning.id, !checked);
-  };
-  const handleKeyDown = (event) => {
-    if (!selectable || (event.key !== "Enter" && event.key !== " ")) return;
-    event.preventDefault();
-    toggle();
-  };
-
+  const selectable = !paid && !disabled && !paidView;
+  const date = formatDateTime(earning);
+  const amount = formatMoney(earning.amount);
+  const payDate = earning.payout?.paidAt ? new Date(earning.payout.paidAt).toLocaleDateString("ru-RU") : "—";
   return (
-    <article
-      aria-checked={!paid ? checked : undefined}
-      className={`employee-earning-row ${paid ? "is-paid" : ""} ${selectable ? "is-selectable" : ""} ${checked ? "is-selected" : ""}`}
-      role={!paid ? "checkbox" : undefined}
-      tabIndex={selectable ? 0 : undefined}
-      onClick={toggle}
-      onKeyDown={handleKeyDown}>
-      <div className="employee-earning-content">
-        <strong className="employee-earning-date">{formatDateTime(earning)}</strong>
-        <span className="employee-earning-service">{service}</span>
-        <span className="employee-earning-client">{client}</span>
-        <span className="employee-earning-paid"><small>Клиент</small><b>{formatMoney(earning.actualPrice)}</b></span>
-        <span className="employee-earning-commission"><small>Комиссия</small><b>{toMoneyNumber(earning.commissionPercent)}%</b></span>
-        <strong className="employee-earning-amount">{formatMoney(earning.amount)}</strong>
-        <span className={`payroll-status ${paid ? "is-paid" : "is-open"}`}>
-          {paid ? "Выплачено" : "Не выплачено"}
-        </span>
-        {paid ? (
-          <small className="employee-earning-action">
-            Выплата {earning.payout?.paidAt ? new Date(earning.payout.paidAt).toLocaleDateString("ru-RU") : ""}
-          </small>
-        ) : (
-          <Button
-            className="employee-earning-pay-button"
-            disabled={disabled}
-            size="sm"
-            type="button"
-            variant="primary"
-            onClick={(event) => {
-              event.stopPropagation();
-              onPayOne(earning.id);
-            }}>
-            Выплатить
-          </Button>
-        )}
+    <div
+      className={`${styles.earningRow} ${paidView ? styles.paidRow : ""} ${selectable ? styles.selectable : ""} ${checked && selectable ? styles.selectedRow : ""}`}
+      role="row"
+      onClick={(event) => {
+        if (selectable && !event.target.closest("input, button, label")) onToggle(earning.id, !checked);
+      }}>
+      {!paidView ? (
+        <div className={styles.earningSelect} role="cell">
+          <label className={styles.checkTarget}>
+            <Checkbox aria-label={`Выбрать ${client}, ${service}, ${date}, ${amount}`} checked={checked} disabled={!selectable}
+              onChange={(event) => onToggle(earning.id, event.target.checked)} />
+          </label>
+        </div>
+      ) : null}
+      <div className={styles.earningDate} role="cell">{date || "—"}</div>
+      <div className={styles.earningWork} role="cell">
+        <strong>{service}</strong><small>{client}</small>
       </div>
-    </article>
+      <div className={styles.earningBasis} role="cell">
+        <span>{formatMoney(earning.actualPrice)}</span><small>× {toMoneyNumber(earning.commissionPercent)}%</small>
+      </div>
+      <div className={styles.earningNet} role="cell"><strong>{amount}</strong></div>
+      {paidView ? (
+        <div className={styles.earningPaidDate} role="cell"><AppIcon name="checkCircle" size="xs" decorative /><span>{payDate}</span></div>
+      ) : null}
+    </div>
   );
 }
 
-function EarningRowSkeleton() {
+function EarningTableHead({paidView}) {
   return (
-    <article className="employee-earning-row employee-earning-row-skeleton" aria-hidden="true">
-      <div className="employee-earning-content">
-        <PayoutValueSkeleton className="is-earning-date" />
-        <PayoutValueSkeleton className="is-earning-service" />
-        <PayoutValueSkeleton className="is-earning-client" />
-        <PayoutValueSkeleton className="is-earning-small" />
-        <PayoutValueSkeleton className="is-earning-small" />
-        <PayoutValueSkeleton className="is-earning-amount" />
-        <PayoutValueSkeleton className="is-earning-status" />
-        <PayoutValueSkeleton className="is-earning-action" />
-      </div>
-    </article>
+    <div className={`${styles.earningHeader} ${paidView ? styles.paidRow : ""}`} role="row">
+      {!paidView ? <span role="columnheader" aria-label="Выбор" /> : null}
+      <span role="columnheader">Дата визита</span>
+      <span role="columnheader">Услуга / клиент</span>
+      <span role="columnheader">Основа × ставка</span>
+      <span role="columnheader" className={styles.earningNet}>Начислено</span>
+      {paidView ? <span role="columnheader">Дата выплаты</span> : null}
+    </div>
+  );
+}
+
+function EarningRowSkeleton({paidView}) {
+  return (
+    <div aria-hidden="true" className={`${styles.earningRow} ${paidView ? styles.paidRow : ""}`}>
+      {!paidView ? <span className={styles.earningSelect}><PayoutValueSkeleton /></span> : null}
+      <span className={styles.earningDate}><PayoutValueSkeleton /></span>
+      <span className={styles.earningWork}><PayoutValueSkeleton /><PayoutValueSkeleton /></span>
+      <span className={styles.earningBasis}><PayoutValueSkeleton /></span>
+      <span className={styles.earningNet}><PayoutValueSkeleton /></span>
+      {paidView ? <span className={styles.earningPaidDate}><PayoutValueSkeleton /></span> : null}
+    </div>
   );
 }
 
@@ -294,43 +249,36 @@ function FinancialQualityWarning({report, onOpenPayments}) {
 }
 
 function PayoutHistory({disabled = false, onCancel, onClear, onOpen, onRemove, payouts}) {
+  const [managing, setManaging] = useState(false);
+  const [limit, setLimit] = useState(12);
   return (
-    <section className="employee-payout-history">
-      <div className="employee-payout-history-head">
-        <h3>История выплат</h3>
-        {payouts.length > 0 ? (
-          <button disabled={disabled} type="button" onClick={onClear}>
-            Очистить
-          </button>
-        ) : null}
-      </div>
+    <section className={styles.history}>
+      <header className={styles.historyHeader}>
+        <div><h3>История выплат</h3><small>Все даты · {payouts.length} записей</small></div>
+        {payouts.length > 0 ? <Button aria-expanded={managing} variant="ghost" size="sm" disabled={disabled} onClick={() => setManaging(!managing)}>{managing ? "Готово" : "Управление"}</Button> : null}
+      </header>
+      {managing ? <div className={styles.management}><span>Корректировки истории требуют подтверждения.</span><Button disabled={disabled} variant="danger" size="sm" onClick={onClear}>Очистить историю</Button></div> : null}
       {payouts.length === 0 ? (
-        <EmptyState className="employee-payout-empty" description="История появится после первой выплаты." icon="wallet" title="Выплат пока нет" />
+        <EmptyState description="История появится после первой выплаты." icon="wallet" title="Выплат пока нет" />
       ) : (
-        payouts.slice(0, 12).map((payout) => (
-          <article className="employee-payout-history-card" key={payout.id}>
-            <button className="employee-payout-history-open" type="button" onClick={() => onOpen(payout.id)}>
-              <strong>{payout.paidAt ? new Date(payout.paidAt).toLocaleDateString("ru-RU") : "Дата не указана"}</strong>
-              <small>
-                {payout.employee?.name || payout.employeeName || "Сотрудник"} · {payout.earnings?.length ?? 0} начислений
-              </small>
-              <span className={`employee-payout-history-status is-${String(payout.status || "").toLowerCase()}`}>
-                {payout.status}
-              </span>
-              <b>{formatMoney(payout.amount)}</b>
-            </button>
-            <div className="employee-payout-history-actions">
-              {payout.status !== "CANCELLED" ? (
-                <button disabled={disabled} type="button" onClick={() => onCancel(payout)}>
-                  Отменить
-                </button>
-              ) : null}
-              <button disabled={disabled} type="button" onClick={() => onRemove(payout)}>
-                Удалить
-              </button>
-            </div>
-          </article>
-        ))
+        <div className={styles.historyList}>
+          {payouts.slice(0, limit).map((payout) => (
+            <article className={styles.historyRow} key={payout.id}>
+              <Button className={styles.historyLink} variant="ghost" onClick={() => onOpen(payout.id)}>
+                <span className={styles.historyGrid}>
+                  <span className={styles.historyDate}>{payout.paidAt ? new Date(payout.paidAt).toLocaleDateString("ru-RU") : "—"}<small>{payout.earnings?.length ?? 0} начислений</small></span>
+                  <span className={payout.status === "CANCELLED" ? styles.cancelledStatus : styles.paidStatus}>{payout.status === "CANCELLED" ? "Отменено" : payout.status === "PAID" ? "Выплачено" : payout.status}</span>
+                  <strong>{formatMoney(payout.amount)}</strong><AppIcon name="chevronRight" size="sm" decorative />
+                </span>
+              </Button>
+              {managing ? <div className={styles.historyActions}>
+                {payout.status !== "CANCELLED" ? <Button disabled={disabled} size="sm" variant="secondary" onClick={() => onCancel(payout)}>Отменить выплату</Button> : null}
+                <Button disabled={disabled} size="sm" variant="danger" onClick={() => onRemove(payout)}>Удалить запись</Button>
+              </div> : null}
+            </article>
+          ))}
+          {payouts.length > limit ? <Button variant="ghost" onClick={() => setLimit((value) => value + 12)}>Показать ещё</Button> : null}
+        </div>
       )}
     </section>
   );
@@ -399,6 +347,9 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   const paidEarnings = (detail?.earnings ?? []).filter((earning) => earning.payoutId);
   const ownerCompensation = detail?.compensationMode === "owner";
   const visibleEarnings = earningStatus === "paid" ? paidEarnings : unpaidEarnings;
+  const detailReady = !detailLoading && Boolean(detail) && String(detail?.employee?.id) === String(selectedEmployeeId);
+  const selectable = detailReady && !saving && !ownerCompensation && earningStatus === "unpaid";
+  const allSelected = unpaidEarnings.length > 0 && selectedEarnings.length === unpaidEarnings.length;
   const payoutConfirmEarnings = payoutConfirm?.earnings ?? [];
   const payoutConfirmTotal = payoutConfirmEarnings.reduce((sum, earning) => sum + toMoneyNumber(earning.amount), 0);
   const selectedEmployeePayouts = payouts.filter((payout) => {
@@ -521,7 +472,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   };
 
   const requestPayout = (earningIds) => {
-    if (earningIds.length === 0 || saving || ownerCompensation) return;
+    if (earningIds.length === 0 || !selectable) return;
     const selected = new Set(earningIds);
     const earnings = unpaidEarnings.filter((earning) => selected.has(earning.id));
     if (earnings.length !== selected.size) return;
@@ -584,213 +535,77 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   };
 
   return (
-    <section className="employee-payouts-panel">
-      <div className="employee-payouts-header">
-        <div>
-          <h2>Расчёты</h2>
-          <p>К выплате не обнуляется фильтрами: старые неоплаченные начисления остаются долгом.</p>
-        </div>
-        <div className="employee-payout-period-row">
-          <PeriodFilters
-            customRange={customRange}
-            mode={mode}
-            onCustomRange={setCustomRange}
-            onMode={setMode}
-          />
-          <span
-            className={`employee-payouts-loading ${
-              loading || detailLoading ? "is-visible" : ""
-            }`}
-            aria-label={
-              loading || detailLoading ? "Обновляем расчёты" : undefined
-            }
-            aria-live="polite"
-          />
-        </div>
-      </div>
-
-      <FinancialQualityWarning
-        report={financialQualityReport}
-        onOpenPayments={onOpenPayments}
-      />
-
-      <section
-        className={`employee-payout-summary-list ${loading ? "is-loading" : ""}`}
-        aria-busy={loading}>
+    <section className={styles.panel}>
+      <header className={styles.heading}>
+        <div><h2>Расчёты</h2><p>Начисления и выплаты за период. Остаток долга — за всё время.</p></div>
+        <PeriodFilters customRange={customRange} mode={mode}
+          onCustomRange={(range) => {setCustomRange(range); setSelectedIds(new Set()); setPayoutConfirm(null);}}
+          onMode={(nextMode) => {setMode(nextMode); setSelectedIds(new Set()); setPayoutConfirm(null);}} />
+      </header>
+      <FinancialQualityWarning report={financialQualityReport} onOpenPayments={onOpenPayments} />
+      <section className={styles.masters} aria-label="Расчёты по сотрудникам" aria-busy={loading}>
         {summary.map((row) => (
-          <EmployeeSummaryCard
-            key={row.employeeId}
-            loading={loading}
-            row={row}
-            selected={String(row.employeeId) === String(selectedEmployeeId)}
-            onOpen={() => openEmployee(row.employeeId)}
-          />
+          <EmployeeSummaryCard key={row.employeeId} loading={loading} row={row}
+            selected={String(row.employeeId) === String(selectedEmployeeId)} onOpen={() => openEmployee(row.employeeId)} />
         ))}
       </section>
-
       {detail ? (
-        <section
-          className={`employee-payout-detail-layout ${
-            detailLoading ? "is-loading" : ""
-          }`}
-          aria-busy={detailLoading}>
-          <div className="employee-payout-detail-main">
-            <div className="employee-payout-detail-card">
-              <div className="employee-payout-detail-head">
-                <div>
-                  <h3>
-                    {detailLoading ? (
-                      <PayoutValueSkeleton className="is-title" />
-                    ) : (
-                      detail.employee?.name
-                    )}
-                  </h3>
-                  <small>
-                    {detailLoading ? (
-                      <PayoutValueSkeleton className="is-detail" />
-                    ) : (
-                      `${ownerCompensation ? "Исторические начисления к сверке" : "К выплате"} ${formatMoney(detail.totals?.unpaid)} · ${
-                        detail.totals?.unpaidCount ?? 0
-                      } неоплаченных`
-                    )}
-                  </small>
-                </div>
-                <div className="employee-payout-status-tabs" role="tablist" aria-label="Статус начислений">
-                  <button
-                    className={earningStatus === "unpaid" ? "is-active" : ""}
-                    type="button"
-                    role="tab"
-                    aria-selected={earningStatus === "unpaid"}
-                    onClick={() => {
-                      setEarningStatus("unpaid");
-                      setSelectedIds(new Set());
-                    }}>
-                    Не выплачено{" "}
-                    <b>
-                      {detailLoading ? (
-                        <PayoutValueSkeleton className="is-tab-count" />
-                      ) : (
-                        unpaidEarnings.length
-                      )}
-                    </b>
-                  </button>
-                  <button
-                    className={earningStatus === "paid" ? "is-active" : ""}
-                    type="button"
-                    role="tab"
-                    aria-selected={earningStatus === "paid"}
-                    onClick={() => {
-                      setEarningStatus("paid");
-                      setSelectedIds(new Set());
-                    }}>
-                    Выплачено{" "}
-                    <b>
-                      {detailLoading ? (
-                        <PayoutValueSkeleton className="is-tab-count" />
-                      ) : (
-                        paidEarnings.length
-                      )}
-                    </b>
-                  </button>
-                </div>
-              </div>
-              {ownerCompensation ? (
-                <p>Владелец не получает зарплатные выплаты. Исторические начисления сохранены для сверки.</p>
-              ) : earningStatus === "unpaid" ? (
-                <div className="employee-payout-detail-actions">
-                  <Button
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                    disabled={saving || unpaidEarnings.length === 0}
-                    onClick={() => setSelectedIds(new Set(unpaidEarnings.map((earning) => earning.id)))}>
-                    Выбрать все
-                  </Button>
+        <section className={styles.ledger} aria-busy={detailLoading}>
+          <header className={styles.ledgerHead}>
+            <div className={styles.ledgerTitle}><h3>{detailReady ? detail.employee?.name : "Начисления"}</h3><small>{ownerCompensation ? "Исторические начисления для сверки" : "Ведомость сотрудника"}</small></div>
+            <div className={styles.statusTabs} role="tablist" aria-label="Статус начислений" onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              const tabs = Array.from(event.currentTarget.querySelectorAll('[role="tab"]'));
+              const active = tabs.indexOf(event.target.closest('[role="tab"]'));
+              if (active < 0) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (active + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+              tabs[next].focus();
+              tabs[next].click();
+            }}>
+              {[["unpaid", "К выплате", unpaidEarnings.length], ["paid", "Выплачено", paidEarnings.length], ["history", "История", visibleEmployeePayouts.length]].map(([key, label, count]) => (
+                <Button key={key} role="tab" tabIndex={earningStatus === key ? 0 : -1} aria-selected={earningStatus === key} variant="ghost" size="sm" className={styles.statusTab}
+                  onClick={() => {setEarningStatus(key); setSelectedIds(new Set());}}>
+                  {label}<span className={styles.tabCount}>{detailReady ? count : "—"}</span>
+                </Button>
+              ))}
+            </div>
+          </header>
+          {ownerCompensation && earningStatus !== "history" ? <p className={styles.ownerNote}>Владелец не получает зарплатные выплаты. Исторические начисления сохранены для сверки.</p> : null}
+          {earningStatus === "history" ? (
+            <PayoutHistory key={selectedEmployeeId} disabled={saving || !detailReady} payouts={detailReady ? visibleEmployeePayouts : []}
+              onCancel={cancelPayout} onClear={() => setHistoryConfirm({payouts: visibleEmployeePayouts, type: "clear"})}
+              onOpen={openPayout} onRemove={(payout) => setHistoryConfirm({payout, type: "remove"})} />
+          ) : (
+            <>
+              {earningStatus === "unpaid" && !ownerCompensation ? (
+                <div className={styles.actionBar}>
+                  <label className={styles.selectAll}>
+                    <Checkbox checked={allSelected} indeterminate={selectedEarnings.length > 0 && !allSelected} disabled={!selectable || unpaidEarnings.length === 0}
+                      onChange={(event) => setSelectedIds(event.target.checked ? new Set(unpaidEarnings.map((earning) => earning.id)) : new Set())} />
+                    <span>Выбрать все</span>
+                  </label>
+                  <div className={styles.selectionTotal}><small>Выбрано {selectedEarnings.length} из {unpaidEarnings.length}</small><strong>{formatMoney(selectedTotal)}</strong></div>
+                  <Button className={styles.payButton} disabled={!selectable || selectedEarnings.length === 0} variant="primary" onClick={() => requestPayout(selectedEarnings.map((earning) => earning.id))}>Оформить выплату</Button>
                 </div>
               ) : null}
-            </div>
-
-            {detailLoading ? (
-              <div className="employee-earning-list is-loading" aria-busy="true">
-                <div className="employee-earning-table-head" aria-hidden="true">
-                  <span>Дата</span>
-                  <span>Услуга</span>
-                  <span>Клиент</span>
-                  <span>Оплачено</span>
-                  <span>Комиссия</span>
-                  <span>Сотруднику</span>
-                  <span>Статус</span>
-                  <span />
+              {!detailReady ? (
+                <div className={styles.earningTable} aria-busy="true"><EarningTableHead paidView={earningStatus === "paid"} />{Array.from({length: 3}, (_, index) => <EarningRowSkeleton key={index} paidView={earningStatus === "paid"} />)}</div>
+              ) : visibleEarnings.length === 0 ? (
+                <EmptyState description={earningStatus === "paid" ? "За выбранный период выплат нет." : "Нет непогашенных начислений."} icon="wallet" title={earningStatus === "paid" ? "Выплат пока нет" : "Всё выплачено"} />
+              ) : (
+                <div className={styles.earningTable} role="table" aria-label={earningStatus === "paid" ? "Выплаченные начисления" : "Начисления к выплате"}>
+                  <EarningTableHead paidView={earningStatus === "paid"} />
+                  {visibleEarnings.map((earning) => (
+                    <EarningRow checked={selectedIds.has(earning.id)} disabled={!selectable} earning={earning} key={earning.id} paidView={earningStatus === "paid"}
+                      onToggle={(id, checked) => setSelectedIds((current) => {const next = new Set(current); if (checked) next.add(id); else next.delete(id); return next;})} />
+                  ))}
                 </div>
-                {Array.from({length: 3}, (_, index) => (
-                  <EarningRowSkeleton key={index} />
-                ))}
-              </div>
-            ) : visibleEarnings.length === 0 ? (
-              <EmptyState
-                className="employee-payout-empty"
-                description={earningStatus === "paid" ? "Здесь появятся уже выплаченные начисления." : "Начисления появятся после завершённых визитов."}
-                icon="wallet"
-                title={earningStatus === "paid" ? "Выплаченных пока нет" : "Начислений нет"}
-              />
-            ) : (
-              <div className="employee-earning-list">
-                <div className="employee-earning-table-head" aria-hidden="true">
-                  <span>Дата</span>
-                  <span>Услуга</span>
-                  <span>Клиент</span>
-                  <span>Оплачено</span>
-                  <span>Комиссия</span>
-                  <span>Сотруднику</span>
-                  <span>Статус</span>
-                  <span />
-                </div>
-                {visibleEarnings.map((earning) => (
-                  <EarningRow
-                    checked={selectedIds.has(earning.id)}
-                    disabled={saving || ownerCompensation}
-                    earning={earning}
-                    key={earning.id}
-                    onPayOne={(id) => requestPayout([id])}
-                    onToggle={(id, checked) => {
-                      setSelectedIds((current) => {
-                        const next = new Set(current);
-                        if (checked) next.add(id);
-                        else next.delete(id);
-                        return next;
-                      });
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-            {!ownerCompensation && earningStatus === "unpaid" && selectedIds.size > 0 ? (
-              <div className="employee-payout-action-bar">
-                <span>Выбрано: <b>{selectedIds.size}</b></span>
-                <span>К выплате: <b>{formatMoney(selectedTotal)}</b></span>
-                <Button
-                  disabled={saving}
-                  size="sm"
-                  type="button"
-                  variant="primary"
-                  onClick={() => requestPayout([...selectedIds])}>
-                  Выплатить {formatMoney(selectedTotal)}
-                </Button>
-              </div>
-            ) : null}
-            {earningStatus === "paid" ? (
-              <PayoutHistory
-                disabled={saving}
-                payouts={visibleEmployeePayouts}
-                onCancel={cancelPayout}
-                onClear={() => setHistoryConfirm({payouts: visibleEmployeePayouts, type: "clear"})}
-                onOpen={openPayout}
-                onRemove={(payout) => setHistoryConfirm({payout, type: "remove"})}
-              />
-            ) : null}
-          </div>
+              )}
+            </>
+          )}
         </section>
-      ) : (
+      ) : loading ? <div className={styles.loading} role="status">Загрузка расчётов…</div> : (
         <EmptyState description="Завершите первый визит, чтобы увидеть задолженность по сотрудникам." icon="wallet" title="Расчётов пока нет" />
       )}
 
