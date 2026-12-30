@@ -63,6 +63,9 @@ async function checkReadiness({
       checks.backup = {
         ok: backup?.healthy === true,
         latestAt: backup?.latest?.createdAt || null,
+        // Daily-job health is advisory: a missed job must not stop live CRM.
+        dailyOk: backup?.daily?.healthy ?? null,
+        dailyLatestAt: backup?.daily?.latest?.createdAt || null,
         mirrorConfigured: backup?.mirror?.configured === true,
         mirrorOk: backup?.mirror?.configured === true ? backup?.mirror?.healthy === true : null,
         ...(backup?.healthy === true ? {} : {error: 'Database backup is missing, stale, or invalid'}),

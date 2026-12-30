@@ -91,3 +91,14 @@ test('readiness reports a failed worker cycle even when the timer is active', as
   assert.equal(result.ready, false);
   assert.equal(result.checks.notificationWorker.error, 'Last worker cycle failed');
 });
+
+test('missing scheduled daily backup is exposed separately without blocking a healthy CRM', async () => {
+  const result = await checkReadiness({
+    getBackupStatus: () => ({healthy:true, latest:{createdAt:'2026-12-30T18:00:00Z'}, daily:{healthy:false,latest:{createdAt:'2026-12-28T02:00:00Z'}},mirror:{configured:false}}),
+    prisma: {$queryRawUnsafe: async () => [{one: 1}]},
+    getWorkerStatus: () => ({active:true}),
+  });
+  assert.equal(result.ready,true);
+  assert.equal(result.checks.backup.dailyOk,false);
+  assert.equal(result.checks.backup.dailyLatestAt,'2026-12-28T02:00:00Z');
+});
