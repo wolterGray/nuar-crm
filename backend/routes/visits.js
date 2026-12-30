@@ -1,3 +1,4 @@
+const {assertNoForgedProductSale} = require('../domain/inventory');
 const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
@@ -332,6 +333,7 @@ const useCalendarPaymentDate = (visit, date) => {
 };
 
 const validateVisitPayload = (payload) => {
+  assertNoForgedProductSale(payload);
   assertNonNegative(payload?.amount, 'amount');
   assertNonNegative(payload?.paidAmount, 'paidAmount');
   assertNonNegative(payload?.discount, 'discount');

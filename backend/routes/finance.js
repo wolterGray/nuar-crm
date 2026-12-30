@@ -1,3 +1,4 @@
+const {assertNoForgedProductSale} = require('../domain/inventory');
 const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsistency');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
@@ -86,6 +87,7 @@ const {
 } = require('../utils/employeeScope');
 
 const validateVisitPayload = (payload) => {
+  assertNoForgedProductSale(payload);
   assertNonNegative(payload?.amount, 'amount');
   assertNonNegative(payload?.paidAmount, 'paidAmount');
   assertNonNegative(payload?.discount, 'discount');

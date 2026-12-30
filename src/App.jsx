@@ -1809,6 +1809,7 @@ function App() {
   }, [calendarEntries, openEditTask, setActivePage, tasks]);
 
   const {
+    saveInventoryMovement,
     changeSupplyStock,
     handleSupplySubmit,
     openCreateSupply,
@@ -1822,6 +1823,7 @@ function App() {
     requestEntityDelete,
     setEditingSupply,
     setSupplies,
+    setVisits,
     setSupplyModalOpen,
   });
 
@@ -2464,6 +2466,7 @@ function App() {
             calendarEntryModalOpen={calendarEntryModalOpen}
             certificateSalesSummary={certificateSalesSummary}
             certificates={certificates}
+            saveInventoryMovement={saveInventoryMovement}
             changeSupplyStock={changeSupplyStock}
             clearAlertFocus={clearAlertFocus}
             clearPreferredMessageClientId={() => setPreferredMessageClientId("")}

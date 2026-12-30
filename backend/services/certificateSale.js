@@ -1,3 +1,4 @@
+const {assertVisitIsNotProductSale} = require('../domain/inventory');
 const {validationError} = require('../utils/crudHelpers');
 const {normalizeDayCloseDate, objectPayload} = require('../utils/financeHelpers');
 const {assertPaymentDaysOpen} = require('./closedShiftPayments');
@@ -78,6 +79,7 @@ const getLinkedCertificateSale = async (tx, certificate) => {
 
 const assertVisitIsNotCertificateSale = async (tx, visit) => {
   if (!visit) return;
+  assertVisitIsNotProductSale(visit);
   const linked = await tx.certificate.findFirst({
     where: {OR: [
       {saleVisitId: visit.id},

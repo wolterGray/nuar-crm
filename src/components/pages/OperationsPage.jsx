@@ -10,13 +10,8 @@ import OperationsHistory from "../OperationsHistory.jsx";
 import {getTaskHistoryEntries, getTaskRangeSummary} from "../../utils/taskHistory.js";
 import {RowActionsMenu} from "../RowActionMenuPortal.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
-import {formatMoney} from "../../utils/formatters.jsx";
-import {
-  getSupplyStockStatus,
-  getSupplyStockStatusLabel,
-  isSupplyLowStock,
-} from "../../utils/supplyStock.js";
-import {openSupplyOrderUrl} from "../../utils/supplyOrder.js";
+import InventoryPanel from "../InventoryPanel.jsx";
+import {isSupplyLowStock} from "../../utils/supplyStock.js";
 import {
   TASK_KIND_OPTIONS,
   TASK_PRIORITY_OPTIONS,
@@ -1222,6 +1217,10 @@ function TaskDetailsDialog({
 function OperationsPage({
   alertFocus,
   canManageTasks = true,
+  canAdjustInventory = canManageTasks,
+  canManageProductSales = false,
+  canViewProductMargin = false,
+  onInventoryMovement,
   employees = [],
   tasks,
   supplies,
@@ -1254,7 +1253,6 @@ function OperationsPage({
   onAddSupply,
   onEditSupply,
   onDeleteSupply,
-  onChangeSupplyStock,
 }) {
   const {isMobile} = useBreakpoint();
   const storedView = readStoredJson(VIEW_STORAGE_KEY, {});
@@ -1335,16 +1333,7 @@ function OperationsPage({
   const activeWorkTasks = useMemo(() => workTasks.filter((task) => getTaskPayload(task).templateArchived !== true), [workTasks]);
   const lowStockCount = supplies.filter(isSupplyLowStock).length;
   const activeWaitlistCount = waitlistEntries.filter(isWaitlistEntryBookable).length;
-  const sortedSupplies = useMemo(
-    () =>
-      [...supplies].sort((left, right) => {
-        const leftLow = isSupplyLowStock(left) ? 0 : 1;
-        const rightLow = isSupplyLowStock(right) ? 0 : 1;
-        if (leftLow !== rightLow) return leftLow - rightLow;
-        return String(left.name).localeCompare(String(right.name), "ru");
-      }),
-    [supplies],
-  );
+
 
   const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
   const weekStart = weekDays[0]?.input ?? getWeekStart(selectedDate);
@@ -1647,7 +1636,7 @@ function OperationsPage({
                 Заметки
               </SegmentButton>
               <SegmentButton active={activeTab === "supplies"} onClick={() => setActiveTab("supplies")}>
-                {isMobile ? "Склад" : "Расходники"}
+                Склад
               </SegmentButton>
               <SegmentButton
                 active={activeTab === "waitlist"}
@@ -1680,7 +1669,7 @@ function OperationsPage({
           {!isTemplateManager && lowStockCount > 0 ? (
             <button className="operations-stock-alert" type="button" onClick={() => setActiveTab("supplies")}>
               <AppIcon name="packagePlus" size="sm" />
-              {lowStockCount} расходников ниже минимума
+              {lowStockCount} позиций склада требуют проверки
             </button>
           ) : null}
 
@@ -2005,52 +1994,10 @@ function OperationsPage({
       {activeTab === "history" ? <OperationsHistory tasks={workTasks} entries={historyEntries} /> : null}
 
       {activeTab === "supplies" ? (
-        <section className="panel operations-panel operations-panel-supplies">
-          <div className="operations-panel-header">
-            <div><AppIcon name="packagePlus" size="md" /><div><h2>Расходники</h2><p>{supplies.length} позиций · {lowStockCount} пополнить</p></div></div>
-            {canManageTasks ? (
-              <Button leftIcon="plus" size="sm" variant="primary" onClick={onAddSupply}>Добавить</Button>
-            ) : null}
-          </div>
-          <div className="operations-list">
-            {sortedSupplies.map((item) => {
-              const stockStatus = getSupplyStockStatus(item);
-              return (
-                <article className={`supply-row ${isSupplyLowStock(item) ? "supply-low" : ""}`} key={item.id}>
-                  <div className="operations-card-head">
-                    <span className="operations-card-icon supply-card-icon"><AppIcon name="packagePlus" size="sm" /></span>
-                    <div className="operations-card-body">
-                      <strong>{item.name}</strong>
-                      <span>{item.note || "Расходный материал"}</span>
-                    </div>
-                    <div className="supply-row-aside">
-                      <span className="supply-stock-badge">{getSupplyStockStatusLabel(stockStatus)}</span>
-                      {canManageTasks ? (
-                        <RowActionsMenu
-                          extraActions={[{disabled: !item.orderUrl, icon: "external", label: "Заказать", onClick: () => openSupplyOrderUrl(item.orderUrl)}]}
-                          itemId={`supply-${item.id}`}
-                          openMenuId={openItemMenuId}
-                          setOpenMenuId={setOpenItemMenuId}
-                          onDelete={() => onDeleteSupply(item)}
-                          onEdit={() => onEditSupply(item)}
-                        />
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="supply-meta">
-                    <span><strong>{item.stock} {item.unit}</strong><small>мин {item.minStock}</small></span>
-                    {canManageTasks ? <span><strong>{formatMoney(item.cost)}</strong></span> : null}
-                  </div>
-                  <div className="supply-actions">
-                    <IconButton icon="minus" label="Уменьшить остаток" size="sm" variant="secondary" onClick={() => onChangeSupplyStock(item, -1)} />
-                    <IconButton icon="plus" label="Увеличить остаток" size="sm" variant="secondary" onClick={() => onChangeSupplyStock(item, 1)} />
-                  </div>
-                </article>
-              );
-            })}
-            {!supplies.length ? <p className="operations-empty">Расходников пока нет.</p> : null}
-          </div>
-        </section>
+        <InventoryPanel supplies={supplies} canManageTasks={canManageTasks} canAdjustInventory={canAdjustInventory}
+          canManageProductSales={canManageProductSales} canViewProductMargin={canViewProductMargin}
+          onAddSupply={onAddSupply} onEditSupply={onEditSupply} onDeleteSupply={onDeleteSupply}
+          onInventoryMovement={onInventoryMovement}/>
       ) : null}
 
       {activeTab === "waitlist" ? (
