@@ -1,4 +1,5 @@
 import {getEntryMasters} from "../../utils/parallelVisits.js";
+import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
 import {useMemo, useState} from "react";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
@@ -177,6 +178,7 @@ function TodayMobile({
   onAddVisit,
   onChangeDate,
   onEditVisit,
+  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -522,6 +524,11 @@ function TodayMobile({
                         </button>
                         {menuOpen ? (
                           <div className="tm-menu">
+                            {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
+                              <button type="button" onClick={()=>{setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
+                                <AppIcon name="check" size="sm" /> Подтвердить визит
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               onClick={() => {

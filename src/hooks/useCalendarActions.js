@@ -891,8 +891,8 @@ export function useCalendarActions({
         current.map((item) => (item.id === entry.id ? savedEntry : item)),
       );
       pushNotification({
-        title: "Статус визита обновлён",
-        message: `${entry.client}: ${status === "cancelled" ? "отменён" : "обновлён"}`,
+        title: savedEntry.status === "confirmed" ? "Визит подтверждён" : "Статус визита обновлён",
+        message: `${entry.client}: ${savedEntry.status === "cancelled" ? "отменён" : savedEntry.status === "confirmed" ? "подтверждён" : "обновлён"}`,
       });
     },
     [onCalendarSlotFreed, pushNotification, setCalendarEntries],

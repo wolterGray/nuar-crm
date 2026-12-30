@@ -17,6 +17,7 @@ const {
 const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
 const {assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const {isOpenCalendarVisit} = require('../services/dayCloseControl');
+const {loadUpcomingCalendarReminders} = require('../domain/calendarReminders');
 const {assertAssetRedeemable, assertCertificateCoverage, resolveRestoredPackageStatus, resolveRestoredCertificateStatus} = require('../services/assetAvailability');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -71,7 +72,7 @@ const {
 const {
   APPOINTMENT_STATUS,
   assertCreatableAppointmentStatus,
-  assertEditableAppointmentTransition,
+  resolveCalendarConfirmationStatus,
   normalizeAppointmentStatus,
 } = require('../domain/appointmentLifecycle');
 const {
@@ -546,6 +547,21 @@ const assertCalendarDeleteScope = async (tx, auth, record) => {
   return employee;
 };
 
+// Live, scoped reminder snapshot. No notifications are sent by this route.
+router.get('/calendar-reminders', async (req,res) => {
+  try {
+    const canViewAll=hasPermission(req.auth,PERMISSIONS.CALENDAR_VIEW_ALL);
+    const canViewAssigned=hasPermission(req.auth,PERMISSIONS.CALENDAR_VIEW_ASSIGNED);
+    if (!canViewAll&&!canViewAssigned) return res.status(403).json({success:false,error:'Доступ к календарю запрещён'});
+    const employee=canViewAll?null:await resolveScopedEmployee(prisma,req.auth);
+    const data=await loadUpcomingCalendarReminders(prisma,{canViewAll,employee,minutes:req.query.minutes});
+    res.json({success:true,data});
+  } catch (error) {
+    const response=getHttpErrorResponse(error);
+    res.status(response.status).json({success:false,error:response.message});
+  }
+});
+
 // ==================== Visit state used by the CRM UI ====================
 router.get('/visit-state', async (req, res) => {
   try {
@@ -704,10 +720,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
 
       if (before.kind === 'visit' || payload.kind === 'visit') {
         payload.kind = 'visit';
-        payload.status = assertEditableAppointmentTransition(
-          before.status,
-          payload.status ?? before.status,
-        );
+        payload.status = resolveCalendarConfirmationStatus(before, payload);
       }
 
       if (isOpenCalendarVisit(payload) && (!isOpenCalendarVisit(before) || normalizeDayCloseDate(payload.date) !== normalizeDayCloseDate(before.date))) {

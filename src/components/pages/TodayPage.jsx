@@ -2,6 +2,7 @@ import { getEntryMasters } from "../../utils/parallelVisits.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageNotificationsSlot } from "../PageNotifications.jsx";
 import { buildTodayDashboard } from "../../utils/todayDashboard.js";
+import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
 import AppIcon from "../ui/AppIcon.jsx";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
@@ -64,6 +65,7 @@ function TodayReferenceBoard({
   freeMinutes,
   onAddVisit,
   onEditVisit,
+  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -290,6 +292,11 @@ function TodayReferenceBoard({
                         />
                         {menuOpen ? (
                           <div className="today-menu-popover">
+                            {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
+                              <Button className="today-menu-item" leftIcon="check" size="sm" variant="ghost" onClick={(event)=>{event.stopPropagation();setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
+                                Подтвердить визит
+                              </Button>
+                            ) : null}
                             <Button
                               className="today-menu-item"
                               leftIcon="message"
@@ -473,6 +480,7 @@ function TodayPage({
   employees,
   onAddVisit,
   onEditVisit,
+  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -593,6 +601,7 @@ function TodayPage({
         onAddVisit={onAddVisit}
         onChangeDate={changeDate}
         onEditVisit={onEditVisit}
+        onConfirmVisit={onConfirmVisit}
         onOpenCalendar={onOpenCalendar}
         onOpenClients={onOpenClients}
         onOpenOperations={onOpenOperations}
@@ -615,6 +624,7 @@ function TodayPage({
       freeMinutes={freeMinutes}
       onAddVisit={onAddVisit}
       onEditVisit={onEditVisit}
+      onConfirmVisit={onConfirmVisit}
       onOpenCalendar={onOpenCalendar}
       onOpenClients={onOpenClients}
       onOpenOperations={onOpenOperations}

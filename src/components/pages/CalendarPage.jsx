@@ -1,3 +1,4 @@
+import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
 import PageHeader from "../PageHeader.jsx";
@@ -1301,6 +1302,11 @@ return (
                               />
                               {openEntryMenuId === entry.id && (
                                 <div className="nuar-calendar-entry-popover">
+                                  {activeVisit && canConfirmCalendarVisit(entry, now) && (
+                                    <Button className="nuar-calendar-entry-action" leftIcon="check" size="sm" variant="ghost" onClick={(event)=>{event.stopPropagation();setOpenEntryMenuId(null);onStatus(entry,"confirmed");}}>
+                                      Подтвердить визит
+                                    </Button>
+                                  )}
                                   {entry.kind === "visit" && activeVisit && (
                                     <Button
                                       className="nuar-calendar-entry-action"
@@ -1570,6 +1576,11 @@ return (
                       />
                       {openReminderMenuId === entry.id && (
                         <div className="nuar-calendar-reminder-popover">
+                          {activeVisit && canConfirmCalendarVisit(entry, now) && (
+                            <Button leftIcon="check" size="sm" variant="ghost" onClick={()=>{setOpenReminderMenuId(null);onStatus(entry,"confirmed");}}>
+                              Подтвердить визит
+                            </Button>
+                          )}
                           {activeVisit && (
                             <Button
                               leftIcon="message"

@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {
+  canConfirmCalendarVisit,
   getMinutesFromTime,
   isCalendarVisitCompleted,
   isCalendarVisitPlanned,
@@ -31,4 +32,13 @@ describe("calendarVisitStatus", () => {
       ),
     ).toBe(true);
   });
+});
+
+it("offers confirmation only for an open upcoming editable visit",()=>{
+  const now=new Date("2026-06-11T09:00:00");
+  const entry={kind:"visit",status:"scheduled",date:"2026-06-11",time:"12:00",duration:60};
+  expect(canConfirmCalendarVisit(entry,now)).toBe(true);
+  for(const status of ["confirmed","completed","cancelled","no_show"]) expect(canConfirmCalendarVisit({...entry,status},now)).toBe(false);
+  expect(canConfirmCalendarVisit({...entry,restricted:true},now)).toBe(false);
+  expect(canConfirmCalendarVisit({...entry,time:"07:00"},now)).toBe(false);
 });

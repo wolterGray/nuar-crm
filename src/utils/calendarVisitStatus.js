@@ -60,3 +60,8 @@ export const isCalendarVisitCompleted = (entry, now = new Date()) => {
 
   return endMinutes <= nowMinutes;
 };
+
+export const canConfirmCalendarVisit = (entry, now = new Date()) =>
+  Boolean(entry && entry.kind === "visit" && entry.restricted !== true &&
+    ["scheduled", "planned", "booked", "reserved", ""].includes(String(entry.status ?? "").toLowerCase()) &&
+    isCalendarVisitPlanned(entry, now));

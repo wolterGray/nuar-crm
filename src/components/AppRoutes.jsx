@@ -106,6 +106,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onChangeSupplyStock={props.changeSupplyStock}
             onCompleteTask={props.completeTask}
             onEditVisit={(entry) => props.requestCalendarAction("edit", entry)}
+            onConfirmVisit={(hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL) || hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED)) ? (entry)=>props.updateCalendarEntryStatus(entry,"confirmed") : undefined}
             onOpenCalendar={() => props.setActivePage("calendar")}
             onOpenClients={() => props.setActivePage("clients")}
             onOpenOperations={() => props.setActivePage("operations")}

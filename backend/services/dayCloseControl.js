@@ -14,7 +14,7 @@ const isValidShiftDate = (date) => {
 const isOpenCalendarVisit = (entry) => {
   if ((entry.kind ?? entry.payload?.kind) !== 'visit') return false;
   try {
-    return normalizeAppointmentStatus(entry.status ?? entry.payload?.status) === APPOINTMENT_STATUS.SCHEDULED;
+    return [APPOINTMENT_STATUS.SCHEDULED, APPOINTMENT_STATUS.CONFIRMED].includes(normalizeAppointmentStatus(entry.status ?? entry.payload?.status));
   } catch {
     // An unrecognized legacy status must not silently disappear from the checklist.
     return true;
