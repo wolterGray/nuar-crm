@@ -26,6 +26,7 @@ const {
   getLinkedCertificateSale,
 } = require('../services/certificateSale');
 const {assertPackageSaleShiftOpen, assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
+const {assertAssetRedeemable, assertAssetSaleDates, assertPackageSaleAmounts, assertCertificateCoverage, resolveRestoredPackageStatus, resolveRestoredCertificateStatus} = require('../services/assetAvailability');
 const {assertCashInputs, assertDayCloseReady, assertDayCloseJournalCurrent, getDayCloseJournalToken, isValidShiftDate, loadDayCloseControl} = require('../services/dayCloseControl');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
@@ -162,10 +163,7 @@ const restoreClientPackageUsage = async (tx, req, visit, usage) => {
   const totalVisits = Number(packageBefore.totalVisits) || Number(packagePayload.totalVisits) || 0;
   const nextRemaining =
     totalVisits > 0 ? Math.min(totalVisits, currentRemaining + sessionsUsed) : currentRemaining + sessionsUsed;
-  const nextStatus = resolveClientPackageStatus(
-    nextRemaining,
-    packagePayload.status ?? packageBefore.status,
-  );
+  const nextStatus = resolveRestoredPackageStatus(packageBefore, nextRemaining);
   const writeOffHistory = Array.isArray(packageBefore.writeOffHistory)
     ? packageBefore.writeOffHistory
     : Array.isArray(packagePayload.writeOffHistory)
@@ -233,11 +231,7 @@ const restoreCertificateUsage = async (tx, req, visit, usage) => {
   const nextBalance = nominal > 0
     ? Math.min(nominal, currentBalance + amount)
     : currentBalance + amount;
-  const nextStatus = resolveCertificateStatus(
-    nextBalance,
-    nominal,
-    certificatePayload.status ?? certificateBefore.status,
-  );
+  const nextStatus = resolveRestoredCertificateStatus(certificateBefore, nextBalance, nominal);
   const nextUsedDate = nextBalance <= 0 ? certificateBefore.usedDate : '';
   const restoredCertificate = await tx.certificate.update({
     where: { id: info.certificateId },
@@ -314,6 +308,7 @@ const applyClientPackageUsage = async (tx, req, visitId, visitPayload, reason) =
     return { clientPackage: clientPackageBefore, clientPackageUsage: existingUsage };
   }
 
+  assertAssetRedeemable(clientPackageBefore, 'package', visitPayload);
   const packagePayload = objectPayload(clientPackageBefore.payload);
   const currentRemaining = Number(clientPackageBefore.remainingVisits) || 0;
 
@@ -425,6 +420,15 @@ const applyCertificateUsage = async (tx, req, visitId, visitPayload, reason) => 
   }
 
   await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
+  // A replay of an already applied debit must not reduce the balance again.
+  if (existingUsage && !existingUsage.revertedAt) {
+    if (Math.round(Number(existingUsage.amount) * 100) !== Math.round(amount * 100)) {
+      throw validationError('Active certificate usage already exists with different amount');
+    }
+    return {certificate: certificateBefore, certificateUsage: existingUsage};
+  }
+  assertAssetRedeemable(certificateBefore, 'certificate', visitPayload);
+  assertCertificateCoverage(visitPayload, amount);
 
   const certificatePayload = objectPayload(certificateBefore.payload);
   const currentBalance = Number(certificateBefore.remainingBalance) || 0;
@@ -814,7 +818,9 @@ router.get('/financial-state', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_
 router.post('/client-packages', requirePackageFinanceManage, async (req, res) => {
   let data;
   try {
+    assertPackageSaleAmounts(req.body ?? {});
     data = buildClientPackageData(req.body ?? {});
+    assertAssetSaleDates(data.purchaseDate, data.expiryDate);
     validateClientPackageData(data);
   } catch (err) {
     return sendValidationError(res, err);
@@ -882,6 +888,16 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
       const previous = await tx.clientPackage.findUnique({ where: { id } });
       await assertAssetSaleScope(tx, req.auth, previous, 'package');
       await assertAssetSaleScope(tx, req.auth, data, 'package');
+      if (String(previous.expiryDate ?? '') !== String(data.expiryDate ?? '') ||
+          String(previous.purchaseDate ?? '') !== String(data.purchaseDate ?? '')) {
+        assertAssetSaleDates(data.purchaseDate, data.expiryDate, {requirePurchase: Boolean(previous.purchaseDate || data.purchaseDate)});
+      }
+      if (String(previous.price ?? '') !== String(data.price ?? '') || previous.payment !== data.payment ||
+          Number(previous.totalVisits) !== Number(data.totalVisits) || Number(previous.remainingVisits) !== Number(data.remainingVisits) ||
+          Number(previous.payload?.cashAmount ?? 0) !== Number(data.payload?.cashAmount ?? 0) ||
+          Number(previous.payload?.cardAmount ?? 0) !== Number(data.payload?.cardAmount ?? 0)) {
+        assertPackageSaleAmounts(req.body ?? {});
+      }
       assertRecordVersion(previous, parseRecordVersion(req.body?.expectedUpdatedAt ?? req.body?.updatedAt));
       await assertHistoricalSale(tx, previous, data, 'package');
       const writeOffHistory = previous.writeOffHistory ?? previous.payload?.writeOffHistory ?? [];
@@ -976,6 +992,7 @@ router.post('/certificates/sell', requirePackageFinanceManage, async (req, res) 
       purchaseDate: cleanOptionalString(certificatePayload.purchaseDate) ?? cleanOptionalString(visitPayload.date) ??
         new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Warsaw'}).format(new Date()),
     });
+    assertAssetSaleDates(certificateData.purchaseDate, certificateData.expiryDate);
     validateCertificateData(certificateData);
     validateVisitPayload(visitPayload);
 
@@ -1148,6 +1165,10 @@ router.put('/certificates/:id', requirePackageFinanceManage, async (req, res) =>
         updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
       };
       const next = {...previous, ...changes};
+      if (String(previous.expiryDate ?? '') !== String(next.expiryDate ?? '') ||
+          String(previous.purchaseDate ?? '') !== String(next.purchaseDate ?? '')) {
+        assertAssetSaleDates(next.purchaseDate, next.expiryDate, {requirePurchase: Boolean(next.purchaseDate)});
+      }
       const currentTerms = certificateSaleTerms(previous);
       const nextTerms = certificateSaleTerms(next);
       const buyer = getClientReference(previous);

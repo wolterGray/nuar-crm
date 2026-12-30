@@ -15,6 +15,7 @@ const {
 const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
 const {assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const {isOpenCalendarVisit} = require('../services/dayCloseControl');
+const {assertAssetRedeemable, assertCertificateCoverage, resolveRestoredPackageStatus, resolveRestoredCertificateStatus} = require('../services/assetAvailability');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
@@ -73,7 +74,6 @@ const {
 } = require('../domain/appointmentLifecycle');
 const {
   resolveCertificateStatus,
-  resolveClientPackageStatus,
 } = require('../domain/financialAssetLifecycle');
 const {findCalendarConflicts, getCalendarLockKeys, getEntryInterval} = require('../domain/calendarScheduling');
 
@@ -363,10 +363,7 @@ const restorePackageUsageForVisit = async (tx, req, visit, usage) => {
     totalVisits > 0
       ? Math.min(totalVisits, currentRemaining + sessionsUsed)
       : currentRemaining + sessionsUsed;
-  const nextStatus = resolveClientPackageStatus(
-    nextRemaining,
-    packagePayload.status ?? packageBefore.status,
-  );
+  const nextStatus = resolveRestoredPackageStatus(packageBefore, nextRemaining);
   const writeOffHistory = Array.isArray(packageBefore.writeOffHistory)
     ? packageBefore.writeOffHistory
     : Array.isArray(packagePayload.writeOffHistory)
@@ -429,11 +426,7 @@ const restoreCertificateUsageForVisit = async (tx, req, visit, usage) => {
   const nominal = Number(certificateBefore.nominal) || Number(certificatePayload.nominal) || 0;
   const nextBalance =
     nominal > 0 ? Math.min(nominal, currentBalance + amount) : currentBalance + amount;
-  const nextStatus = resolveCertificateStatus(
-    nextBalance,
-    nominal,
-    certificatePayload.status ?? certificateBefore.status,
-  );
+  const nextStatus = resolveRestoredCertificateStatus(certificateBefore, nextBalance, nominal);
   const nextUsedDate = nextBalance <= 0 ? certificateBefore.usedDate : '';
 
   const restoredCertificate = await tx.certificate.update({
@@ -1101,10 +1094,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
           const nextRemaining = totalVisits > 0
             ? Math.min(totalVisits, currentRemaining + sessionsUsed)
             : currentRemaining + sessionsUsed;
-          const nextStatus = resolveClientPackageStatus(
-            nextRemaining,
-            packagePayload.status ?? packageBefore.status,
-          );
+          const nextStatus = resolveRestoredPackageStatus(packageBefore, nextRemaining);
           const writeOffHistory = Array.isArray(packageBefore.writeOffHistory)
             ? packageBefore.writeOffHistory
             : Array.isArray(packagePayload.writeOffHistory)
@@ -1166,11 +1156,7 @@ router.post('/calendar-entries/delete-completed', requirePermission(PERMISSIONS.
           const nextBalance = nominal > 0
             ? Math.min(nominal, currentBalance + amount)
             : currentBalance + amount;
-          const nextStatus = resolveCertificateStatus(
-            nextBalance,
-            nominal,
-            certificatePayload.status ?? certificateBefore.status,
-          );
+          const nextStatus = resolveRestoredCertificateStatus(certificateBefore, nextBalance, nominal);
           const nextUsedDate = nextBalance <= 0 ? certificateBefore.usedDate : '';
           const restoredCertificate = await tx.certificate.update({
             where: { id: usage.certificateId },
@@ -1471,6 +1457,13 @@ router.post('/visits/complete', async (req, res) => {
           certificate = await tx.certificate.findUnique({
             where: { id: certificateId },
           });
+          if (!existingUsage.revertedAt) {
+            if (!certificate) throw validationError('Certificate not found');
+            await assertAssetClient(tx, visitPayload, certificate, 'certificate');
+            if (Math.round(Number(existingUsage.amount) * 100) !== Math.round(certificateAmountUsed * 100)) {
+              throw validationError('Active certificate usage already exists with different amount');
+            }
+          }
         }
 
         const shouldApplyCertificateUsage =
@@ -1486,6 +1479,8 @@ router.post('/visits/complete', async (req, res) => {
           }
 
           await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
+          assertAssetRedeemable(certificateBefore, 'certificate', visitPayload);
+          assertCertificateCoverage(visitPayload, certificateAmountUsed);
           const certificatePayload =
             certificateBefore.payload && typeof certificateBefore.payload === 'object'
               ? certificateBefore.payload
@@ -1871,11 +1866,7 @@ router.post('/visits/update-completed', async (req, res) => {
         const nextBalance = nominal > 0
           ? Math.min(nominal, currentBalance + amount)
           : currentBalance + amount;
-        const nextStatus = resolveCertificateStatus(
-          nextBalance,
-          nominal,
-          certificatePayload.status ?? certificateBefore.status,
-        );
+        const nextStatus = resolveRestoredCertificateStatus(certificateBefore, nextBalance, nominal);
         const nextUsedDate = nextBalance <= 0 ? certificateBefore.usedDate : '';
         const restoredCertificate = await tx.certificate.update({
           where: { id: usage.certificateId },
@@ -1929,6 +1920,8 @@ router.post('/visits/update-completed', async (req, res) => {
         }
 
         await assertAssetClient(tx, visitPayload, certificateBefore, 'certificate');
+        assertAssetRedeemable(certificateBefore, 'certificate', visitPayload);
+        assertCertificateCoverage(visitPayload, certificateAmountUsed);
         const certificatePayload =
           certificateBefore.payload && typeof certificateBefore.payload === 'object'
             ? certificateBefore.payload
@@ -2195,10 +2188,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
           const nextRemaining = totalVisits > 0
             ? Math.min(totalVisits, currentRemaining + sessionsUsed)
             : currentRemaining + sessionsUsed;
-          const nextStatus = resolveClientPackageStatus(
-            nextRemaining,
-            packagePayload.status ?? packageBefore.status,
-          );
+          const nextStatus = resolveRestoredPackageStatus(packageBefore, nextRemaining);
           const writeOffHistory = Array.isArray(packageBefore.writeOffHistory)
             ? packageBefore.writeOffHistory
             : Array.isArray(packagePayload.writeOffHistory)
@@ -2260,11 +2250,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
           const nextBalance = nominal > 0
             ? Math.min(nominal, currentBalance + amount)
             : currentBalance + amount;
-          const nextStatus = resolveCertificateStatus(
-            nextBalance,
-            nominal,
-            certificatePayload.status ?? certificateBefore.status,
-          );
+          const nextStatus = resolveRestoredCertificateStatus(certificateBefore, nextBalance, nominal);
           const nextUsedDate = nextBalance <= 0 ? certificateBefore.usedDate : '';
           const restoredCertificate = await tx.certificate.update({
             where: { id: usage.certificateId },

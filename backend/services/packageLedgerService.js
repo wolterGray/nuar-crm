@@ -1,4 +1,5 @@
 const {assertAssetClient} = require('./visitAssetPayments');
+const {assertAssetRedeemable, resolveRestoredPackageStatus} = require('./assetAvailability');
 const { recordAuditLog } = require('./loggingService');
 const { validationError, withStoredId } = require('../utils/crudHelpers');
 const { objectPayload } = require('../utils/financeHelpers');
@@ -49,10 +50,7 @@ const restoreClientPackageUsage = async (tx, req, visit, usage, context = {}) =>
     totalVisits > 0
       ? Math.min(totalVisits, currentRemaining + sessionsUsed)
       : currentRemaining + sessionsUsed;
-  const nextStatus = resolveClientPackageStatus(
-    nextRemaining,
-    packagePayload.status ?? packageBefore.status,
-  );
+  const nextStatus = resolveRestoredPackageStatus(packageBefore, nextRemaining);
   const writeOffHistory = Array.isArray(packageBefore.writeOffHistory)
     ? packageBefore.writeOffHistory
     : Array.isArray(packagePayload.writeOffHistory)
@@ -142,6 +140,7 @@ const applyClientPackageUsage = async (tx, req, visitId, visitPayload, context =
     };
   }
 
+  assertAssetRedeemable(clientPackageBefore, 'package', visitPayload);
   const packagePayload = objectPayload(clientPackageBefore.payload);
   const currentRemaining = Number(clientPackageBefore.remainingVisits) || 0;
 

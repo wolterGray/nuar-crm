@@ -1,3 +1,5 @@
+import {getAssetBusinessDate, getAssetDateIssue} from "./assetSale.js";
+
 export const ARCHIVED_CLIENT_PACKAGE_STATUSES = new Set(["Архив", "Закончился"]);
 
 export const isArchivedClientPackage = (packageItem) => {
@@ -7,7 +9,7 @@ export const isArchivedClientPackage = (packageItem) => {
 
   const status = String(packageItem.status ?? "");
 
-  if (ARCHIVED_CLIENT_PACKAGE_STATUSES.has(status)) {
+  if (ARCHIVED_CLIENT_PACKAGE_STATUSES.has(status) || getAssetDateIssue(packageItem) === "expired") {
     return true;
   }
 
@@ -42,3 +44,18 @@ export const syncClientPackageStatus = (packageItem) => ({
     packageItem.status,
   ),
 });
+
+export const getPackageStatusAt = (item, date = getAssetBusinessDate()) => {
+  if (!item || Number(item.remainingVisits ?? item.payload?.remainingVisits) <= 0) return "Архив";
+  const rawStatus = String(item.status ?? item.payload?.status ?? "Активен");
+  const status = ({active:"Активен", paused:"Пауза", archived:"Архив", finished:"Закончился"})[rawStatus.toLowerCase()] ?? rawStatus;
+  if (ARCHIVED_CLIENT_PACKAGE_STATUSES.has(status)) return status;
+  const issue = getAssetDateIssue(item, date);
+  if (issue === "expired") return "Просрочен";
+  if (issue === "not_purchased") return "Не начался";
+  if (issue === "invalid") return "Уточнить срок";
+  return status;
+};
+
+export const isRedeemableClientPackage = (item, date = getAssetBusinessDate()) =>
+  Boolean(item && Number(item.remainingVisits ?? item.payload?.remainingVisits) > 0 && getPackageStatusAt(item, date) === "Активен");

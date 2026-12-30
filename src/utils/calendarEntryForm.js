@@ -112,9 +112,9 @@ export const buildCalendarEntryFromForm = (
       kind === "visit" && form.get("payment") === "Сертификат"
         ? computeCertificateRedemptionAmount(
             selectedCertificate,
-            rawAmount === ""
+            Math.max(0, (rawAmount === ""
               ? toVisitNumber(serviceVariant?.price)
-              : toVisitNumber(rawAmount),
+              : toVisitNumber(rawAmount)) * (1 - toVisitNumber(form.get("discount")) / 100)),
           )
         : 0,
     tip: kind === "visit" ? toVisitNumber(form.get("tip")) : 0,

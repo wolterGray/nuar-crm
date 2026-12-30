@@ -7,6 +7,7 @@ import {
 } from "../utils/certificates.js";
 import {formatMoney, toDisplayDate} from "../utils/formatters.jsx";
 import {toVisitNumber} from "../utils/visits.jsx";
+import {areAssetSaleDatesValid, parseSaleAmount} from "../utils/assetSale.js";
 import {
   deleteCertificate,
   sellCertificate,
@@ -41,9 +42,9 @@ export function useCertificateHandlers({
     async (event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
-      const nominal = toVisitNumber(form.get("nominal"));
+      const nominal = parseSaleAmount(form.get("nominal"));
       const remainingBalance = editingCertificate
-        ? toVisitNumber(form.get("remainingBalance"))
+        ? parseSaleAmount(form.get("remainingBalance"))
         : nominal;
       const payment = String(form.get("payment") ?? "Не указано");
       const isMixedPayment = payment === "Наличные + карта";
@@ -55,6 +56,7 @@ export function useCertificateHandlers({
         : 0;
       const validityDays = Number(form.get("validityDays")) || 365;
       const purchaseDate = toDisplayDate(form.get("purchaseDate"));
+      const expiryDate = toDisplayDate(form.get("expiryDate")) || (!editingCertificate ? computeCertificateExpiryDate(purchaseDate, validityDays) : "");
       const buyer = attachClientLink(clientProfiles, {
         client: String(form.get("client") ?? "").trim(),
       });
@@ -67,7 +69,11 @@ export function useCertificateHandlers({
         editingCertificate?.code ||
         generateCertificateCode(certificates.map((item) => item.code));
 
-      if (!nominal || !buyer.client) {
+      const dateChanged = !editingCertificate || purchaseDate !== toDisplayDate(editingCertificate.purchaseDate) ||
+        expiryDate !== toDisplayDate(editingCertificate.expiryDate);
+      if (nominal == null || nominal <= 0 || remainingBalance == null || remainingBalance > nominal || !buyer.client ||
+          (dateChanged && !areAssetSaleDatesValid(purchaseDate, expiryDate, !editingCertificate || Boolean(purchaseDate)))) {
+        pushNotification({title: "Проверьте данные сертификата", message: "Укажите покупателя, номинал, остаток и корректные даты.", persist: false});
         return;
       }
 
@@ -91,11 +97,9 @@ export function useCertificateHandlers({
         recipient: recipient.client,
         recipientId: recipient.clientId || "",
         nominal,
-        remainingBalance: Math.min(remainingBalance, nominal),
+        remainingBalance,
         purchaseDate,
-        expiryDate:
-          toDisplayDate(form.get("expiryDate")) ||
-          computeCertificateExpiryDate(purchaseDate, validityDays),
+        expiryDate,
         payment,
         cashAmount,
         cardAmount,

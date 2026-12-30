@@ -384,6 +384,29 @@ const isCertificateSale = (visit) =>
     normalizeText(visit.service).includes("certyfikat") ||
     normalizeText(visit.service).includes("certificate"));
 
+// Only real journal operations are certificate receipts; cards alone are obligations.
+export const getCertificateSaleSummary = (visits = [], certificates = []) => {
+  const seen = new Set();
+  const sales = visits.map(safeVisit).filter((visit) => {
+    if (isCancelledVisit(visit) || isExpenseOperation(visit) || !isCertificateSale(visit) || getVisitReceivedAmount(visit) <= 0) return false;
+    const id = visit.id != null ? String(visit.id) : null;
+    if (id && seen.has(id)) return false;
+    if (id) seen.add(id);
+    return true;
+  });
+  const links = (card, sale) => {
+    const saleId = card.saleVisitId ?? card.payload?.saleVisitId;
+    return Boolean((saleId && String(sale.id) === String(saleId)) ||
+      (card.id && String(sale.certificateId ?? sale.payload?.certificateId ?? "") === String(card.id)));
+  };
+  return {
+    income: sales.reduce((sum, visit) => sum + getVisitReceivedAmount(visit), 0),
+    count: sales.length,
+    unlinkedCards: certificates.filter((card) => !sales.some((sale) => links(card, sale))).length,
+    unlinkedSales: sales.filter((sale) => !certificates.some((card) => links(card, sale))).length,
+  };
+};
+
 export const buildFinanceStats = ({
   visits = [],
   calendarEntries = [],
