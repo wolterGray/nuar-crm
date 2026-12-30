@@ -14,6 +14,7 @@ const {
 } = require('../services/visitAssetPayments');
 const {assertVisitIsNotCertificateSale} = require('../services/certificateSale');
 const {assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
+const {isOpenCalendarVisit} = require('../services/dayCloseControl');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
@@ -629,6 +630,7 @@ router.post('/calendar-entries', async (req, res) => {
         const employee = await resolveScopedEmployee(tx, req.auth);
         await assertAssignedVisitPayload(tx, employee, null, payload);
       }
+      if (isOpenCalendarVisit(payload)) await assertPaymentDaysOpen(tx, [payload.date]);
       await assertCalendarEntryAvailable(tx, payload);
       const waitlistEntryId = Number(payload.waitlistEntryId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
@@ -711,6 +713,9 @@ router.put('/calendar-entries/:id', async (req, res) => {
         );
       }
 
+      if (isOpenCalendarVisit(payload) && (!isOpenCalendarVisit(before) || normalizeDayCloseDate(payload.date) !== normalizeDayCloseDate(before.date))) {
+        await assertPaymentDaysOpen(tx, [payload.date]);
+      }
       await assertCalendarEntryAvailable(tx, payload, id);
 
       const linkedVisit = await findLinkedCalendarVisit(tx, before);

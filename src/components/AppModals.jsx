@@ -494,10 +494,10 @@ export default function AppModals({
 
       {pendingDayClose && (
         <ConfirmDialog
-          confirmLabel="Закрыть день"
-          message={`Вы действительно хотите закрыть финансовую смену за ${pendingDayClose.date}? Фактическая сумма наличных в кассе: ${pendingDayClose.actualCashInDrawer} PLN.`}
+          confirmLabel={pendingDayClose.expectedUpdatedAt ? "Сохранить" : "Закрыть день"}
+          message={`Финансовая смена за ${pendingDayClose.date}. Фактическая сумма наличных: ${pendingDayClose.actualCashInDrawer} PLN.${pendingDayClose.variance != null && pendingDayClose.variance !== 0 ? ` Расхождение: ${pendingDayClose.variance} PLN.` : ""}${pendingDayClose.hasWarnings ? " Есть финансовые предупреждения. Закрытие не погашает долги и не исправляет начисления." : ""}`}
           open={Boolean(pendingDayClose)}
-          title="Закрыть смену?"
+          title={pendingDayClose.expectedUpdatedAt ? "Обновить закрытие?" : "Закрыть смену?"}
           onCancel={onCancelDayClose}
           onConfirm={onConfirmDayClose}
         />

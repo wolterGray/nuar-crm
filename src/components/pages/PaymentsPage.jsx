@@ -53,7 +53,7 @@ function FinancialQualityPanel({focused = false, panelRef, report, onOpenIssue})
             <span className="payments-quality-badge-label">Проверка денег</span>
             <strong className="payments-quality-title">Ошибок не найдено</strong>
             <small className="payments-quality-desc">
-              Завершённые визиты, начисления, пакеты и сертификаты полностью совпадают.
+              Не найдено несоответствий связей визитов, начислений, пакетов и сертификатов. Для сверки сумм и способов оплаты откройте «Закрытие дня».
             </small>
           </div>
         </div>
@@ -309,6 +309,14 @@ function PaymentsPage({
         {effectiveTab === "dayClose" ? (
           <DayClosePanel
             inTab={true}
+            calendarEntries={calendarEntries}
+            financialIssues={financialQualityReport.issues}
+            onOpenCalendarIssue={onOpenCalendarIssue}
+            onOpenJournal={(date) => {
+              onResetFilters?.();
+              onFilterChange?.("date", date);
+              setActiveTab("journal");
+            }}
             dayCloseRecords={dayCloseRecords}
             onCloseDay={closeDay}
             onReopenDayClose={reopenDayClose}

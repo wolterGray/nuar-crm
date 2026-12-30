@@ -494,6 +494,8 @@ const buildServerDayCloseJournal = ({
     expensePaymentsByMethod,
     cardReceived: paymentsByMethod.card,
     completedVisits: completedAppointments.length,
+    debtCount: completedAppointments.filter((visit) => getDayCloseDebtAmount(visit) > 0).length,
+    debtAmount: completedAppointments.reduce((sum, visit) => sum + getDayCloseDebtAmount(visit), 0),
     expenses,
     employeePayouts,
     provisionalPayoutCount,
@@ -512,8 +514,8 @@ const buildServerDayCloseRecordData = ({ actualCashInDrawer = 0, cashWithdrawal 
   const cash = dayCloseToFinanceNumber(journal?.cashReceived);
   const withdrawal = dayCloseToFinanceNumber(cashWithdrawal);
   const actual = dayCloseToFinanceNumber(actualCashInDrawer);
-  const expectedCash = Math.max(0, cash - withdrawal - dayCloseToFinanceNumber(journal?.cashDrawerExpenses));
-  const variance = actual - expectedCash;
+  const expectedCash = Math.max(0, Math.round((cash - withdrawal - dayCloseToFinanceNumber(journal?.cashDrawerExpenses)) * 100) / 100);
+  const variance = Math.round((actual - expectedCash) * 100) / 100;
   const payload = {
     actual: {
       cashInDrawer: actual,
@@ -553,7 +555,7 @@ const buildServerDayCloseAdjustment = (record, corrections) => {
   const cashInDrawer = dayCloseToFinanceNumber(corrections.actualCashInDrawer ?? actual.cashInDrawer);
   const cashWithdrawal = dayCloseToFinanceNumber(corrections.cashWithdrawal ?? actual.cashWithdrawal);
   const cash = payload.journal?.cashReceived ?? record.cash;
-  const expectedCash = cash == null ? null : Math.max(0, dayCloseToFinanceNumber(cash) - cashWithdrawal - dayCloseToFinanceNumber(payload.journal?.cashDrawerExpenses));
+  const expectedCash = cash == null ? null : Math.max(0, Math.round((dayCloseToFinanceNumber(cash) - cashWithdrawal - dayCloseToFinanceNumber(payload.journal?.cashDrawerExpenses)) * 100) / 100);
 
   return {
     note,
@@ -562,7 +564,7 @@ const buildServerDayCloseAdjustment = (record, corrections) => {
       actual: {...actual, cashInDrawer, cashWithdrawal},
       expectedCash,
       note,
-      variance: expectedCash == null ? null : cashInDrawer - expectedCash,
+      variance: expectedCash == null ? null : Math.round((cashInDrawer - expectedCash) * 100) / 100,
     },
   };
 };

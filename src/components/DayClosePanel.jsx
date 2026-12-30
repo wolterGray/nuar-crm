@@ -1,28 +1,94 @@
 import {useEffect, useMemo, useState} from "react";
 import {fetchDayClosePreview} from "../api/financial.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
-import {getTodayInput} from "../utils/dateHelpers.js";
 import {
   buildDayCloseBreakdown,
+  buildDayCloseControl,
   calculateDayCloseVariance,
   findDayCloseRecord,
   formatDayCloseLabel,
   formatDayCloseVariance,
   getClosedDayJournal,
   getRecentDayCloseRecords,
+  getWarsawCloseDate,
+  isExplicitCloseAmount,
   normalizeCloseDate,
   parseDayCloseAmount,
 } from "../utils/dayClose.js";
 import {formatMoney} from "../utils/formatters.jsx";
 import {AppIcon, Button, Field, Input, LoadingState, Textarea} from "./ui/index.js";
+import "./DayClosePanel.css";
 
 const formatJournalAmount = (value) => value == null ? "—" : formatMoney(value);
 
+function DayCloseChecklist({control, onOpenCalendarIssue, onOpenJournal}) {
+  const hasWarnings = control.warnings.length > 0 || control.issues.length > 0;
+  return (
+    <section className="day-close-control" aria-label="Контроль смены">
+      <header className="day-close-control-heading">
+        <div>
+          <strong>Контроль перед закрытием</strong>
+          <small>{control.futureDate ? "Выберите текущий или прошедший день" : control.blocked ? "Сначала завершите оставшиеся визиты" : hasWarnings ? "Проверьте предупреждения" : "Нет незавершённых визитов"}</small>
+        </div>
+        <span className={`day-close-control-pill ${control.blocked ? "is-blocked" : hasWarnings ? "is-warning" : "is-ready"}`}>
+          {control.blocked ? "Нельзя закрыть" : hasWarnings ? "На проверку" : "Готов к сверке"}
+        </span>
+      </header>
+      {control.futureDate ? <p className="day-close-control-note" role="alert">Будущую смену закрыть нельзя.</p> : null}
+      {control.openVisits.length ? (
+        <div className="day-close-check-section">
+          <h4>Незавершённые визиты <span>{control.openVisits.length}</span></h4>
+          <ul className="day-close-check-list">
+            {control.openVisits.map((entry) => (
+              <li key={entry.entryId}>
+                <span className="day-close-check-copy">
+                  <strong>{entry.time || "Без времени"} · {entry.service || "Визит"}</strong>
+                  {entry.master ? <small>{entry.master}</small> : null}
+                </span>
+                {onOpenCalendarIssue ? <Button size="sm" variant="secondary" type="button" onClick={() => onOpenCalendarIssue(entry)}>Открыть <span aria-hidden="true">→</span></Button> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {hasWarnings ? (
+        <div className="day-close-check-section">
+          <h4>Финансовая проверка <span>{control.warnings.length + control.issues.length}</span></h4>
+          <ul className="day-close-check-list">
+            {control.warnings.map((warning) => (
+              <li key={warning.key}>
+                <span className="day-close-check-copy">
+                  <strong>{warning.label}</strong>
+                  <small>{warning.amount != null ? formatMoney(warning.amount) : ""}{warning.count != null ? `${warning.amount != null ? " · " : ""}Записей: ${warning.count}` : ""}</small>
+                </span>
+                {onOpenJournal ? <Button size="sm" variant="secondary" type="button" onClick={onOpenJournal}>Журнал</Button> : null}
+              </li>
+            ))}
+            {control.issues.map((issue) => (
+              <li key={issue.id}>
+                <span className="day-close-check-copy"><strong>{issue.title}</strong><small>{issue.message}</small></span>
+                {onOpenCalendarIssue ? <Button size="sm" variant="secondary" type="button" onClick={() => onOpenCalendarIssue(issue)}>Открыть →</Button> : null}
+              </li>
+            ))}
+          </ul>
+          <p className="day-close-control-note">Долги и спорные начисления не считаются автоматически погашенными при закрытии.</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function DayCloseForm({
   breakdown,
+  control,
   existingRecord,
+  journalToken,
   journal,
+  refreshing,
   onCloseDay,
+  onOpenCalendarIssue,
+  onOpenJournal,
+  onRefresh,
   onReopenDayClose,
   onRemoveDayClose,
   selectedDate,
@@ -35,7 +101,10 @@ function DayCloseForm({
     String(existingRecord?.actual?.cashWithdrawal ?? ""),
   );
   const [note, setNote] = useState(() => existingRecord?.note ?? "");
-  const previewVariance = journal.cashReceived == null ? null : calculateDayCloseVariance({
+  const actualValid = isExplicitCloseAmount(actualCash);
+  const withdrawalValid = cashWithdrawal.trim() === "" || isExplicitCloseAmount(cashWithdrawal);
+  const canSubmit = !refreshing && actualValid && withdrawalValid && (existingRecord || !control.blocked);
+  const previewVariance = journal.cashReceived == null || !actualValid || !withdrawalValid ? null : calculateDayCloseVariance({
     actualCashInDrawer: parseDayCloseAmount(actualCash),
     cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
     journalCash: journal.cashReceived,
@@ -46,7 +115,7 @@ function DayCloseForm({
     ? "is-balanced"
     : variance > 0 ? "is-surplus" : "is-shortage";
 
-  const cardPayments = [journal.cardReceived, journal.paymentsByMethod?.blik, journal.paymentsByMethod?.mono];
+  const cardPayments = [journal.cardReceived, journal.paymentsByMethod?.blik];
   const knownCardPayments = cardPayments.filter((value) => value != null);
   const cardTotal = knownCardPayments.length
     ? knownCardPayments.reduce((total, value) => total + parseDayCloseAmount(value), 0)
@@ -55,30 +124,34 @@ function DayCloseForm({
   const handleSubmit = (event) => {
     event.preventDefault();
 
+    if (!canSubmit) return;
     onCloseDay?.({
       actualCashInDrawer: parseDayCloseAmount(actualCash),
       cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
       date: selectedDate,
       expectedUpdatedAt: existingRecord ? existingRecord.updatedAt : null,
+      expectedJournalToken: existingRecord ? undefined : journalToken,
+      hasWarnings: !existingRecord && Boolean(control.warnings.length || control.issues.length),
+      variance,
       note,
     });
   };
 
   return (
     <form className="day-close-form" onSubmit={handleSubmit}>
-      <Field label="Дата">
-        <Input
-          type="date"
-          value={selectedDate}
-          onChange={(event) => onSelectedDateChange(event.target.value)}
-        />
-      </Field>
+      <div className="day-close-date-row">
+        <Field label="Дата">
+          <Input type="date" value={selectedDate} onChange={(event) => onSelectedDateChange(event.target.value)} />
+        </Field>
+        {!existingRecord ? <Button size="sm" variant="secondary" type="button" disabled={refreshing} onClick={onRefresh}>{refreshing ? "Обновление…" : "Обновить сверку"}</Button> : null}
+      </div>
+      {!existingRecord ? <DayCloseChecklist control={control} onOpenCalendarIssue={onOpenCalendarIssue} onOpenJournal={onOpenJournal} /> : <p className="day-close-control-note">Сохранённый отчёт закрытой смены. Суммы журнала зафиксированы.</p>}
 
       <div className="day-close-summary-grid">
         <article className="day-close-summary-card">
           <span>Поступления</span>
           <strong>{formatJournalAmount(journal.receivedRevenue)}</strong>
-          <small>{journal.completedVisits == null ? "—" : `${journal.completedVisits} визитов`}</small>
+          <small>{journal.completedVisits == null ? "—" : `Визитов: ${journal.completedVisits}`}</small>
         </article>
         <article className="day-close-summary-card">
           <span>Нал по журналу</span>
@@ -94,7 +167,7 @@ function DayCloseForm({
         <article className="day-close-summary-card">
           <span>Результат по журналу</span>
           <strong>{formatJournalAmount(journal.netProfit)}</strong>
-          <small>Операции: {formatJournalAmount(journal.operationsIncome)}</small>
+          <small>Мастерам: {formatJournalAmount(journal.employeePayouts)} · комиссии: {formatJournalAmount(journal.booksyCommission)}</small>
           {journal.provisionalPayoutCount > 0 ? <small>Предварительно: {journal.provisionalPayoutCount} неполных начислений</small> : null}
         </article>
       </div>
@@ -102,6 +175,7 @@ function DayCloseForm({
       {breakdown.length > 0 ? (
         <div className="day-close-breakdown">
           <strong>По способам оплаты</strong>
+          <p className="day-close-control-note">Данные журнала CRM. Сравните безналичные суммы с фактическими поступлениями.</p>
           <ul>
             {breakdown.map((item) => (
               <li key={item.key} style={{"--payment-method-color": item.color}}>
@@ -120,11 +194,12 @@ function DayCloseForm({
       )}
 
       <div className="day-close-inputs">
-        <Field label="Нал в кассе фактически">
+        <Field label="Нал в кассе фактически" required>
           <Input
             inputMode="decimal"
             min="0"
-            placeholder="0"
+            placeholder="Введите сумму"
+            required
             step="0.01"
             type="number"
             value={actualCash}
@@ -147,7 +222,7 @@ function DayCloseForm({
       <div className={`day-close-variance ${varianceClass}`}>
         <AppIcon name="calculator" size="sm" />
         <div>
-          <strong>{formatDayCloseVariance(variance)}</strong>
+          <strong>{!actualValid ? "Введите фактическую сумму наличных" : !withdrawalValid ? "Проверьте сумму выемки" : formatDayCloseVariance(variance)}</strong>
           <span>
             Ожидалось в кассе: {formatJournalAmount(previewVariance?.expectedCash)} · по журналу
             нал: {formatJournalAmount(journal.cashReceived)}
@@ -155,6 +230,8 @@ function DayCloseForm({
           </span>
         </div>
       </div>
+
+      {actualValid && withdrawalValid && journal.cashReceived != null && parseDayCloseAmount(cashWithdrawal) + parseDayCloseAmount(journal.cashDrawerExpenses) > parseDayCloseAmount(journal.cashReceived) ? <p className="day-close-control-note">Выемка и расходы превышают поступления наличных. Проверьте сумму и остаток до начала смены.</p> : null}
 
       <Field label="Заметка">
         <Textarea
@@ -168,6 +245,7 @@ function DayCloseForm({
       <div className="day-close-actions">
         <Button
           className="add-visit-button"
+          disabled={!canSubmit}
           leftIcon="check"
           type="submit"
           variant="primary">
@@ -197,14 +275,18 @@ function DayCloseForm({
 }
 
 function DayClosePanel({
+  calendarEntries = [],
   dayCloseRecords = [],
+  financialIssues = [],
   onCloseDay,
+  onOpenCalendarIssue,
+  onOpenJournal,
   onReopenDayClose,
   onRemoveDayClose,
   inTab = true,
 }) {
   const {isMobile} = useBreakpoint();
-  const [selectedDate, setSelectedDate] = useState(getTodayInput());
+  const [selectedDate, setSelectedDate] = useState(getWarsawCloseDate);
   const existingRecord = useMemo(
     () => findDayCloseRecord(dayCloseRecords, selectedDate),
     [dayCloseRecords, selectedDate],
@@ -213,8 +295,10 @@ function DayClosePanel({
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const activePreview = preview?.date === selectedDate && preview.attempt === previewAttempt ? preview : null;
   const record = existingRecord ?? activePreview?.record;
-  const journal = getClosedDayJournal(record) ?? activePreview?.journal;
+  const refreshing = !record && !activePreview && preview?.date === selectedDate && Boolean(preview?.journal);
+  const journal = getClosedDayJournal(record) ?? activePreview?.journal ?? (refreshing ? preview.journal : undefined);
   const breakdown = journal ? buildDayCloseBreakdown(journal) : [];
+  const control = buildDayCloseControl({calendarEntries, date: selectedDate, financialIssues, journal, serverControl: (activePreview ?? (refreshing ? preview : null))?.control});
 
   useEffect(() => {
     if (!selectedDate || existingRecord) return undefined;
@@ -279,10 +363,16 @@ function DayClosePanel({
         <DayCloseForm
           key={`${selectedDate}-${record?.id ?? "open"}-${record?.updatedAt ?? ""}`}
           breakdown={breakdown}
+          control={control}
           existingRecord={record}
+          journalToken={activePreview?.journalToken}
           journal={journal}
+          refreshing={refreshing}
           selectedDate={selectedDate}
           onCloseDay={onCloseDay}
+          onOpenCalendarIssue={onOpenCalendarIssue}
+          onOpenJournal={onOpenJournal ? () => onOpenJournal(selectedDate) : undefined}
+          onRefresh={() => setPreviewAttempt((attempt) => attempt + 1)}
           onReopenDayClose={(closedRecord) => refreshAfterRemoval(closedRecord, onReopenDayClose)}
           onRemoveDayClose={(closedRecord) => refreshAfterRemoval(closedRecord, onRemoveDayClose)}
           onSelectedDateChange={selectDate}
