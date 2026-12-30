@@ -3,6 +3,8 @@ import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../util
 import {useMemo, useState} from "react";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
+import Button from "../ui/Button.jsx";
+import IconButton from "../ui/IconButton.jsx";
 import {formatMoney} from "../../utils/formatters.jsx";
 import {
   formatDuration,
@@ -49,6 +51,8 @@ const STATUS_LABELS = {
   in_progress: "Идёт сейчас",
   needs_closing: "Не закрыт",
   scheduled: "Запланирован",
+  cancelled: "Отменён",
+  no_show: "Не явился",
 };
 
 const getEndTime = (entry) => {
@@ -215,6 +219,14 @@ function TodayMobile({
     return candidate ? getVisitId(candidate) : null;
   }, [isRealToday, nowMinutes, realToday, selectedDate, visits]);
 
+  // Keep the remaining work visible first, without hiding completed visits.
+  const activeVisits = visits.filter((entry) => !FINISHED_STATUSES.includes(String(entry.status ?? "")));
+  const finishedVisits = visits.filter((entry) => FINISHED_STATUSES.includes(String(entry.status ?? "")));
+  const visitGroups = [
+    {key: "active", label: "В работе", entries: activeVisits},
+    {key: "finished", label: "Завершённые", entries: finishedVisits},
+  ].filter((group) => group.entries.length);
+
   const attentionItems = dashboard.actionItems;
   const attentionSummary = useMemo(
     () => getAttentionSummaryText(attentionItems),
@@ -283,64 +295,34 @@ function TodayMobile({
       />
       {!isRealToday && <button className="tm-today-reset" type="button" onClick={() => onChangeDate(0, realToday)}>К сегодня</button>}
 
-      <button className="tm-cta" type="button" onClick={() => onAddVisit?.({date: selectedDate})}>
-        <AppIcon name="plus" size="md" />
-        <span>Новый визит</span>
-      </button>
-
       <section className="tm-metrics-grid" aria-label="Показатели дня">
-        {/* Карточка 1: Закрыто визитов с прогресс-баром */}
-        <button className="tm-metric-card" type="button" onClick={onOpenCalendar}>
-          <div className="tm-metric-val">
-            <strong>{completedVisits}</strong>
-            <span className="tm-metric-slash">/ {scheduledVisits}</span>
-          </div>
-          <div className="tm-metric-body">
-            <div className="tm-metric-labels">
-              <span className="tm-metric-label-main">Закрыто</span>
-              <span className="tm-metric-label-sub">визитов</span>
-            </div>
-            <div className="tm-metric-progress">
-              <div
-                className="tm-metric-progress-fill"
-                style={{width: `${visitsProgress}%`}}
-              />
-            </div>
-          </div>
-        </button>
-
-        {/* Карточка 2: Получено сегодня с иконкой колонок */}
         <button className="tm-metric-card" type="button" onClick={onOpenPayments}>
+          <span className="tm-metric-label">Получено</span>
+          <strong>{formatIncome(dashboard.snapshot.received)}</strong>
+        </button>
+        <button className="tm-metric-card" type="button" onClick={onOpenCalendar}>
+          <span className="tm-metric-label">Визиты</span>
           <div className="tm-metric-val">
-            <strong>{formatIncome(dashboard.snapshot.received)}</strong>
+            <strong>{completedVisits}</strong><span> / {scheduledVisits}</span>
           </div>
-          <div className="tm-metric-body">
-            <div className="tm-metric-bottom-row">
-              <div className="tm-metric-labels">
-                <span className="tm-metric-label-main">Получено</span>
-                <span className="tm-metric-label-sub">{isRealToday ? "сегодня" : "за день"}</span>
-              </div>
-
-            </div>
+          <div className="tm-metric-progress" role="progressbar" aria-label="Завершено визитов" aria-valuenow={visitsProgress}>
+            <div className="tm-metric-progress-fill" style={{width: `${visitsProgress}%`}} />
           </div>
         </button>
-
-        {/* Карточка 3: Свободное время с иконкой часов */}
         <div className="tm-metric-card is-static">
-          <div className="tm-metric-val">
-            <strong>{formatDuration(freeMinutes)}</strong>
-          </div>
-          <div className="tm-metric-body">
-            <div className="tm-metric-bottom-row">
-              <div className="tm-metric-labels">
-                <span className="tm-metric-label-main">Свободно</span>
-                <span className="tm-metric-label-sub">{mastersWithSlots > 1 ? "в среднем" : "за день"}</span>
-              </div>
-
-            </div>
-          </div>
+          <span className="tm-metric-label">Свободно{mastersWithSlots > 1 ? " (ср.)" : ""}</span>
+          <strong>{formatDuration(freeMinutes)}</strong>
         </div>
       </section>
+
+      <div className="tm-actions">
+        <Button className="tm-cta" variant="primary" leftIcon="plus" onClick={() => onAddVisit?.({date: selectedDate})}>
+          Новый визит
+        </Button>
+        <Button className="tm-calendar-link" variant="ghost" leftIcon="calendarDays" onClick={onOpenCalendar}>
+          Календарь
+        </Button>
+      </div>
 
       {attentionItems.length ? (
         <section className={`tm-attention ${attentionOpen ? "is-open" : ""}`}>
@@ -350,9 +332,7 @@ function TodayMobile({
             type="button"
             onClick={() => setAttentionOpen((open) => !open)}
           >
-            <span className="tm-attention-badge" aria-hidden="true">
-              <span className="tm-attention-dot" />
-            </span>
+            <AppIcon className="tm-attention-icon" name="alertTriangle" size="md" />
             <span className="tm-attention-copy">
               <strong>Требует внимания</strong>
               <small>{attentionSummary}</small>
@@ -376,20 +356,16 @@ function TodayMobile({
             </ul>
           ) : null}
         </section>
-      ) : (
-        <p className="tm-all-clear">Всё под контролем — срочных дел нет</p>
-      )}
+      ) : null}
 
       <section className="tm-section" aria-label="Расписание">
         <header className="tm-section-head">
           <div className="tm-section-title-wrap">
             <h2>Расписание</h2>
-            {dashboard.todayVisits.length ? (
-              <span className="tm-count">{dashboard.todayVisits.length}</span>
-            ) : null}
+            <span className="tm-count">{visits.length}</span>
           </div>
-          <button className="tm-link" type="button" onClick={onOpenCalendar}>
-            Календарь
+          <button className="tm-link" type="button" onClick={() => setSlotsOpen(true)}>
+            Окна: {upcomingSlots.length}
             <AppIcon name="chevronRight" size="xs" />
           </button>
         </header>
@@ -420,99 +396,97 @@ function TodayMobile({
 
         {visits.length ? (
           <div className="tm-schedule-list">
-            {visits.map((entry) => {
-              const id = getVisitId(entry);
-              const menuOpen = openVisitMenuId === id;
-              const status = getCalendarVisitDisplayStatus(entry, nowDate, selectedDate);
-              const isNextOrCurrent = status === "in_progress" || id === nextVisitId;
+            {visitGroups.map((group) => (
+              <section className="tm-visit-group" key={group.key} aria-label={group.label}>
+                {visitGroups.length > 1 && <h3>{group.label} <span>{group.entries.length}</span></h3>}
+                {group.entries.map((entry) => {
+                  const id = getVisitId(entry);
+                  const menuOpen = openVisitMenuId === id;
+                  const status = getCalendarVisitDisplayStatus(entry, nowDate, selectedDate);
+                  const isNextOrCurrent = status === "in_progress" || id === nextVisitId;
 
-              const clientName = entry.client || "Без клиента";
-              const serviceName = entry.service || "Визит";
+                  const clientName = entry.client || "Без клиента";
+                  const serviceName = entry.service || "Визит";
 
-              const clientTag = getClientTag(entry, clientProfiles);
-              const durationMinutes = Number(entry.duration) || (getVisitEndMinutes(entry) - getTimeMinutes(entry.time ?? entry.startTime));
-              const durationLabel = formatVisitDuration(durationMinutes);
+                  const clientTag = getClientTag(entry, clientProfiles);
+                  const durationMinutes = Number(entry.duration) || (getVisitEndMinutes(entry) - getTimeMinutes(entry.time ?? entry.startTime));
+                  const durationLabel = formatVisitDuration(durationMinutes);
 
-              const detailParts = [];
-              if (clientTag) detailParts.push(clientTag);
-              if (durationLabel) detailParts.push(durationLabel);
-              const masters = getEntryMasters(entry).filter(Boolean);
-              if (masters.length) detailParts.push(masters.join(" + "));
-              const detailsLine = detailParts.join(" • ") || entry.master || "";
+                  const masters = getEntryMasters(entry).filter(Boolean);
+                  const detailsLine = [masters.join(" + ") || entry.master, clientTag].filter(Boolean).join(" · ");
 
-              return (
-                <article
-                  className={`tm-visit-card is-${status} ${isNextOrCurrent ? "is-next" : ""}`}
-                  key={id}
-                >
-                  <button className="tm-visit-open" type="button" onClick={() => onEditVisit?.(entry)}>
-                  <span className="tm-visit-time">
-                    <strong>{entry.time}</strong>
-                    <small>{getEndTime(entry)}</small>
-                  </span>
-                  <span className="tm-visit-main">
-                    <strong title={clientName}>{clientName}</strong>
-                    <span className="tm-visit-service" title={serviceName}>
-                      {serviceName}
-                    </span>
-                    {detailsLine ? (
-                      <small className="tm-visit-details" title={detailsLine}>
-                        {detailsLine}
-                      </small>
-                    ) : null}
-                  </span>
-                  <span className="tm-visit-side">
-                    {entry.amount ? <strong className="tm-visit-price">{formatMoney(entry.amount)}</strong> : null}
-                    <span className={`tm-status-pill is-${status}`}>{STATUS_LABELS[status]}</span>
-                  </span>
-                  </button>
-                      <div
-                        className="tm-visit-menu"
-                        ref={menuOpen ? openVisitMenuRef : null}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <button
-                          aria-label={`Действия с визитом ${clientName}`}
-                          aria-expanded={menuOpen}
-                          className="tm-menu-trigger"
-                          type="button"
-                          onClick={() => setOpenVisitMenuId(menuOpen ? null : id)}
-                        >
-                          <AppIcon name="moreVertical" size="sm" />
-                        </button>
-                        {menuOpen ? (
-                          <div className="tm-menu">
-                            {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
-                              <button type="button" onClick={()=>{setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
-                                <AppIcon name="check" size="sm" /> Подтвердить визит
-                              </button>
+                  return (
+                    <article
+                      className={`tm-visit-card is-${status} ${isNextOrCurrent ? "is-next" : ""}`}
+                      key={id}
+                    >
+                      <button className="tm-visit-open" type="button" onClick={() => onEditVisit?.(entry)}>
+                      <span className="tm-visit-time">
+                        <strong>{entry.time}</strong>
+                        <small>{getEndTime(entry)}</small>
+                      </span>
+                      <span className="tm-visit-main">
+                        <span className="tm-visit-title">
+                          <strong title={clientName}>{clientName}</strong>
+                          {entry.amount != null && entry.amount !== "" ? <strong className="tm-visit-price">{formatMoney(entry.amount)}</strong> : null}
+                        </span>
+                        <span className="tm-visit-service" title={serviceName}>
+                          {serviceName}{durationLabel ? ` · ${durationLabel}` : ""}
+                        </span>
+                        <span className="tm-visit-side">
+                          {detailsLine ? <small className="tm-visit-details" title={detailsLine}>{detailsLine}</small> : null}
+                          <span className={`tm-status-pill is-${status}`}><i aria-hidden="true" />{STATUS_LABELS[status]}</span>
+                          {isNextOrCurrent && status !== "in_progress" && <span className="tm-next-label">Следующий</span>}
+                        </span>
+                      </span>
+                      </button>
+                          <div
+                            className="tm-visit-menu"
+                            ref={menuOpen ? openVisitMenuRef : null}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <IconButton
+                              label={`Действия с визитом ${clientName}`}
+                              icon="moreVertical"
+                              aria-expanded={menuOpen}
+                              className="tm-menu-trigger"
+                              onClick={() => setOpenVisitMenuId(menuOpen ? null : id)}
+                            />
+                            {menuOpen ? (
+                              <div className="tm-menu">
+                                {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
+                                  <button type="button" onClick={()=>{setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
+                                    <AppIcon name="check" size="sm" /> Подтвердить визит
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenVisitMenuId(null);
+                                    onRemindVisit?.(entry);
+                                  }}
+                                >
+                                  <AppIcon name="message" size="sm" />
+                                  Написать
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenVisitMenuId(null);
+                                    onEditVisit?.(entry);
+                                  }}
+                                >
+                                  <AppIcon name="edit" size="sm" />
+                                  Редактировать
+                                </button>
+                              </div>
                             ) : null}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenVisitMenuId(null);
-                                onRemindVisit?.(entry);
-                              }}
-                            >
-                              <AppIcon name="message" size="sm" />
-                              Написать
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenVisitMenuId(null);
-                                onEditVisit?.(entry);
-                              }}
-                            >
-                              <AppIcon name="edit" size="sm" />
-                              Редактировать
-                            </button>
                           </div>
-                        ) : null}
-                      </div>
-                </article>
-              );
-            })}
+                    </article>
+                  );
+                })}
+              </section>
+            ))}
           </div>
         ) : (
           <p className="tm-empty">
@@ -561,6 +535,7 @@ function TodayMobile({
               </button>
             </header>
             <div className="tm-sheet-body tm-slots-list">
+              {upcomingSlots.length === 0 && <p className="tm-empty">Свободных окон нет</p>}
               {upcomingSlots.map((slot) => (
                 <SlotRow
                   key={`${slot.master}-${slot.startTime}`}
