@@ -84,7 +84,7 @@ function ClientWorkspace({
   const filteredAppointments = client.appointments.filter((appointment) => {
     if (visitHistoryFilter === "all") return true;
     if (visitHistoryFilter === "future") return appointment.status === "Запланирован";
-    return appointment.status !== "Запланирован";
+    return appointment.status === "Окончен";
   });
 
   return (
@@ -553,7 +553,7 @@ function ClientWorkspace({
                 aria-pressed={visitHistoryFilter === "past"}
                 className={`client-visit-filter ${visitHistoryFilter === "past" ? "is-active" : ""}`}
                 onClick={() => setVisitHistoryFilter("past")}>
-                <span>Прошлые</span>
+                <span>Завершённые</span>
                 <span className="client-visit-filter-count">
                   {client.completedVisitsCount}
                 </span>

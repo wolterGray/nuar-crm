@@ -27,6 +27,10 @@ function ClientList({
   quickFilter,
   onQuickFilterChange,
   indicatorCounts,
+  isReactivation,
+  lastMasterOptions = [],
+  lastMasterFilter = "",
+  onLastMasterFilterChange,
   statusFilter,
   onStatusFilterChange,
   segmentFilter,
@@ -148,6 +152,7 @@ function ClientList({
               <option value="vip">VIP клиенты</option>
               <option value="packages">С пакетами</option>
               <option value="certificates">С сертифик.</option>
+              <option value="reactivate">Кого вернуть</option>
               <option value="inactive_30">&gt; 30 дней</option>
               <option value="inactive_90">&gt; 90 дней</option>
               <option value="new">Без визитов</option>
@@ -160,11 +165,26 @@ function ClientList({
       <div className="clients-toolbar-secondary flex items-center gap-1.5 px-3.5 py-2 border-b border-border/50 shrink-0 bg-transparent overflow-x-auto scrollbar-none">
         <button
           type="button"
-          className={`clients-quick-pill ${!quickFilter ? "is-active" : ""}`}
-          onClick={() => onQuickFilterChange(null)}>
+          className={`clients-quick-pill ${!quickFilter && !isReactivation ? "is-active" : ""}`}
+          onClick={() => {onQuickFilterChange(null); if (isReactivation) onSegmentFilterChange({target: {value: "all"}});}}>
           <AppIcon name="users" size="xs" />
           <span>Все</span>
           <span className="pill-count">{indicatorCounts?.all ?? totalFilteredCount}</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={isReactivation}
+          className={`clients-quick-pill ${isReactivation ? "is-active" : ""}`}
+          onClick={() => {
+            if (isReactivation) {
+              onQuickFilterChange(null);
+              onSegmentFilterChange({target: {value: "all"}});
+            } else onQuickFilterChange("reactivate");
+          }}>
+          <AppIcon name="rotateCcw" size="xs" />
+          <span>Кого вернуть</span>
+          <span className="pill-count">{indicatorCounts.reactivate ?? 0}</span>
         </button>
 
         <button
@@ -206,6 +226,19 @@ function ClientList({
         )}
       </div>
 
+      {isReactivation && (
+        <div className="clients-reactivation-bar">
+          <div className="clients-reactivation-copy">
+            <strong>Кого вернуть · {totalFilteredCount}</strong>
+            <span>Больше 30 дней без визита и новой записи. Спорные свежие визиты исключены.</span>
+          </div>
+          <select aria-label="Последний мастер" className="clients-filter-dropdown" value={lastMasterFilter} onChange={(event) => onLastMasterFilterChange?.(event.target.value)}>
+            <option value="">Все мастера</option>
+            {lastMasterOptions.map((master) => <option key={master} value={master}>{master}</option>)}
+          </select>
+        </div>
+      )}
+
       {/* 3. Structured Table Header (Desktop Only) */}
       <div className="clients-list-header-row hidden sm:grid grid-cols-[minmax(0,1fr)_100px_120px_145px_36px] items-center gap-3 px-3.5 py-2 text-[10px] text-textMuted uppercase font-bold tracking-wider shrink-0 bg-surface">
         <div>Клиент</div>
@@ -224,7 +257,8 @@ function ClientList({
           const isChurnRisk =
             client.visitsCount > 0 &&
             client.daysAbsent !== null &&
-            client.daysAbsent >= (inactiveClientDays || 30);
+            client.daysAbsent >= (inactiveClientDays || 30) &&
+            !client.nextAppointment && !client.needsVisitReview;
 
           if (isMobile) {
             return (
@@ -297,6 +331,7 @@ function ClientList({
                   <span className="client-mobile-income">{formatMoney(client.totalIncome)}</span>
                   <span className="client-mobile-visits">{formatVisitsCount(client.visitsCount)}</span>
                   <span className="client-mobile-date">{hasLastVisit ? client.lastVisit : "—"}</span>
+                  {isReactivation && <span className="client-mobile-reactivation" title={client.lastMaster}>{client.daysAbsent} дн. · {client.lastMaster || "—"}</span>}
                 </div>
 
                 {/* Trailing Chevron */}
@@ -400,7 +435,7 @@ function ClientList({
                   {hasLastVisit ? client.lastVisit : "—"}
                 </span>
                 <span className={`text-[10px] ${isChurnRisk ? "text-amber-400 font-semibold" : "text-textMuted"}`}>
-                  {hasLastVisit && client.daysAbsent !== null ? `${client.daysAbsent} дн.` : "новый"}
+                  {hasLastVisit && client.daysAbsent !== null ? `${client.daysAbsent} дн.${isReactivation && client.lastMaster ? ` · ${client.lastMaster}` : ""}` : "новый"}
                 </span>
               </div>
 
@@ -540,6 +575,7 @@ function ClientList({
                   { value: "vip", label: "VIP клиенты" },
                   { value: "packages", label: "С пакетами" },
                   { value: "certificates", label: "С сертификатами" },
+                  { value: "reactivate", label: "Кого вернуть" },
                   { value: "inactive_30", label: "> 30 дней" },
                   { value: "inactive_90", label: "> 90 дней" },
                   { value: "new", label: "Без визитов" },
