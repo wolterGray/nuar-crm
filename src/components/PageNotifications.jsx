@@ -13,5 +13,5 @@ export function PageNotificationsProvider({children, onSlotChange}) {
 export function PageNotificationsSlot() {
   const setSlot = useContext(PageNotificationsContext);
 
-  return <div className="page-notifications-slot" ref={setSlot} />;
+  return <div className="page-notifications-slot nuarr-notifications-slot" ref={setSlot} />;
 }

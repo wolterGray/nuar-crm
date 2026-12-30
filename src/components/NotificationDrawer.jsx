@@ -3,6 +3,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {useSwipeable} from "react-swipeable";
 import {AppIcon, IconButton} from "./ui/index.js";
+import NotificationBell from "./NotificationBell.jsx";
 import {MOBILE_MAX_WIDTH} from "../constants/breakpoints.js";
 import styles from "./NotificationDrawer.module.css";
 
@@ -378,28 +379,17 @@ export default function NotificationDrawer({
 
   return (
     <div
-      className="page-header-actions"
+      className="nuarr-notification-control"
       onClick={(event) => event.stopPropagation()}>
-      <div className="client-alert-control">
-        <IconButton
-          ref={buttonRef}
-          aria-expanded={isOpen}
-          badge={badgeCount > 0 ? badgeCount : null}
-          className="client-alert-button notification-trigger"
-          icon="bell"
-          label={
-            badgeCount > 0
-              ? `Уведомления: ${badgeCount}`
-              : "Центр уведомлений"
-          }
-          size="md"
-          variant="subtle"
-          onClick={onToggleOpen}
-        />
-        {typeof document !== "undefined"
-          ? createPortal(popover, document.body)
-          : null}
-      </div>
+      <NotificationBell
+        ref={buttonRef}
+        count={badgeCount}
+        isOpen={isOpen}
+        onToggle={onToggleOpen}
+      />
+      {typeof document !== "undefined"
+        ? createPortal(popover, document.body)
+        : null}
     </div>
   );
 }

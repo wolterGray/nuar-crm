@@ -1,0 +1,110 @@
+/* One reusable header notification control. The legacy slot class remains for
+   header placement only; the bell does not use any legacy button classes. */
+.crm-shell .mobile-page-container .page-notifications-slot.nuarr-notifications-slot,
+.crm-shell .page-notifications-slot.nuarr-notifications-slot,
+.crm-shell .nuarr-notifications-slot .nuarr-notification-control {
+  box-sizing: border-box !important;
+  display: grid !important;
+  place-items: center !important;
+  align-self: center !important;
+  flex: 0 0 44px !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.nuarr-notification-bell,
+.crm-shell .nuarr-notifications-slot .nuarr-notification-control > button.nuarr-notification-bell {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--color-text) !important;
+  box-shadow: none !important;
+  outline: none;
+  border-radius: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nuarr-notification-bell:focus-visible {
+  outline: 2px solid var(--color-accent) !important;
+  outline-offset: -2px;
+}
+.nuarr-notification-bell:active { background: var(--color-accent-soft) !important; }
+
+.nuarr-notification-bell > .nuarr-notification-icon {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  pointer-events: none;
+}
+/* The counter and glyph never occupy the same vertical space. */
+.nuarr-notification-bell.has-notification-count > .nuarr-notification-icon {
+  position: absolute;
+  top: 19px;
+  left: 9px;
+}
+.nuarr-notification-bell > .nuarr-notification-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  max-width: 30px;
+  height: 15px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--button-primary-text, #fff);
+  box-shadow: none;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  /* Reserve the same space in every existing header. */
+  .crm-shell .mobile-page-container :is(.page-header-unified-trailing, .mobile-ui-page-header-trailing, .page-header-collapsible-notifications, .payments-top-actions, .operations-top-actions, .statistics-mobile-header-actions):has(.nuarr-notifications-slot) {
+    min-width: 44px !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+  .crm-shell .mobile-page-container .tm-bell:has(.nuarr-notifications-slot) {
+    border: 0;
+    background: transparent;
+  }
+  /* Edge-to-edge schedule may retain a negative gutter, never the header. */
+  .crm-shell .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-mobile-header {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100vw;
+    margin-inline: auto;
+  }
+}
