@@ -285,3 +285,22 @@
     padding-inline: 6px !important;
   }
 }
+
+/* Desktop report is a scrollable ledger, not a compressed flex stack. */
+.statistics-page:not(.statistics-page-mobile) > * { flex-shrink: 0; }
+.statistics-page .tabular-nums { font-variant-numeric: tabular-nums; }
+.statistics-finance-summary h3 {
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--color-text);
+  font-weight: 600;
+  margin: 0;
+}
+.statistics-finance-summary .statistics-finance-note {
+  color: var(--color-text);
+  line-height: 1.45;
+  opacity: .8;
+}
+@media (max-width: 768px) {
+  .statistics-finance-summary h3 { font-size: 14px; }
+}
