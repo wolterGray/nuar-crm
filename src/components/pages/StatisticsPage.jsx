@@ -669,7 +669,8 @@ function StatisticsPage({
         ["Оплаты визитов", analytics.serviceReceived],
         ["Продажи пакетов", analytics.packageIncome],
         ["Продажи сертификатов", analytics.certificateIncome],
-        ["Прочие операции", analytics.financialOperationsIncome],
+        ["Продажи товаров", analytics.productSaleRevenue],
+        ["Прочие операции", analytics.financialOperationsIncome - analytics.productSaleRevenue],
       ]
     : [["Оплаты визитов", analytics.serviceReceived]];
   const incomeScopeLabel = !canViewSalonStats
@@ -1103,6 +1104,10 @@ function StatisticsPage({
           Это управленческий результат, не окончательная чистая прибыль после всех затрат и налогов.
         </p>
       ) : null}
+      {canViewSalonStats&&analytics.productSaleCount>0?<div className="flex flex-col gap-1 border border-border rounded-lg p-3 text-xs">
+        <strong>Товары · валовая маржа {formatIncome(analytics.productSaleMargin)}</strong>
+        <span className="text-muted-foreground">Выручка {formatIncome(analytics.productSaleRevenue)} · себестоимость {formatIncome(analytics.productSaleCost)}. Кассовый результат не уменьшается повторно на закупки.</span>
+      </div>:null}
       <h3 className="text-xs font-semibold text-muted-foreground m-0">Источники поступлений</h3>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
         {incomeBreakdownItems.map(([label, value]) => (

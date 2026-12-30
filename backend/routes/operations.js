@@ -11,6 +11,8 @@ const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLife
 const {canAccessWaitlistEntry, getWaitlistEmployeeId, isOpenWaitlistStatus} = require('../domain/waitlistAccess');
 const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = require('../services/idempotencyService');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {inventoryKind,inventoryHistory,quantity,moneyCents,todayWarsaw,movement,appendMovement}=require('../domain/inventory');
+const {applyInventoryMovement}=require('../services/inventoryService');
 const {clearTaskMainDates, getMainTaskDates, getTaskAssigneeId} = require('../domain/taskMainAssignment');
 const {planChecklistTransfer, readChecklistDate} = require('../domain/taskChecklistTransfer');
 const {assertTaskCompletionResults} = require('../domain/taskCompletion');
@@ -244,32 +246,48 @@ const scopeWaitlistPayload = (auth, payload) => {
   return {...payload, employeeId, masterId: employeeId};
 };
 
-const buildSupplyData = (payload) => ({
-  name: String(payload?.name ?? '').trim(),
-  stock:
-    payload?.stock !== undefined && payload?.stock !== null
-      ? Number(payload.stock) || 0
-      : null,
-  minStock:
-    payload?.minStock !== undefined && payload?.minStock !== null
-      ? Number(payload.minStock) || 0
-      : null,
-  unit: cleanOptionalString(payload?.unit),
-  cost:
-    payload?.cost !== undefined && payload?.cost !== null
-      ? Number(payload.cost) || 0
-      : null,
-  note: cleanOptionalString(payload?.note),
-  orderUrl: cleanOptionalString(payload?.orderUrl),
-  payload,
-});
+const buildSupplyData = (payload, existing=null) => {
+  const prior = objectPayload(existing?.payload);
+  const kind = payload.inventoryKind ?? inventoryKind(existing);
+  if (!['product','consumable'].includes(kind)) throw Object.assign(new Error('Выберите категорию склада'),{status:422});
+  if (kind==='consumable' && inventoryHistory(existing).some(item=>item.type==='sale')) {
+    throw Object.assign(new Error('Товар с историей продаж нельзя превратить в расходник'),{status:409});
+  }
+  const pick=(key, fallback)=>Object.hasOwn(payload,key)?payload[key]:fallback;
+  const name=String(pick('name',existing?.name)??'').trim();
+  if(!name) throw Object.assign(new Error('Укажите название'),{status:422});
+  const rawStock=pick('stock',existing?.stock??(existing?null:0));
+  const stock=rawStock===null||rawStock===''?null:quantity(rawStock,kind);
+  const minStock=quantity(pick('minStock',existing?.minStock??0),kind);
+  const rawCost=pick('cost',existing?.cost??null);
+  const cost=rawCost===null||rawCost===''?null:moneyCents(rawCost)/100;
+  const retailPrice=kind==='product'?moneyCents(pick('retailPrice',prior.retailPrice??null),false)/100:null;
+  if(kind==='product'&&cost===null) throw Object.assign(new Error('Укажите закупочную стоимость единицы товара'),{status:422});
+  if(existing&&Object.hasOwn(payload,'stock')&&((stock===null)!==(existing.stock===null)||stock!==null&&Number(stock)!==Number(existing.stock))) {
+    throw Object.assign(new Error('Изменяйте остаток через движение склада'),{status:409});
+  }
+  const result={name,stock,minStock,unit:kind==='product'?'шт.':cleanOptionalString(pick('unit',existing?.unit))||'шт.',
+    cost,note:cleanOptionalString(pick('note',existing?.note)),orderUrl:cleanOptionalString(pick('orderUrl',existing?.orderUrl)),
+    payload:{...prior,stock,minStock,cost,inventoryKind:kind,retailPrice,inventoryMovements:inventoryHistory(existing)}};
+  if(existing&&kind==='product'&&(existing.cost==null||cost!==Number(existing.cost))&&stock>0) {
+    result.payload=appendMovement(result,movement({record:result,type:'costCorrection',before:stock,after:stock,date:todayWarsaw(),note:'Исправление закупочной стоимости',extra:{previousUnitCostCents:existing.cost==null?null:Math.round(Number(existing.cost)*100),resultUnitCostCents:Math.round(cost*100)}}));
+  }
+  if(!existing&&stock>0) result.payload=appendMovement(result,movement({record:result,type:'opening',before:0,after:stock,date:todayWarsaw(),note:'Начальный фактический остаток'}));
+  return result;
+};
 
 const serializeSupply = (record, auth) => {
   const base = withStoredId(record);
-  if (!base || hasPermission(auth, PERMISSIONS.TASKS_MANAGE)) return base;
-
+  if (!base) return base;
+  const kind=inventoryKind(record);
+  if(hasPermission(auth,PERMISSIONS.TASKS_MANAGE)) {
+    if(hasPermission(auth,PERMISSIONS.FINANCE_VIEW_SALON_STATS)) return base;
+    const history=inventoryHistory(record).map(({id,type,date,at,name,unit,before,after,delta,note,quantity})=>({id,type,date,at,name,unit,before,after,delta,note,quantity}));
+    const payload={...objectPayload(record.payload),inventoryMovements:history};
+    return {...base,inventoryMovements:history,payload};
+  }
   const {id, name, stock, minStock, unit, note, createdAt, updatedAt} = base;
-  return {id, name, stock, minStock, unit, note, createdAt, updatedAt, cost: null, orderUrl: null, payload: null};
+  return {id, name, stock, minStock, unit, note, createdAt, updatedAt, ...(kind==='product'?{inventoryKind:kind}:{}),cost:null,orderUrl:null,payload:null};
 };
 
 const buildMessageTemplateData = (payload) => ({
@@ -1436,12 +1454,8 @@ router.get('/waitlist', async (req, res) => {
 
 // ==================== Supplies CRUD ====================
 router.post('/supplies', requirePermission(PERMISSIONS.TASKS_MANAGE), async (req, res) => {
-  const data = buildSupplyData(req.body ?? {});
-  if (!data.name) {
-    return res.status(400).json({ success: false, error: 'Supply name is required' });
-  }
-
   try {
+    const data = buildSupplyData(req.body ?? {});
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-supply', async (tx) => {
       const saved = await tx.supply.create({data});
       await recordAuditLog(tx, req, {action: 'create supply', after: saved, entity: 'Supply', entityId: saved.id});
@@ -1473,16 +1487,21 @@ router.put('/supplies/:id', async (req, res) => {
         error.status = 404;
         throw error;
       }
-      const data = editCard
-        ? buildSupplyData({ ...(req.body ?? {}), id })
-        : {stock: Math.max(0, Number(req.body?.stock ?? existing.stock) || 0)};
-      if (editCard && !data.name) {
-        const error = new Error('Supply name is required');
-        error.status = 400;
-        throw error;
+      let data;
+      if(editCard) {
+        data=buildSupplyData(req.body??{},existing);
+      } else {
+        if(inventoryKind(existing)==='product') throw Object.assign(new Error('Изменяйте остаток товара через движение склада'),{status:409});
+        if(existing.stock===null) throw Object.assign(new Error('Сначала внесите фактический остаток'),{status:422});
+        const before=quantity(existing.stock,'consumable');
+        const after=quantity(req.body?.stock??existing.stock,'consumable');
+        data={stock:after};
+        if(before!==after) data.payload={...appendMovement(existing,movement({record:existing,type:'count',before,after,date:todayWarsaw(),note:'Быстрая корректировка расходника'})),stock:after};
       }
-
-      const saved = await updateWithVersion(tx.supply, {data, id, payload: req.body});
+      data.updatedAt=new Date(Math.max(Date.now(),new Date(existing.updatedAt).getTime()+1));
+      const version=parseRecordVersion(req.body?.updatedAt??req.body?.expectedUpdatedAt);
+      if(!version) throw Object.assign(new Error('Обновите карточку склада'),{status:409});
+      const saved = await updateWithVersion(tx.supply, {data, id, payload: {updatedAt:version}});
       await recordAuditLog(tx, req, {
         action: editCard ? 'update supply' : 'adjust supply stock',
         after: withStoredId(saved),
@@ -1491,7 +1510,7 @@ router.put('/supplies/:id', async (req, res) => {
         entityId: id,
       });
       return serializeSupply(saved, req.auth);
-    });
+    }, {runTransaction:runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: serializeSupply(result, req.auth)});
   } catch (error) {
@@ -1504,15 +1523,36 @@ router.delete('/supplies/:id', requirePermission(PERMISSIONS.TASKS_MANAGE), asyn
   const id = Number(req.params.id);
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'delete-supply', async (tx) => {
+      const before=await tx.supply.findUnique({where:{id}});
+      if(inventoryHistory(before).length || (before && Number(before.stock)>0)) throw Object.assign(new Error('Карточку с остатком или историей движений удалять нельзя'),{status:409});
       const deleted = await deleteWithVersion(tx.supply, {id, expectedUpdatedAt: getRequestVersion(req)});
       await recordAuditLog(tx, req, {action: 'delete supply', before: deleted, entity: 'Supply', entityId: id});
       return withStoredId(deleted);
-    });
+    }, {runTransaction:runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
+router.post('/supplies/:id/movements', async (req,res)=>{
+  const sale=['sale','voidSale'].includes(req.body?.type);
+  if (!canAdjustSupplyStock(req.auth) || (sale && (!hasPermission(req.auth,PERMISSIONS.TASKS_MANAGE)||!hasPermission(req.auth,PERMISSIONS.FINANCE_DAY_CLOSE)))) return denyAccess(res);
+  const id=getRouteId(req,res);
+  if(id===null)return;
+  try {
+    const {replayed,result}=await executeIdempotentMutation(prisma,req,'inventory-movement',async(tx)=>{
+      const existing=await tx.supply.findUnique({where:{id}});
+      if (inventoryKind(existing)==='product'&&!hasPermission(req.auth,PERMISSIONS.TASKS_MANAGE)) throw Object.assign(new Error('Нет права изменения товарного склада'),{status:403});
+      return applyInventoryMovement(tx,req,id);
+    },{runTransaction:runSerializableTransaction});
+    if(replayed)res.set('Idempotency-Replayed','true');
+    res.json({success:true,data:{supply:serializeSupply(result.supply,req.auth),visit:result.visit}});
+  }catch(error){
+    const response=getHttpErrorResponse(error);
+    res.status(response.status).json({success:false,error:response.message});
   }
 });
 
@@ -1599,6 +1639,7 @@ router.get('/message-templates', requirePermission(PERMISSIONS.TASKS_MANAGE), (r
 
 router.canAccessNote = canAccessNote;
 router.canAdjustSupplyStock = canAdjustSupplyStock;
+router.buildSupplyData = buildSupplyData;
 router.getNoteAccess = getNoteAccess;
 router.serializeSupply = serializeSupply;
 

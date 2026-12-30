@@ -78,3 +78,17 @@ export const deleteSupply = async (id, updatedAt) => {
 
   return handleResponse(response, "Delete supply");
 };
+
+export const createInventoryMovement = async (id, movement) => {
+  const headers = await authHeaders();
+  const response = await authenticatedFetch(`${API_URL}/api/supplies/${id}/movements`, {
+    method: "POST",
+    headers: {
+      "Content-Type":"application/json",
+      ...headers,
+      "Idempotency-Key":getMutationKey(`POST:/api/supplies/${id}/movements`,movement),
+    },
+    body:JSON.stringify(movement),
+  });
+  return handleResponse(response,"Inventory movement");
+};

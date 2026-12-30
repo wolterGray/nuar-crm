@@ -466,6 +466,12 @@ export const buildFinanceStats = ({
   const operationsIncome = incomeOperations.reduce(
     (sum, visit) => sum + getVisitReceivedAmount(visit), 0,
   );
+  const productSales = incomeOperations.map(visit=>({visit,sale:visit.inventorySale??visit.payload?.inventorySale}))
+    .filter(({sale})=>sale?.movementId&&Number.isSafeInteger(sale.costCents)&&Number.isSafeInteger(sale.totalCents));
+  const productSaleRevenue = productSales.reduce((sum,{visit})=>sum+Math.round(getVisitReceivedAmount(visit)*100),0)/100;
+  const productSaleCost = productSales.reduce((sum,{sale})=>sum+sale.costCents,0)/100;
+  const productSaleCount = productSales.length;
+  const productSaleMargin = Math.round((productSaleRevenue-productSaleCost)*100)/100;
   const otherOperationsIncome = incomeOperations
     .filter((visit) => !isCertificateSale(visit))
     .reduce((sum, visit) => sum + getVisitReceivedAmount(visit), 0);
@@ -712,6 +718,10 @@ export const buildFinanceStats = ({
     netProfit,
     operationsIncome,
     otherOperationsIncome,
+    productSaleRevenue,
+    productSaleCost,
+    productSaleCount,
+    productSaleMargin,
     operationPaymentsByMethod,
     operationPaymentRecordsByMethod,
     outstandingDebts,

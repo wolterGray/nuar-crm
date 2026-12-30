@@ -1,3 +1,4 @@
+import {isInventorySale} from "../utils/inventory.js";
 import {lazy, Suspense} from "react";
 import ForbiddenScreen from "./ForbiddenScreen.jsx";
 import {
@@ -160,11 +161,12 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             canViewSalonStats={hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
             canAddPayment={canManageCash}
             canEditVisit={(visit) => {
+              if (isInventorySale(visit)) return false;
               if (visit.recordType === "operation") return canManageCash;
               if (!visit.calendarEntryId && canManageCash) return true;
               return canPerform("edit", "calendar_entry", visit, user);
             }}
-            canDeleteVisit={(visit) => canManageCash && (
+            canDeleteVisit={(visit) => !isInventorySale(visit) && canManageCash && (
               !visit.calendarEntryId || hasPermission(user, PERMISSIONS.CALENDAR_DELETE)
             )}
             onAddPayment={props.openCreatePayment}
@@ -338,6 +340,10 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
         <PageSuspense>
           <><OperationsPage
             canManageTasks={hasPermission(user, PERMISSIONS.TASKS_MANAGE)}
+            canAdjustInventory={hasPermission(user, PERMISSIONS.TASKS_MANAGE)||["owner","admin","manager","staff"].includes(String(user?.role??"").toLowerCase())}
+            canManageProductSales={hasPermission(user, PERMISSIONS.TASKS_MANAGE)&&hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)}
+            canViewProductMargin={hasPermission(user, PERMISSIONS.TASKS_MANAGE)&&hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
+            onInventoryMovement={props.saveInventoryMovement}
             alertFocus={props.alertFocus}
             tasks={props.tasks}
             supplies={props.supplies}
