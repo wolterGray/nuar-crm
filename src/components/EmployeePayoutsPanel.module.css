@@ -1,0 +1,171 @@
+.panel {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--color-text);
+}
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.heading h2, .ledgerTitle h3, .historyHeader h3 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+.heading p, .ledgerTitle small, .historyHeader small, .ownerNote {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--line-height-normal);
+}
+.periodControls {display: grid; gap: var(--space-2); min-width: 0;}
+.periodTabs, .statusTabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-field);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.periodTab, .statusTab {color: var(--color-text-muted); min-height: var(--button-small-height); flex: 1 1 auto;}
+.periodTab[aria-pressed="true"], .statusTab[aria-selected="true"] {
+  color: var(--color-text);
+  background: var(--color-card);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  font-weight: var(--font-weight-bold);
+}
+.periodDates {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2);}
+.periodDates input {min-width: 0; width: 100%;}
+.masters {display: grid; gap: var(--space-2); min-width: 0;}
+.master {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3);
+  text-align: left;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-window);
+  color: var(--color-text);
+  white-space: normal;
+  line-height: var(--line-height-normal);
+}
+.master > span, .historyLink > span {display: block; width: 100%; min-width: 0;}
+.master.masterSelected {
+  border-color: var(--color-border-strong);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+  background: var(--color-field);
+}
+.masterGrid {display: grid; grid-template-columns: minmax(130px, 1.15fr) repeat(3, minmax(100px, 1fr)); align-items: center; gap: var(--space-3); min-width: 0;}
+.masterPerson {display: flex; align-items: center; gap: var(--space-2); min-width: 0;}
+.masterAvatar {display: grid; place-items: center; width: var(--control-height-sm); height: var(--control-height-sm); flex: 0 0 auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); font-size: var(--text-lg);}
+.masterIdentity, .metric {display: grid; min-width: 0; gap: var(--space-1);}
+.masterIdentity strong {font-size: var(--text-lg); overflow-wrap: anywhere;}
+.masterIdentity small, .metric small {color: var(--color-text-muted); font-weight: var(--font-weight-regular); font-size: var(--text-sm); line-height: var(--line-height-normal);}
+.metric {padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--color-border);}
+.metric b {font-weight: var(--font-weight-semibold); font-size: var(--text-lg); font-variant-numeric: tabular-nums;}
+.dueMetric {text-align: right;}
+.dueMetric b {font-size: var(--text-2xl); font-weight: var(--font-weight-bold);}
+.ledger {display: grid; gap: var(--space-2); min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-window); padding: var(--space-3);}
+.ledgerHead {display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap;}
+.ledgerTitle {min-width: 0;}
+.statusTabs {max-width: 100%;}
+.statusTab {gap: var(--space-2);}
+.tabCount {display: inline-grid; min-width: var(--space-5); padding: 2px var(--space-1); place-items: center; border-radius: var(--radius-sm); font-variant-numeric: tabular-nums; background: var(--color-field-active); color: var(--color-text-muted); font-size: var(--text-xs);}
+.statusTab[aria-selected="true"] .tabCount {color: var(--color-text);}
+.actionBar {display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); background: var(--color-window); position: sticky; top: 0; z-index: 3; min-width: 0;}
+.selectAll {display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-md); cursor: pointer; color: var(--color-text); font-size: var(--text-md);}
+.selectionTotal {display: grid; gap: var(--space-1); text-align: right; margin-inline-start: auto;}
+.selectionTotal small {color: var(--color-text-muted); font-size: var(--text-xs);}
+.selectionTotal strong {font-size: var(--text-lg); font-variant-numeric: tabular-nums;}
+.payButton {min-height: var(--control-height-md);}
+.earningTable {min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden;}
+.earningHeader, .earningRow {display: grid; grid-template-columns: 34px minmax(100px, .75fr) minmax(180px, 2fr) minmax(112px, 1fr) minmax(85px, .8fr); gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-3); min-width: 0;}
+.earningHeader {color: var(--color-text-muted); font-size: var(--text-xs); background: var(--color-field); font-weight: var(--font-weight-semibold);}
+.earningRow {min-height: 60px; color: var(--color-text); border-top: 1px solid var(--color-border-soft); transition: background var(--transition-ui);}
+.earningRow.paidRow, .earningHeader.paidRow {grid-template-columns: minmax(100px, .75fr) minmax(180px, 2fr) minmax(112px, 1fr) minmax(85px, .8fr) minmax(105px, .9fr);}
+.selectable {cursor: pointer;}
+.selectable:hover {background: var(--color-field-hover);}
+.selectedRow {background: var(--color-field-active); box-shadow: inset 3px 0 0 var(--color-accent);}
+.earningSelect {display: grid; place-items: center;}
+.checkTarget {display: grid; place-items: center; min-height: var(--control-height-md); min-width: 32px; cursor: pointer;}
+.earningDate {color: var(--color-text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;}
+.earningWork {display: grid; gap: 2px; min-width: 0;}
+.earningWork strong {font-weight: var(--font-weight-medium); font-size: var(--text-md); line-height: var(--line-height-normal); overflow-wrap: anywhere;}
+.earningWork small {color: var(--color-text-muted); font-size: var(--text-sm); overflow-wrap: anywhere;}
+.earningBasis {display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); color: var(--color-text); font-size: var(--text-sm); font-variant-numeric: tabular-nums;}
+.earningBasis small {font-size: var(--text-sm); color: var(--color-text-muted);}
+.earningNet {text-align: right; font-variant-numeric: tabular-nums;}
+.earningNet strong {font-size: var(--text-lg); font-weight: var(--font-weight-bold); white-space: nowrap;}
+.earningPaidDate {display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); font-size: var(--text-sm); color: var(--color-success); font-variant-numeric: tabular-nums;}
+.earningHeader.paidRow > :last-child {text-align: right;}
+.ownerNote {padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-md);}
+.history {display: grid; gap: var(--space-2); min-width: 0;}
+.historyHeader {display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);}
+.historyHeader h3 {font-size: var(--text-lg);}
+.historyList {border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden;}
+.historyRow + .historyRow {border-top: 1px solid var(--color-border-soft);}
+.historyLink {display: block; width: 100%; border: 0; border-radius: 0; background: transparent; padding: var(--space-2) var(--space-3); text-align: left; min-height: var(--control-height-md); color: var(--color-text); white-space: normal;}
+.historyGrid {display: grid; grid-template-columns: minmax(90px, 1.4fr) minmax(70px, 1fr) minmax(70px, .9fr) var(--space-4); align-items: center; gap: var(--space-2);}
+.historyDate {display: grid; gap: 3px; font-size: var(--text-md); line-height: var(--line-height-normal);}
+.historyDate small {font-size: var(--text-xs); color: var(--color-text-muted);}
+.historyGrid strong {text-align: right; font-size: var(--text-md); font-variant-numeric: tabular-nums; white-space: nowrap;}
+.paidStatus, .cancelledStatus {font-size: var(--text-xs); font-weight: var(--font-weight-medium);}
+.paidStatus {color: var(--color-success);}
+.cancelledStatus {color: var(--color-text-muted);}
+.management {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--text-sm); padding: var(--space-2); background: var(--color-field); border-radius: var(--radius-md);}
+.historyActions {display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-3);}
+.skeleton {display: inline-block; height: var(--space-3); width: min(80px, 100%); background: var(--color-field-active); border-radius: var(--radius-xs);}
+.loading {padding: var(--space-4); color: var(--color-text-muted); font-size: var(--text-md);}
+@media (max-width: 1100px) {
+  .masterGrid {grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2);}
+  .masterPerson {grid-column: 1 / 3; grid-row: 1;}
+  .dueMetric {grid-column: 3; grid-row: 1 / 3; align-self: stretch; align-content: center;}
+  .metric:not(.dueMetric) {border: 0; padding: 0;}
+  .earningHeader {display: none;}
+  .earningRow {grid-template-columns: 28px minmax(0, 1fr) minmax(70px, auto); grid-template-areas: "select date net" "select work net" "select basis net"; gap: 1px var(--space-2); padding: var(--space-2); min-height: 68px;}
+  .earningRow.paidRow {grid-template-columns: minmax(0, 1fr) minmax(70px, auto); grid-template-areas: "date net" "work net" "basis payout";}
+  .earningSelect {grid-area: select; align-self: center;}
+  .earningDate {grid-area: date; font-size: var(--text-xs);}
+  .earningWork {grid-area: work;}
+  .earningBasis {grid-area: basis;}
+  .earningNet {grid-area: net; align-self: center;}
+  .earningPaidDate {grid-area: payout;}
+  .checkTarget {min-width: 28px;}
+  .earningRow:first-of-type {border-top: 0;}
+}
+@media (max-width: 520px) {
+  .panel {gap: var(--space-2);}
+  .heading {gap: var(--space-2);}
+  .heading h2 {font-size: var(--text-lg);}
+  .heading p {font-size: var(--text-xs);}
+  .periodControls {width: 100%;}
+  .periodTabs {display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 2px;}
+  .periodTab {min-width: 0; min-height: 44px; padding-inline: 3px; white-space: normal; line-height: 1.15;}
+  .master {padding: var(--space-2) var(--space-3);}
+  .masterIdentity strong {font-size: var(--text-md);}
+  .metric small, .masterIdentity small {font-size: var(--text-xs);}
+  .metric b {font-size: var(--text-md);}
+  .dueMetric b {font-size: var(--text-xl);}
+  .ledger {padding: var(--space-2); gap: var(--space-2);}
+  .ledgerHead {gap: var(--space-2);}
+  .ledgerTitle h3 {font-size: var(--text-lg);}
+  .ledgerTitle small {font-size: var(--text-xs);}
+  .statusTabs {width: 100%; padding: 2px;}
+  .statusTab {min-height: 44px; padding-inline: var(--space-1); gap: var(--space-1);}
+  .actionBar {display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); padding: var(--space-1) 0 var(--space-2);}
+  .selectAll {font-size: var(--text-sm);}
+  .selectionTotal {grid-column: 2;}
+  .payButton {grid-column: 1 / -1; width: 100%; min-height: 44px;}
+  .earningRow, .earningRow.paidRow {padding: var(--space-2) 6px; min-height: 76px;}
+  .earningWork strong {font-size: var(--text-sm);}
+  .earningWork small, .earningBasis, .earningBasis small, .earningPaidDate {font-size: var(--text-xs);}
+  .earningNet strong {font-size: var(--text-md);}
+}
