@@ -26,6 +26,7 @@ const {
   getLinkedCertificateSale,
 } = require('../services/certificateSale');
 const {assertPackageSaleShiftOpen, assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
+const {assertCashInputs, assertDayCloseReady, assertDayCloseJournalCurrent, getDayCloseJournalToken, isValidShiftDate, loadDayCloseControl} = require('../services/dayCloseControl');
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -1252,9 +1253,9 @@ router.get('/certificates', requireClientOrFinanceView, async (req, res) => {
 // ==================== Day Close Records ====================
 const loadDayCloseJournal = async (tx, date) => {
   const [visits, clientPackages, employees] = await Promise.all([
-    tx.visit.findMany(),
-    tx.clientPackage.findMany(),
-    tx.employee.findMany(),
+    tx.visit.findMany({orderBy: {id: 'asc'}}),
+    tx.clientPackage.findMany({orderBy: {id: 'asc'}}),
+    tx.employee.findMany({orderBy: {id: 'asc'}}),
   ]);
   const dayVisits = visits.map(getVisitPayloadForDayClose)
     .filter((visit) => isSameDayCloseDate(visit.date, date));
@@ -1290,8 +1291,7 @@ const loadDayCloseJournal = async (tx, date) => {
 
 router.get('/day-close-records/preview', requirePermission(PERMISSIONS.FINANCE_DAY_CLOSE), (req, res) => {
   const date = normalizeDayCloseDate(req.query.date);
-  const day = new Date(`${date}T00:00:00Z`);
-  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) {
+  if (!isValidShiftDate(date)) {
     return res.status(400).json({success: false, error: 'Укажите дату смены'});
   }
 
@@ -1300,7 +1300,8 @@ router.get('/day-close-records/preview', requirePermission(PERMISSIONS.FINANCE_D
     if (existing) {
       return {record: withStoredId(existing), supportsExpenseRecording: true};
     }
-    return {journal: await loadDayCloseJournal(tx, date), supportsExpenseRecording: true};
+    const [journal, control] = await Promise.all([loadDayCloseJournal(tx, date), loadDayCloseControl(tx, date)]);
+    return {journal, control, journalToken: getDayCloseJournalToken(journal), supportsExpenseRecording: true};
   }));
 });
 
@@ -1308,8 +1309,8 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
   const body = req.body ?? {};
   const date = normalizeDayCloseDate(body.date);
 
-  if (!date) {
-    return res.status(400).json({ success: false, error: 'Day close date is required' });
+  if (!isValidShiftDate(date)) {
+    return res.status(400).json({success: false, error: 'Укажите дату смены'});
   }
 
   try {
@@ -1327,6 +1328,7 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
       async (tx) => {
         const existing = await tx.dayCloseRecord.findUnique({where: {date}});
         assertUpsertRecordVersion(existing, body.expectedUpdatedAt);
+        assertCashInputs(body, {required: !existing});
         let record;
 
         if (existing) {
@@ -1339,7 +1341,10 @@ router.post('/day-close-records/close', requirePermission(PERMISSIONS.FINANCE_DA
             payload: {expectedUpdatedAt: existing.updatedAt},
           });
         } else {
+          const control = await loadDayCloseControl(tx, date);
+          assertDayCloseReady(control);
           const journal = await loadDayCloseJournal(tx, date);
+          assertDayCloseJournalCurrent(journal, body.expectedJournalToken);
           const data = buildServerDayCloseRecordData({
             actualCashInDrawer: body.actualCashInDrawer,
             cashWithdrawal: body.cashWithdrawal,

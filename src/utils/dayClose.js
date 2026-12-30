@@ -46,9 +46,9 @@ export const calculateDayCloseVariance = ({
   cashDrawerExpenses = 0,
   journalCash = 0,
 }) => {
-  const expectedCash = Math.max(0, toFinanceNumber(journalCash) - toFinanceNumber(cashWithdrawal) - toFinanceNumber(cashDrawerExpenses));
+  const expectedCash = Math.max(0, Math.round((toFinanceNumber(journalCash) - toFinanceNumber(cashWithdrawal) - toFinanceNumber(cashDrawerExpenses)) * 100) / 100);
   const actual = toFinanceNumber(actualCashInDrawer);
-  const variance = actual - expectedCash;
+  const variance = Math.round((actual - expectedCash) * 100) / 100;
 
   return {
     actual,
@@ -118,4 +118,47 @@ export const formatDayCloseVariance = (variance) => {
   }
 
   return value > 0 ? `Излишек ${value} zł` : `Недостача ${Math.abs(value)} zł`;
+};
+
+export const getWarsawCloseDate = (now = new Date()) =>
+  new Intl.DateTimeFormat("sv-SE", {timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit"}).format(now);
+
+export const isExplicitCloseAmount = (value) => {
+  if (typeof value !== "number" && typeof value !== "string") return false;
+  if (typeof value === "string" && !/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return false;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 &&
+    Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+};
+
+const terminalCloseStatuses = new Set(["completed", "done", "closed", "cancelled", "canceled", "no_show", "no-show", "noshow"]);
+
+export const buildDayCloseControl = ({
+  calendarEntries = [], date, serverControl, financialIssues = [], journal = {}, now = new Date(),
+} = {}) => {
+  const localOpen = calendarEntries.filter((entry) =>
+    (entry.kind ?? entry.payload?.kind) === "visit" &&
+    normalizeCloseDate(entry.date ?? entry.payload?.date) === date &&
+    !terminalCloseStatuses.has(String(entry.status ?? entry.payload?.status ?? "").trim().toLowerCase())
+  );
+  const entryMap = new Map(calendarEntries.map((entry) => [String(entry.id), entry]));
+  const openVisits = (Array.isArray(serverControl?.openVisits) ? serverControl.openVisits :
+    localOpen.map((entry) => ({entryId: entry.id, date, time: entry.time})))
+    .map((item) => {
+      const entry = entryMap.get(String(item.entryId));
+      return {...item, service: entry?.service, master: entry?.master};
+    }).sort((a, b) => String(a.time ?? "").localeCompare(String(b.time ?? "")));
+  const issues = financialIssues.filter((issue) => normalizeCloseDate(issue.date) === date);
+  const warnings = [];
+  const unspecified = toFinanceNumber(journal.paymentsByMethod?.unspecified);
+  const unsplit = toFinanceNumber(journal.paymentsByMethod?.mixed);
+  if (unspecified > 0) warnings.push({key: "unspecified", label: "Не указан способ оплаты", amount: unspecified, count: journal.paymentRecordsByMethod?.unspecified});
+  if (unsplit > 0) warnings.push({key: "mixed", label: "Смешанная оплата без разбивки", amount: unsplit, count: journal.paymentRecordsByMethod?.mixed});
+  if (toFinanceNumber(journal.debtAmount) > 0) warnings.push({key: "debt", label: "Долги клиентов", amount: journal.debtAmount, count: journal.debtCount});
+  if (toFinanceNumber(journal.provisionalPayoutCount) > 0) warnings.push({key: "payout", label: "Предварительные начисления мастерам", count: journal.provisionalPayoutCount});
+  return {
+    openVisits, issues, warnings,
+    futureDate: Boolean(serverControl?.futureDate || date > getWarsawCloseDate(now)),
+    blocked: Boolean(serverControl?.futureDate || date > getWarsawCloseDate(now) || openVisits.length),
+  };
 };

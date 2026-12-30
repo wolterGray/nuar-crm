@@ -1,0 +1,95 @@
+.day-close-tab-panel .day-close-date-row {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) auto;
+  align-items: end;
+  justify-content: start;
+  gap: 8px;
+}
+.day-close-tab-panel .day-close-control {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 9px;
+  background: var(--color-card);
+}
+.day-close-control-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.day-close-control-heading > div,
+.day-close-check-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.day-close-control-heading strong {font-size: 13px;}
+.day-close-control-heading small,
+.day-close-check-copy small,
+.day-close-control-note {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.day-close-control-pill {
+  flex-shrink: 0;
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--color-field);
+}
+.day-close-control-pill.is-blocked {
+  color: var(--status-danger-text, var(--color-danger));
+  background: var(--status-danger-bg, color-mix(in srgb, var(--color-danger) 10%, transparent));
+}
+.day-close-control-pill.is-warning {
+  color: var(--color-text);
+  background: color-mix(in srgb, #c79343 20%, transparent);
+}
+.day-close-control-pill.is-ready {
+  color: var(--status-success-text, var(--color-success));
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+}
+.day-close-check-section {border-top: 1px solid var(--color-border-soft); padding-top: 7px;}
+.day-close-check-section h4 {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 3px;
+  font-size: 12px; font-weight: 650;
+}
+.day-close-check-section h4 span {
+  color: var(--color-text-muted); font-weight: 500;
+}
+.day-close-check-list {list-style: none; margin: 0; padding: 0;}
+.day-close-check-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px; align-items: center; padding: 6px 0;
+}
+.day-close-check-list li + li {border-top: 1px solid var(--color-border-soft);}
+.day-close-check-copy strong {font-size: 12px; font-weight: 600; overflow-wrap: anywhere;}
+.day-close-check-copy small {overflow-wrap: anywhere;}
+.day-close-control-note {margin: 0;}
+.day-close-check-section .day-close-control-note {margin-top: 4px;}
+@media (max-width: 480px) {
+  .day-close-tab-panel .day-close-date-row {grid-template-columns: minmax(0, 1fr) auto;}
+  .day-close-tab-panel .day-close-date-row input {min-width: 0; width: 100%;}
+  .day-close-tab-panel .day-close-control {padding: 9px;}
+  .day-close-control-heading {flex-wrap: wrap;}
+  .day-close-tab-panel .day-close-breakdown ul {grid-template-columns: 1fr !important;}
+  .day-close-check-list button {min-height: 36px;}
+  .day-close-tab-panel .day-close-actions > button:first-child {width: 100%;}
+}
+@media (min-width: 900px) {
+  .day-close-tab-panel .day-close-control:has(.day-close-check-section + .day-close-check-section) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .day-close-control-heading,
+  .day-close-control > .day-close-control-note {grid-column: 1 / -1;}
+  .day-close-control .day-close-check-section + .day-close-check-section {
+    border-left: 1px solid var(--color-border-soft);
+    padding-left: 15px;
+  }
+}
