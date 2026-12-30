@@ -132,8 +132,14 @@ export const getVisitStandardDiscountedAmount = (visit) =>
 export const getVisitDiscountedAmount = (visit) =>
   getRecordedVisitPayment(visit) ?? getVisitStandardDiscountedAmount(visit);
 
-export const getVisitDiscountAmount = (visit) =>
-  Math.max(0, getVisitGrossAmount(visit) - getVisitDiscountedAmount(visit));
+export const getVisitDiscountAmount = (visit) => {
+  if (isPackageVisit(visit) || isCertificateVisit(visit) || isBarterVisit(visit)) return 0;
+  const recorded = getRecordedVisitPayment(visit);
+  const agreedAmount = recorded === null
+    ? getVisitStandardDiscountedAmount(visit)
+    : recorded + getVisitDebtAmount(visit);
+  return Math.max(0, getVisitGrossAmount(visit) - agreedAmount);
+};
 
 export const getVisitDebtAmount = (visit) =>
   Math.max(0, toFinanceNumber(visit?.debt));
@@ -175,6 +181,7 @@ export const getVisitReceivedAmount = (visit) => {
 };
 
 const getReceiptPayments = (record, received, splitTotal = received) => {
+  if (!(received > 0)) return [];
   const method = normalizePaymentMethod(record.payment);
   if (method === "mixed") {
     const cash = toFinanceNumber(record.cashAmount);
@@ -421,23 +428,29 @@ export const buildFinanceStats = ({
       isVisitInPeriod({date: item.purchaseDate}, startDate, endDate) &&
       (!master || item.master === master),
   );
-  const linkedCertificateSaleVisitIds = new Set(
-    safeCertificates.map((item) => item.saleVisitId).filter(Boolean),
+  // The sale operation is the cash receipt. A certificate catalog card on its own
+  // is an asset, not proof of a payment (the API also supports card-only creation).
+  const certificateSaleOperations = incomeOperations.filter(isCertificateSale);
+  const certificateIncome = certificateSaleOperations.reduce(
+    (sum, visit) => sum + getVisitReceivedAmount(visit), 0,
   );
-  const certificateIncomeFromCatalog = filteredCertificates.reduce(
-    (sum, item) => sum + Math.max(0, toFinanceNumber(item.nominal)),
-    0,
-  );
-  const certificateIncomeLegacy = incomeOperations
-    .filter(isCertificateSale)
-    .filter((visit) => !linkedCertificateSaleVisitIds.has(visit.id))
-    .reduce((sum, visit) => sum + getVisitReceivedAmount(visit), 0);
-  const certificateIncome =
-    certificateIncomeFromCatalog + certificateIncomeLegacy;
   const operationsIncome = incomeOperations.reduce(
-    (sum, visit) => sum + getVisitReceivedAmount(visit),
-    0,
+    (sum, visit) => sum + getVisitReceivedAmount(visit), 0,
   );
+  const otherOperationsIncome = incomeOperations
+    .filter((visit) => !isCertificateSale(visit))
+    .reduce((sum, visit) => sum + getVisitReceivedAmount(visit), 0);
+  const recordedCertificateSales = safeVisits.filter(
+    (visit) => !isCancelledVisit(visit) && !isExpenseOperation(visit) &&
+      isCertificateSale(visit) && getVisitReceivedAmount(visit) > 0,
+  );
+  const unlinkedCertificates = filteredCertificates.filter((item) => {
+    const saleId = item.saleVisitId ?? item.payload?.saleVisitId;
+    return !recordedCertificateSales.some((sale) =>
+      (saleId && String(sale.id) === String(saleId)) ||
+      (item.id && String(sale.certificateId ?? sale.payload?.certificateId ?? "") === String(item.id)),
+    );
+  });
   const expenses = expenseOperations.reduce(
     (sum, visit) =>
       sum + Math.abs(toFinanceNumber(visit.extra) || toFinanceNumber(visit.amount)),
@@ -457,6 +470,9 @@ export const buildFinanceStats = ({
         : sum + getVisitDiscountedAmount(visit),
     0,
   );
+  const servicePaymentIncome = completedAppointments.reduce(
+    (sum, visit) => sum + getVisitServiceReceivedAmount(visit), 0,
+  );
   const serviceReceived = completedAppointments.reduce(
     (sum, visit) => sum + getVisitReceivedAmount(visit),
     0,
@@ -468,8 +484,10 @@ export const buildFinanceStats = ({
   );
   const payoutEstimates = completedAppointments.map((visit) => getVisitPayoutEstimate(visit, employees));
   const employeePayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts;
-  const provisionalPayoutCount = payoutEstimates.filter((item) => item.provisional).length +
-    filteredPackages.filter((item) => (item.master || Number(item.employeeId) > 0) && !hasRecordedAmount(item.recordedEmployeePayout)).length;
+  const provisionalPayoutVisits = completedAppointments.filter((_, index) => payoutEstimates[index].provisional);
+  const provisionalPayoutPackages = filteredPackages.filter((item) =>
+    (item.master || Number(item.employeeId) > 0) && !hasRecordedAmount(item.recordedEmployeePayout));
+  const provisionalPayoutCount = provisionalPayoutVisits.length + provisionalPayoutPackages.length;
   const debtVisits = safeVisits.filter((visit) => {
     return (
       !isCancelledVisit(visit) &&
@@ -526,6 +544,7 @@ export const buildFinanceStats = ({
     cash: 0,
     card: 0,
     ukrainianCard: 0,
+    mono: 0,
     mixed: 0,
     package: 0,
     certificate: 0,
@@ -541,6 +560,7 @@ export const buildFinanceStats = ({
     cash: 0,
     card: 0,
     ukrainianCard: 0,
+    mono: 0,
     mixed: 0,
     package: 0,
     certificate: 0,
@@ -556,6 +576,7 @@ export const buildFinanceStats = ({
     cash: 0,
     card: 0,
     ukrainianCard: 0,
+    mono: 0,
     mixed: 0,
     package: 0,
     certificate: 0,
@@ -568,6 +589,11 @@ export const buildFinanceStats = ({
     Object.keys(packagePaymentsByMethod).map((key) => [key, 0]),
   );
 
+  const operationPaymentsByMethod = Object.fromEntries(
+    Object.keys(paymentsByMethod).map((key) => [key, 0]),
+  );
+  const operationPaymentRecordsByMethod = {...operationPaymentsByMethod};
+
   const addPayments = (payments, amounts, counts) => {
     for (const [method, amount] of payments) {
       paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + amount;
@@ -577,19 +603,37 @@ export const buildFinanceStats = ({
     }
   };
 
+  const receiptReviewRows = [];
+  const trackReceiptReview = (record, payments, source) => {
+    for (const [method, amount] of payments) {
+      if (method === "unspecified" || method === "mixed") receiptReviewRows.push({
+        id: record.id,
+        source,
+        method,
+        amount,
+        client: record.client,
+        date: record.date || record.purchaseDate,
+        service: record.service || record.packageName || record.name || "",
+      });
+    }
+  };
+
   for (const visit of completedAppointments) {
     const payments = getReceiptPayments(visit, getVisitReceivedAmount(visit), getVisitServiceReceivedAmount(visit));
     addPayments(payments, visitPaymentsByMethod, visitPaymentRecordsByMethod);
+    trackReceiptReview(visit, payments, "visit");
   }
 
   for (const operation of incomeOperations) {
     const payments = getReceiptPayments(operation, getVisitReceivedAmount(operation));
-    addPayments(payments, visitPaymentsByMethod, visitPaymentRecordsByMethod);
+    addPayments(payments, operationPaymentsByMethod, operationPaymentRecordsByMethod);
+    trackReceiptReview(operation, payments, "operation");
   }
 
   for (const item of filteredPackages) {
     const payments = getReceiptPayments(item, Math.max(0, toFinanceNumber(item.price)));
     addPayments(payments, packagePaymentsByMethod, packagePaymentRecordsByMethod);
+    trackReceiptReview(item, payments, "package");
   }
 
   const paidVisitAmounts = completedAppointments
@@ -622,6 +666,9 @@ export const buildFinanceStats = ({
     cardReceived: paymentsByMethod.card,
     cashReceived: paymentsByMethod.cash,
     certificateIncome,
+    certificateSaleCount: certificateSaleOperations.filter((visit) => getVisitReceivedAmount(visit) > 0).length,
+    filteredCertificates,
+    unlinkedCertificates,
     completedAppointments,
     completedVisits,
     debtAmount,
@@ -630,6 +677,7 @@ export const buildFinanceStats = ({
     discounts,
     employeePayouts,
     expenses,
+    expenseOperations,
     extras,
     filteredPackages,
     financialOperations,
@@ -638,6 +686,9 @@ export const buildFinanceStats = ({
     grossRevenue,
     netProfit,
     operationsIncome,
+    otherOperationsIncome,
+    operationPaymentsByMethod,
+    operationPaymentRecordsByMethod,
     outstandingDebts,
     packageIncome,
     packageSalePayouts,
@@ -649,8 +700,12 @@ export const buildFinanceStats = ({
     visitPaymentsByMethod,
     platformCommission,
     provisionalPayoutCount,
+    provisionalPayoutVisits,
+    provisionalPayoutPackages,
+    receiptReviewRows,
     receivedRevenue,
     serviceReceived,
+    servicePaymentIncome,
     tips,
     ukrainianCardReceived: paymentsByMethod.ukrainianCard,
     unspecifiedReceived: paymentsByMethod.unspecified,

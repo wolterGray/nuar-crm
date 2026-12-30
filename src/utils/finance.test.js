@@ -428,3 +428,58 @@ describe("buildFinanceStats", () => {
     expect(stats.paymentsByMethod.barter).toBe(0);
   });
 });
+
+describe("reconciled operating report", () => {
+  const operation = (overrides = {}) => completedVisit({
+    recordType: "operation", amount: 0, extra: 280, master: "", service: "Продажа сертификата", ...overrides,
+  });
+
+  it("counts a linked certificate sale once, based on the journal receipt", () => {
+    const stats = buildStats({
+      visits: [operation({id: 42, certificateId: 7}), completedVisit({payment: "Сертификат", amount: 280, paidAmount: 0})],
+      certificates: [{id: 7, saleVisitId: "42", purchaseDate: "04.06.2026", nominal: 280}],
+    });
+    expect(stats.receivedRevenue).toBe(280);
+    expect(stats.certificateIncome).toBe(280);
+    expect(stats.otherOperationsIncome).toBe(0);
+    expect(stats.certificateSaleCount).toBe(1);
+    expect(stats.unlinkedCertificates).toHaveLength(0);
+    expect(stats.visitPaymentsByMethod.cash).toBe(0);
+    expect(stats.operationPaymentsByMethod.cash).toBe(280);
+  });
+
+  it("does not invent a payment from a certificate card without a sale", () => {
+    const stats = buildStats({certificates: [{id: 7, purchaseDate: "04.06.2026", nominal: 280}]});
+    expect(stats.receivedRevenue).toBe(0);
+    expect(stats.certificateIncome).toBe(0);
+    expect(stats.unlinkedCertificates).toHaveLength(1);
+  });
+
+  it("reconciles independent receipt sources and deductions without double counting tips, discounts, debt or assets", async () => {
+    const {buildOperatingResultRows, getPaymentQualitySignals} = await import("./financeReport.js");
+    const stats = buildStats({
+      visits: [
+        completedVisit({amount: 400, paidAmount: 300, debt: 50, tip: 10, extra: 20, payment: "Mono", commission: 15, employeeEarnings: [{amount: 100}]}),
+        completedVisit({payment: "Пакет", paidAmount: 0, amount: 200}),
+        operation({id: 42, extra: 280}),
+        operation({extra: 50, service: "Прочее поступление", payment: "Не указано"}),
+        operation({extra: 100, service: "Расход на аренду"}),
+        completedVisit({payment: "Не указано", paidAmount: 0, debt: 500}),
+      ],
+      clientPackages: [{purchaseDate: "04.06.2026", price: 600, payment: "Не указано", recordedEmployeePayout: 90}],
+    });
+    expect(stats.servicePaymentIncome).toBe(300);
+    expect(stats.serviceReceived).toBe(330);
+    expect(stats.certificateIncome).toBe(280);
+    expect(stats.otherOperationsIncome).toBe(50);
+    expect(stats.expenses).toBe(100);
+    expect(stats.receivedRevenue).toBe(1260);
+    expect(stats.netProfit).toBe(955);
+    expect(stats.discounts).toBe(50);
+    expect(stats.visitPaymentsByMethod.mono).toBe(330);
+    expect(stats.operationPaymentsByMethod.cash).toBe(280);
+    expect(getPaymentQualitySignals(stats).unspecified).toEqual({count: 2, amount: 650});
+    expect(Object.values(stats.paymentsByMethod).reduce((a,b) => a+b, 0)).toBe(stats.receivedRevenue);
+    expect(buildOperatingResultRows(stats).reduce((sum, [,amount]) => sum+amount, 0)).toBe(stats.netProfit);
+  });
+});

@@ -25,12 +25,10 @@ import {
   buildFinanceStats,
   isCancelledVisit,
 } from "../../utils/finance.js";
+import {buildOperatingResultRows, getPaymentQualitySignals} from "../../utils/financeReport.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import PageHeader from "../PageHeader.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
-import {
-  createPaymentRingGradient,
-} from "../../utils/payments.js";
 import {exportRowsToExcel} from "../../utils/exportExcel.js";
 import AppIcon from "../ui/AppIcon.jsx";
 import {Button, Input, Select} from "../ui/index.js";
@@ -64,6 +62,7 @@ const paymentDisplay = [
   {color: "var(--color-chart-card)", key: "card", label: "Карта"},
   {color: "var(--color-chart-unspecified)", key: "mixed", label: "Смешанная без разбивки"},
   {color: "var(--color-chart-ukrainian-card)", key: "ukrainianCard", label: "Укр. карта"},
+  {color: "var(--color-chart-mono)", key: "mono", label: "Mono"},
   {color: "var(--color-chart-package)", key: "package", label: "Пакеты"},
   {color: "var(--color-chart-certificate)", key: "certificate", label: "Сертификаты"},
   {color: "var(--color-chart-blik)", key: "blik", label: "BLIK"},
@@ -98,7 +97,7 @@ const toSafeFinanceNumber = (value) => {
 };
 
 const getVisitClientName = (visit) =>
-  String(visit?.client ?? visit?.clientName ?? visit?.name ?? "").trim();
+  String((typeof visit?.client === "object" ? visit.client?.name : visit?.client) || visit?.clientName || visit?.name || "").trim();
 
 const getClientActivity = (appointments = []) => {
   const counts = appointments.reduce((items, visit) => {
@@ -130,7 +129,7 @@ const buildPackageSalesView = (stats) =>
     value: toSafeFinanceNumber(stats.packagePaymentsByMethod?.[item.key]),
   }));
 
-const buildStatisticsAnalytics = (stats, clients = []) => {
+const buildStatisticsAnalytics = (stats) => {
   const filteredAppointments = stats.completedAppointments ?? [];
   const clientActivity = getClientActivity(filteredAppointments);
   const payments = buildPaymentsView(stats);
@@ -140,18 +139,25 @@ const buildStatisticsAnalytics = (stats, clients = []) => {
     (sum, item) => sum + item.value,
     0,
   );
-  const serviceRevenue = toSafeFinanceNumber(stats.serviceReceived);
+  const operationPayments = paymentDisplay.map((item) => ({
+    ...item,
+    recordsCount: toSafeFinanceNumber(stats.operationPaymentRecordsByMethod?.[item.key]),
+    value: toSafeFinanceNumber(stats.operationPaymentsByMethod?.[item.key]),
+  }));
+  const serviceRevenue = toSafeFinanceNumber(stats.servicePaymentIncome);
   const totalReceived = toSafeFinanceNumber(stats.receivedRevenue);
   const totalIncome = toSafeFinanceNumber(stats.netProfit);
 
   return {
     ...stats,
     averageCheck: toSafeFinanceNumber(stats.averageReceivedCheck),
-    certificatesCount: stats.filteredCertificates?.length ?? 0,
-    clientsCount: clientActivity.clientsCount || clients.length,
+    certificatesCount: stats.certificateSaleCount ?? 0,
+    clientsCount: clientActivity.clientsCount,
     debts: toSafeFinanceNumber(stats.debtAmount),
     filteredAppointments,
-    financialOperationsIncome: toSafeFinanceNumber(stats.operationsIncome),
+    financialOperationsIncome: toSafeFinanceNumber(stats.otherOperationsIncome),
+    operationPayments,
+    operationPaymentsTotal: operationPayments.reduce((sum, item) => sum + item.value, 0),
     forecastIncome: toSafeFinanceNumber(stats.forecastRevenue),
     paymentTotal,
     payments,
@@ -543,13 +549,10 @@ function StatisticsPage({
 
   const formatIncome = (value) => {
     const plnRate = rates[currency] || 1;
-    const converted = value / plnRate;
+    const converted = value === 0 ? 0 : value / plnRate;
 
-    if (currency === "PLN") {
-      return formatCompactMoney(converted);
-    }
-
-    return `${formatCompactMoney(converted).replace(" zł", "")} ${currencyIcons[currency] || currency}`;
+    const formatted = new Intl.NumberFormat("ru-RU", {minimumFractionDigits: 0, maximumFractionDigits: 2}).format(converted);
+    return `${formatted} ${currencyIcons[currency] || currency}`;
   };
 
   const analytics = useMemo(() => {
@@ -569,7 +572,7 @@ function StatisticsPage({
       now,
       startDate,
       visits,
-    }), clients);
+    }));
     const previousStats = buildStatisticsAnalytics(buildFinanceStats({
       calendarEntries,
       certificates: scopedCertificates,
@@ -580,7 +583,7 @@ function StatisticsPage({
       now,
       startDate: previousStart,
       visits,
-    }), clients);
+    }));
     const dates = periodDays.map((date) => {
       const dailyStats = buildStatisticsAnalytics(buildFinanceStats({
         calendarEntries,
@@ -592,7 +595,7 @@ function StatisticsPage({
         now,
         startDate: date,
         visits,
-      }), clients);
+      }));
 
       return {
         date,
@@ -610,7 +613,6 @@ function StatisticsPage({
     calendarEntries,
     scopedClientPackages,
     scopedCertificates,
-    clients,
     employees,
     endDate,
     master,
@@ -663,33 +665,22 @@ function StatisticsPage({
           analytics.previousPeriodIncome) *
         100
       : null;
-  const activePayments = analytics.payments.filter(
-    (item) => item.recordsCount > 0,
-  );
-  const unknownPayment =
-    analytics.payments.find((item) => item.label === "Не указано") || {};
-  const businessExtraIncome =
-    analytics.packageIncome +
-    analytics.certificateIncome +
-    analytics.financialOperationsIncome;
+  const paymentSignals = getPaymentQualitySignals(analytics);
   const incomeBreakdownItems = canViewSalonStats
     ? [
-        ["Оплаты визитов", analytics.visitPaymentTotal],
+        ["Оплаты визитов", analytics.serviceReceived],
         ["Продажи пакетов", analytics.packageIncome],
-        ["Сертификаты", analytics.certificateIncome],
+        ["Продажи сертификатов", analytics.certificateIncome],
         ["Прочие операции", analytics.financialOperationsIncome],
       ]
-    : [
-        ["Оплаты визитов", analytics.visitPaymentTotal],
-        ["Чаевые", analytics.tips],
-      ];
-  const incomeScopeLabel = analytics.provisionalPayoutCount > 0
-    ? "Предварительная прибыль"
+    : [["Оплаты визитов", analytics.serviceReceived]];
+  const incomeScopeLabel = !canViewSalonStats
+    ? "Результат по моим визитам"
     : master
-      ? `Прибыль по визитам ${master}`
-      : canViewSalonStats
-        ? "Чистая прибыль бизнеса"
-        : "Моя статистика";
+      ? "Результат по визитам мастера"
+      : analytics.provisionalPayoutCount > 0
+        ? "Предварительный результат"
+        : "Результат по учтённым операциям";
   const repeatRate =
     (analytics.repeatClients / Math.max(analytics.clientsCount, 1)) * 100;
   const kpiStats = [
@@ -744,24 +735,14 @@ function StatisticsPage({
     ["Клиентов в базе", clients.length],
     ["Возвратность", `${Math.round(repeatRate)}%`],
   ];
-  const earnings = [
-    ["Массажи после скидок", analytics.serviceRevenue],
-    ["Продажи пакетов", analytics.packageIncome],
-    ["Сертификаты", analytics.certificateIncome],
-    ["Прочие поступления", analytics.financialOperationsIncome],
-    ["Чаевые", analytics.tips],
-    ["Доп. услуги", analytics.extras],
-    ["Долги клиентов", -analytics.debts],
-    ["Скидки предоставлено", -analytics.discounts],
-    ["Выплаты мастерам", -analytics.employeePayouts],
-    ["Комиссии платформ", -analytics.platformCommissions],
-  ];
+  const earnings = buildOperatingResultRows(analytics);
   const visitPaymentRows = analytics.payments.filter(
     (item) => item.recordsCount > 0 || item.value > 0,
   );
   const packagePaymentRows = analytics.packageSalesPayments.filter(
     (item) => item.recordsCount > 0 || item.value > 0,
   );
+  const operationPaymentRows = analytics.operationPayments.filter((item) => item.value > 0);
   const attentionItems = [];
 
   if (analytics.outstandingDebts > 0) {
@@ -774,13 +755,39 @@ function StatisticsPage({
     });
   }
 
-  if ((unknownPayment.recordsCount || 0) > 0) {
+  if (paymentSignals.unspecified.amount > 0) {
     attentionItems.push({
       tone: "warning",
       title: "Есть оплаты без способа",
-      text: `${unknownPayment.recordsCount} записей · ${formatIncome(
-        unknownPayment.value || 0,
-      )}`,
+      text: `${paymentSignals.unspecified.count} записей · ${formatIncome(paymentSignals.unspecified.amount)}. Проверьте журнал, пакеты и операции.`,
+    });
+  }
+  if (paymentSignals.mixed.amount > 0) {
+    attentionItems.push({
+      tone: "warning",
+      title: "Смешанные оплаты без разбивки",
+      text: `${paymentSignals.mixed.count} записей · ${formatIncome(paymentSignals.mixed.amount)}.`,
+    });
+  }
+  if (canViewSalonStats && !master && analytics.receivedRevenue > 0 && analytics.expenseOperations.length === 0) {
+    attentionItems.push({
+      tone: "warning",
+      title: "Расходы не внесены",
+      text: "Аренда, расходники, подписки и налоги могут отсутствовать в учёте. Это ещё не чистая прибыль.",
+    });
+  }
+  if (canViewSalonStats && analytics.unlinkedCertificates.length > 0) {
+    attentionItems.push({
+      tone: "warning",
+      title: "Сертификаты без связанной продажи",
+      text: `${analytics.unlinkedCertificates.length} карточек. Номинал не считается оплатой без операции продажи; проверьте журнал.`,
+    });
+  }
+  if (analytics.provisionalPayoutCount > 0) {
+    attentionItems.push({
+      tone: "warning",
+      title: "Неполные начисления",
+      text: `${analytics.provisionalPayoutCount} записей без полного сохранённого начисления.`,
     });
   }
 
@@ -806,7 +813,7 @@ function StatisticsPage({
   const exportStatistics = async () => {
     const rows = [
       {
-        metric: "Чистая прибыль",
+        metric: incomeScopeLabel,
         section: "Итог",
         value: formatIncome(analytics.totalIncome),
         valuePln: analytics.totalIncome,
@@ -849,10 +856,24 @@ function StatisticsPage({
       },
       ...visitPaymentRows.map((item) => ({
         metric: item.label,
-        section: "Оплаты",
+        section: "Оплаты визитов",
         value: formatIncome(item.value),
         valuePln: item.value,
       })),
+      ...packagePaymentRows.map((item) => ({
+        metric: item.label,
+        section: "Оплаты пакетов",
+        value: formatIncome(item.value),
+        valuePln: item.value,
+      })),
+      ...operationPaymentRows.map((item) => ({
+        metric: item.label,
+        section: "Оплаты операций",
+        value: formatIncome(item.value),
+        valuePln: item.value,
+      })),
+      {metric: "Долги за период (справочно)", section: "Сигналы", value: formatIncome(analytics.debts), valuePln: analytics.debts},
+      {metric: "Скидки (справочно)", section: "Сигналы", value: formatIncome(analytics.discounts), valuePln: analytics.discounts},
       ...earnings.map(([label, value]) => ({
         metric: label,
         section: "Финансовая разбивка",
@@ -904,6 +925,36 @@ function StatisticsPage({
     />
   );
 
+  const reviewDetails = canViewSalonStats && (analytics.receiptReviewRows.length || analytics.provisionalPayoutCount) ? (
+    <details className="border-t border-border pt-3">
+      <summary className="text-sm font-semibold cursor-pointer">Записи для проверки</summary>
+      <div className="flex flex-col gap-3 mt-3">
+        {analytics.receiptReviewRows.length > 0 ? (
+          <section aria-label="Оплаты для проверки">
+            <h4 className="text-xs text-muted-foreground font-semibold mb-1">Оплаты: способ или разбивка</h4>
+            {analytics.receiptReviewRows.map((row, index) => (
+              <div key={`${row.source}-${row.id}-${row.method}-${index}`} className="flex justify-between gap-2 py-2 border-b border-border/40 text-xs">
+                <div className="min-w-0"><strong className="block break-words">{getVisitClientName(row) || row.service || "Без клиента"}</strong><small className="text-muted-foreground">{toDisplayDate(row.date)} · {row.source === "package" ? "Пакет" : row.source === "operation" ? "Операция" : row.service}</small></div>
+                <strong className="text-foreground whitespace-nowrap tabular-nums">{formatIncome(row.amount)}</strong>
+              </div>
+            ))}
+          </section>
+        ) : null}
+        {analytics.provisionalPayoutCount > 0 ? (
+          <section aria-label="Начисления для проверки">
+            <h4 className="text-xs text-muted-foreground font-semibold mb-1">Неполные начисления</h4>
+            {[...analytics.provisionalPayoutVisits, ...analytics.provisionalPayoutPackages].map((row, index) => (
+              <div key={`earning-${row.id}-${index}`} className="flex justify-between gap-2 py-2 border-b border-border/40 text-xs">
+                <div className="min-w-0"><strong className="block break-words">{getVisitClientName(row) || row.service || row.packageName || "Без клиента"}</strong><small className="text-muted-foreground">{toDisplayDate(row.date || row.purchaseDate)} · {row.service || row.packageName || "Пакет"}</small></div>
+                <span className="text-muted-foreground text-right">{row.master || "Мастер не указан"}</span>
+              </div>
+            ))}
+          </section>
+        ) : null}
+      </div>
+    </details>
+  ) : null;
+
   const attentionPanel = (
     <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card">
       <div className="flex flex-col gap-3">
@@ -923,6 +974,7 @@ function StatisticsPage({
           </div>
         ))}
       </div>
+      {reviewDetails}
     </article>
   );
 
@@ -953,18 +1005,9 @@ function StatisticsPage({
         <div className="flex justify-between items-center gap-4">
           <div className="flex flex-col">
             <h3 className="text-foreground text-sm font-bold">Финансовая разбивка</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Из чего складывается чистый доход</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Поступления минус начисления, комиссии и учтённые расходы</p>
           </div>
-          <div
-            className="percent-ring dynamic-payment-ring flex flex-col justify-center items-center w-16 h-16 rounded-full text-center"
-            style={{
-              "--payment-ring-gradient": createPaymentRingGradient(activePayments),
-            }}>
-            <strong className="text-foreground text-xs font-extrabold leading-none">
-              {formatCompactMoney(analytics.totalIncome / (rates[currency] || 1))}
-            </strong>
-            <span className="text-[9px] text-muted-foreground font-medium uppercase mt-0.5">{currency}</span>
-          </div>
+
         </div>
         <div className="flex flex-col gap-2 border-t border-border/40 pt-3">
           {earnings.map(([label, value]) => (
@@ -975,6 +1018,8 @@ function StatisticsPage({
               </strong>
             </span>
           ))}
+          <div className="flex justify-between items-center border-t border-border pt-3 font-semibold text-sm"><span>Итого</span><strong>{formatIncome(analytics.totalIncome)}</strong></div>
+          <p className="text-xs text-muted-foreground">Долги {formatIncome(analytics.debts)} и скидки {formatIncome(analytics.discounts)} показаны справочно: они не вычитаются повторно.</p>
         </div>
       </article>
 
@@ -1026,81 +1071,55 @@ function StatisticsPage({
       : "Мои визиты";
 
   const incomeCard = (
-    <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card shadow-lg">
-      {analytics.provisionalPayoutCount > 0 ? (
-        <p className="text-xs text-muted-foreground" role="status">Предварительный расчёт: {analytics.provisionalPayoutCount} записей без полного сохранённого начисления. Проверьте ведомость.</p>
-      ) : null}
-      {isMobile ? (
-        <div className="flex items-center justify-between pb-1 border-b border-border/40">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Структура дохода</h3>
-          <span className="text-xs font-bold text-accent">{currencyIcons[currency] || currency}</span>
+    <article className="statistics-finance-summary flex flex-col gap-3 p-4 md:p-5 rounded-xl border border-border bg-card">
+      <header className="flex justify-between items-start gap-3">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold text-muted-foreground m-0">{incomeScopeLabel}</h3>
+          <strong className="text-foreground text-3xl md:text-5xl font-bold leading-tight block mt-1 tabular-nums">{formatIncome(analytics.totalIncome)}</strong>
+          <p className="text-xs text-muted-foreground mt-1">{toDisplayDate(startDate)} — {toDisplayDate(endDate)} · {scopeLabel}</p>
         </div>
-      ) : (
-        <div className="flex justify-between items-start gap-4">
-          <div className="flex flex-col">
-            <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">{incomeScopeLabel}</span>
-            <strong className="text-foreground text-3xl md:text-5xl font-extrabold leading-none mt-1">{formatIncome(analytics.totalIncome)}</strong>
-            <p className="text-xs text-muted-foreground mt-1.5">
-              Поступления {formatIncome(analytics.totalReceived)} · расходы {formatIncome(analytics.expenses)} ·{" "}
-              {toDisplayDate(startDate)} — {toDisplayDate(endDate)}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-1">{scopeLabel}</p>
-            <small className="text-[10px] text-muted-foreground mt-2 max-w-lg">
-              {master
-                ? "Вверху показана чистая прибыль выбранного мастера. Ниже видно, сколько пришло, сколько ушло и как это разложено по визитам, пакетам, сертификатам и операциям."
-                : businessExtraIncome > 0
-                  ? `Вверху показана чистая прибыль бизнеса. Отдельно считаются оплаты визитов, продажи пакетов, сертификаты и операции. Смешанные оплаты делятся между наличными и картой.`
-                  : "Вверху показана чистая прибыль бизнеса. Отдельно считаются оплаты визитов и финансовые операции за период. Смешанные оплаты делятся между наличными и картой."}
-            </small>
-          </div>
-          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-accent/10 text-accent font-extrabold text-lg select-none">
-            <span>{currencyIcons[currency] || currency}</span>
-          </div>
-        </div>
-      )}
-      <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-border/40 text-xs">
-        <span className="flex flex-col gap-0.5 text-muted-foreground">
-          Поступления <b className="text-foreground font-bold text-sm mt-0.5">{formatIncome(analytics.totalReceived)}</b>
-        </span>
-        <span className="flex flex-col gap-0.5 text-muted-foreground">
-          Расходы <b className="text-foreground font-bold text-sm mt-0.5">{formatIncome(analytics.expenses)}</b>
-        </span>
-        <span className="flex flex-col gap-0.5 text-muted-foreground">
-          Средний чек поступлений <b className="text-foreground font-bold text-sm mt-0.5">{formatIncome(analytics.averageCheck)}</b>
-        </span>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-        {incomeBreakdownItems.map(([label, value]) => (
-          <span key={label} className="flex flex-col gap-0.5 rounded-lg border border-border/60 bg-muted/20 p-2">
-            <span className="text-[10px] uppercase font-semibold tracking-wider text-muted-foreground">{label}</span>
-            <strong className="text-foreground font-bold">{formatIncome(value)}</strong>
+        <span className="text-sm font-bold text-accent">{currencyIcons[currency] || currency}</span>
+      </header>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-border/60 text-xs">
+        {[
+          ["Поступления", analytics.totalReceived],
+          ["Начисления мастерам", analytics.employeePayouts],
+          ["Комиссии платформ", analytics.platformCommissions],
+          ["Учтённые расходы", analytics.expenses],
+        ].map(([label, value]) => (
+          <span key={label} className="flex flex-col gap-1 min-w-0 text-muted-foreground">
+            {label}<b className="text-foreground font-bold text-sm md:text-base tabular-nums">{formatIncome(value)}</b>
           </span>
         ))}
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[10px] text-muted-foreground">
-        <span className="rounded-lg border border-border/60 bg-muted/20 px-2 py-1.5">
-          Визиты считаются по факту оплаты: наличные, карта и смешанная оплата идут отдельно.
-        </span>
-        <span className="rounded-lg border border-border/60 bg-muted/20 px-2 py-1.5">
-          Продажи пакетов и сертификатов не дублируют визиты и показываются отдельными блоками.
-        </span>
-        <span className="rounded-lg border border-border/60 bg-muted/20 px-2 py-1.5">
-          Средний чек поступлений включает визиты, пакеты и прочие операции, а не только услуги.
-        </span>
+      {canViewSalonStats ? (
+        <p className="statistics-finance-note text-xs" role="status">
+          {analytics.provisionalPayoutCount > 0 ? `Предварительно: ${analytics.provisionalPayoutCount} записей без полного начисления. ` : ""}
+          {master
+            ? "Выбраны визиты основного мастера; общие расходы студии не распределены. "
+            : analytics.expenseOperations.length === 0
+              ? "Расходы не внесены. "
+              : "Учтены только зарегистрированные расходы. "}
+          Это управленческий результат, не окончательная чистая прибыль после всех затрат и налогов.
+        </p>
+      ) : null}
+      <h3 className="text-xs font-semibold text-muted-foreground m-0">Источники поступлений</h3>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        {incomeBreakdownItems.map(([label, value]) => (
+          <span key={label} className="flex flex-col gap-1 min-w-0 border-b border-border/40 pb-2">
+            <span className="text-muted-foreground">{label}</span>
+            <strong className="text-foreground font-bold tabular-nums">{formatIncome(value)}</strong>
+          </span>
+        ))}
       </div>
       {!isMobile ? (
         <div className="flex flex-col gap-2">
           <div className="flex justify-between items-center text-xs">
-            <span className="font-semibold text-muted-foreground">Динамика дохода</span>
+            <span className="font-semibold text-muted-foreground">Динамика результата</span>
             <strong className={`font-bold ${getTrendClass(periodChangePercent)}`}>
               {periodChangePercent === null
                 ? "Нет прошлого периода"
-                : (
-                  <span className="inline-flex items-center gap-1">
-                    <AppIcon name={chartChangeIcon} size="xs" />
-                    {chartChangeLabel}
-                  </span>
-                )}
+                : <span className="inline-flex items-center gap-1"><AppIcon name={chartChangeIcon} size="xs" />{chartChangeLabel}</span>}
             </strong>
           </div>
           <RevenueChart chartData={chartData} formatIncome={formatIncome} />
@@ -1108,6 +1127,19 @@ function StatisticsPage({
       ) : null}
     </article>
   );
+
+  const operationPaymentsPanel = canViewSalonStats && analytics.operationPaymentsTotal > 0 ? (
+    <article className="flex flex-col gap-3 p-4 rounded-xl border border-border bg-card">
+      <div className="flex justify-between items-center gap-2">
+        <div>
+          <h3 className="text-foreground text-sm font-bold">Оплаты операций</h3>
+          <p className="text-xs text-muted-foreground">Сертификаты и прочие поступления.</p>
+        </div>
+        <strong className="text-foreground text-base font-bold">{formatIncome(analytics.operationPaymentsTotal)}</strong>
+      </div>
+      {operationPaymentRows.map((item) => <PaymentRow key={item.key} item={item} total={analytics.operationPaymentsTotal} value={formatIncome(item.value)} />)}
+    </article>
+  ) : null;
 
   if (isMobile) {
     return (
@@ -1121,35 +1153,6 @@ function StatisticsPage({
         </header>
 
         <div className="statistics-mobile-scroll flex-1 min-h-0 overflow-y-auto px-4 space-y-4 select-none pr-1 scrollbar-thin">
-          <div className="statistics-mobile-overview flex flex-col gap-1 p-3.5 rounded-xl border border-border bg-card shadow-sm mt-1">
-            <div className="flex items-start justify-between">
-              <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-                {incomeScopeLabel}
-              </span>
-              <span className="text-xs font-bold text-accent">{currencyIcons[currency] || currency}</span>
-            </div>
-            <strong className="text-foreground text-3xl font-extrabold leading-none mt-0.5">
-              {formatIncome(analytics.totalIncome)}
-            </strong>
-            <p className="text-xs text-muted-foreground mt-1">
-              Период: {toDisplayDate(startDate)} — {toDisplayDate(endDate)}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">{scopeLabel}</p>
-            {analytics.provisionalPayoutCount > 0 ? (
-              <p className="text-xs text-muted-foreground" role="status">{analytics.provisionalPayoutCount} записей без полного сохранённого начисления.</p>
-            ) : null}
-            <div className="grid grid-cols-2 gap-2 pt-2.5 mt-1.5 border-t border-border/40 text-xs">
-              <div>
-                <span className="text-[9.5px] uppercase font-semibold text-muted-foreground block">Поступления</span>
-                <b className="text-sm font-bold text-foreground mt-0.5 block">{formatIncome(analytics.totalReceived)}</b>
-              </div>
-              <div>
-                <span className="text-[9.5px] uppercase font-semibold text-muted-foreground block">Расходы</span>
-                <b className="text-sm font-bold text-foreground mt-0.5 block">{formatIncome(analytics.expenses)}</b>
-              </div>
-            </div>
-          </div>
-
           <StatisticsFilters
             canViewSalonStats={canViewSalonStats}
             currency={currency}
@@ -1166,6 +1169,8 @@ function StatisticsPage({
             onApplyPreviousMonthRange={applyPreviousMonthRange}
           />
 
+          {incomeCard}
+
           <div className="statistics-mobile-kpi-grid grid grid-cols-2 gap-2 mt-1">
             {kpiStats.map((item) => (
               <article className="statistics-mobile-kpi-card flex flex-col p-3 rounded-xl border border-border bg-card shadow-sm" key={item.label}>
@@ -1175,8 +1180,6 @@ function StatisticsPage({
               </article>
             ))}
           </div>
-
-          {incomeCard}
 
           <section className="flex flex-col gap-2">
             <div className="flex justify-between items-center text-xs">
@@ -1243,6 +1246,8 @@ function StatisticsPage({
             </section>
           ) : null}
 
+          {operationPaymentsPanel}
+
           <section className="flex flex-col gap-2 pb-6">
             <div className="flex justify-between items-center text-xs">
               <h3 className="font-semibold text-muted-foreground inline-flex items-center gap-1.5">
@@ -1269,6 +1274,8 @@ function StatisticsPage({
       />
 
       <div className="statistics-desktop-filters">{filtersPanel}</div>
+
+      {incomeCard}
 
       <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card">
         <div className="flex flex-col">
@@ -1297,8 +1304,8 @@ function StatisticsPage({
             item={{
               color: "var(--color-kpi-debts)",
               helper:
-                todaySnapshot.debtVisits.length > 0
-                  ? `${todaySnapshot.debtVisits.length} записей`
+                todaySnapshot.debtVisits > 0
+                  ? `${todaySnapshot.debtVisits} записей`
                   : "нет долгов",
               icon: "walletCards",
               label: "Долги",
@@ -1328,31 +1335,10 @@ function StatisticsPage({
         )}
       </article>
 
-      {incomeCard}
-
-      <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card">
-        <div className="flex flex-col">
-          <h3 className="text-foreground text-sm font-bold">Требует внимания</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Самые важные сигналы по деньгам</p>
-        </div>
-        <div className="flex flex-col gap-2.5">
-          {attentionItems.map((item) => (
-            <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-card" key={item.title}>
-              {item.tone === "good" ? (
-                <AppIcon name="checkCircle" size="sm" className={getAttentionIconClass(item.tone)} />
-              ) : item.tone === "danger" ? (
-                <AppIcon name="alert" size="sm" className={getAttentionIconClass(item.tone)} />
-              ) : (
-                <AppIcon name="alert" size="sm" className={getAttentionIconClass(item.tone)} />
-              )}
-              <span className="flex flex-col gap-0.5">
-                <strong className="text-foreground text-xs font-bold">{item.title}</strong>
-                <small className="text-[10px] text-muted-foreground">{item.text}</small>
-              </span>
-            </div>
-          ))}
-        </div>
-      </article>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-foreground text-sm font-bold">Требует внимания</h3>
+        {attentionPanel}
+      </section>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {kpiStats.map((item) => (
@@ -1411,6 +1397,8 @@ function StatisticsPage({
           </div>
         </article>
       ) : null}
+
+      {operationPaymentsPanel}
 
       {detailsPanel}
     </section>
