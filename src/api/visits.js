@@ -42,6 +42,16 @@ export const fetchVisitState = async () => {
   return handleResponse(response, "Visit state");
 };
 
+export const fetchCalendarReminders = async (minutes = 15) => {
+  const headers = await authHeaders();
+  const query = new URLSearchParams({minutes: String(minutes)});
+  const response = await authenticatedFetch(`${API_URL}/api/calendar-reminders?${query}`, {
+    method: "GET", cache: "no-store", headers: {...headers},
+  });
+  const result = await handleResponse(response, "Calendar reminders");
+  return Array.isArray(result?.data) ? result.data : [];
+};
+
 export const createCalendarEntry = async (entry) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries`, {

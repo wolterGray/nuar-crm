@@ -1,6 +1,7 @@
 import {useState} from "react";
 import VisitMobileCard from "./VisitMobileCard.jsx";
 import {Button, EmptyState} from "./ui/index.js";
+import {findClientById,findClientByName} from "../utils/clientLinks.js";
 
 function CalendarDayList({
   entries,
@@ -23,8 +24,8 @@ function CalendarDayList({
     .filter((entry) => entry.kind === "reserved")
     .sort((first, second) => String(first.time).localeCompare(String(second.time)));
 
-  const getClientPhone = (clientName) =>
-    clients.find((client) => client.name === clientName)?.phone ?? null;
+  const getClientPhone = (entry) =>
+    (entry.clientId ? findClientById(clients, entry.clientId) : findClientByName(clients, entry.client))?.phone ?? null;
 
   if (visitEntries.length === 0 && reservedEntries.length === 0) {
     return (
@@ -48,7 +49,8 @@ function CalendarDayList({
     <section aria-label="Записи на день" className="flex flex-col gap-3">
       {visitEntries.map((entry) => (
         <VisitMobileCard
-          clientPhone={getClientPhone(entry.client)}
+          clientPhone={getClientPhone(entry)}
+          clientProfiles={clients}
           isNext={entry.id === nextVisitId}
           key={entry.id}
           showMaster

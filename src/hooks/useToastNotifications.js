@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
+import {keepCurrentVisitPopup} from "../utils/visitReminderState.js";
 
 export function useToastNotifications({createLocalId, setNotificationInbox}) {
   const [notifications, setNotifications] = useState([]);
@@ -56,6 +57,12 @@ export function useToastNotifications({createLocalId, setNotificationInbox}) {
   useEffect(() => {
     pushNotificationRef.current = pushNotification;
   }, [pushNotification]);
+
+  const pruneVisitReminders = useCallback((allowed) => {
+    notificationQueueRef.current = notificationQueueRef.current.filter(item => keepCurrentVisitPopup(item, allowed));
+    setNotifications(current => current.every(item => keepCurrentVisitPopup(item, allowed))
+      ? current : current.filter(item => keepCurrentVisitPopup(item, allowed)));
+  }, []);
 
   const closeNotification = useCallback(
     (id) => {
@@ -124,5 +131,6 @@ export function useToastNotifications({createLocalId, setNotificationInbox}) {
     notifications,
     pushNotification,
     pushNotificationRef,
+    pruneVisitReminders,
   };
 }

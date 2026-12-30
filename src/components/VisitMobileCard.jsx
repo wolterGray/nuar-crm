@@ -1,3 +1,4 @@
+import {canConfirmCalendarVisit} from "../utils/calendarVisitStatus.js";
 import {findClientById,findClientByName} from "../utils/clientLinks.js";
 import { formatMoney } from "../utils/formatters.jsx";
 import { getVisitDebt, getVisitTransactionTotal } from "../utils/visits.jsx";
@@ -81,7 +82,7 @@ function VisitMobileCard({
   const status = statusKey ? (statusLabels[statusKey] || statusLabels.scheduled) : null;
   const paymentTone = getPaymentBadgeTone(visit.payment, debt);
   const statusTone = getStatusBadgeTone(statusKey);
-  const canConfirm = onConfirm && visit.status !== "confirmed" && visit.status !== "cancelled";
+  const canConfirm = onConfirm && canConfirmCalendarVisit(visit);
   const canCancel = onCancel && !["cancelled", "no_show", "completed"].includes(visit.status);
   const isMixedPayment = visit.payment === "Наличные + карта";
   const paymentLabel = isMixedPayment

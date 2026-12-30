@@ -13,7 +13,8 @@ import {
   getSnoozeUntilDays,
   pruneExpiredSnoozes,
 } from "../utils/alertSnooze.js";
-import {getTodayInput} from "../utils/dateHelpers.js";
+import {fetchCalendarReminders} from "../api/visits.js";
+import {claimVisitPopup, makeVisitPopupKey, visitPopupSignature} from "../utils/visitReminderState.js";
 import {
   isQuietHours,
   shouldShowSmartVisitPopup,
@@ -135,6 +136,8 @@ export function useClientAlerts({
   inactiveClientDays,
   notificationInbox,
   pushNotification,
+  pruneVisitReminders,
+  reminderUserId,
   setActiveClientAlertId,
   setActivePage,
   setAlertSnoozes,
@@ -147,7 +150,7 @@ export function useClientAlerts({
   supplies,
   tasks,
 }) {
-  const smartVisitAlertIds = useRef(new Set());
+  const smartVisitAlertIds = useRef(new Map());
   const [serverEvents, setServerEvents] = useState([]);
   const [serverConnected, setServerConnected] = useState(null);
   const [serverCounts, setServerCounts] = useState(null);
@@ -535,65 +538,50 @@ export function useClientAlerts({
   );
 
   useEffect(() => {
-    if (
-      !appSettings.notificationsEnabled ||
-      !appSettings.todayVisitAlertsEnabled ||
-      !appSettings.smartVisitPopupsEnabled
-    ) {
+    // Never use stale local/calendar cache to prompt a message to a client.
+    if (!reminderUserId || !appSettings.notificationsEnabled || !appSettings.todayVisitAlertsEnabled || !appSettings.smartVisitPopupsEnabled) {
+      pruneVisitReminders?.(new Map());
       return undefined;
     }
-
-    const checkUpcomingVisits = () => {
-      const today = getTodayInput();
-      const now = new Date();
-      const currentMinutes = now.getHours() * 60 + now.getMinutes();
-
-      calendarEntries
-        .filter((entry) => entry.date === today && entry.kind === "visit")
-        .filter((entry) => !["completed", "cancelled", "no_show"].includes(entry.status))
-        .forEach((entry) => {
-          const [hours, minutes] = String(entry.time ?? "00:00").split(":").map(Number);
-          const difference = hours * 60 + minutes - currentMinutes;
-
-          if (
-            difference < 0 ||
-            difference > (Number(appSettings.smartVisitPopupMinutes) || 15) ||
-            smartVisitAlertIds.current.has(entry.id) ||
-            !shouldShowSmartVisitPopup(difference, appSettings, now)
-          ) {
-            return;
-          }
-
-          smartVisitAlertIds.current.add(entry.id);
+    let active = true;
+    let running = false;
+    const minutes = Math.min(60, Math.max(1, Number(appSettings.smartVisitPopupMinutes) || 15));
+    const checkUpcomingVisits = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const reminders = await fetchCalendarReminders(minutes);
+        if (!active) return;
+        const now = new Date();
+        const eligible = reminders.filter(entry => shouldShowSmartVisitPopup(entry.differenceMinutes, appSettings, now));
+        const allowed = new Map(eligible.map(entry => [makeVisitPopupKey(reminderUserId,entry),visitPopupSignature(entry)]));
+        pruneVisitReminders?.(allowed);
+        let storage;
+        try { storage = window.localStorage; } catch { /* private browser */ }
+        for (const entry of eligible) {
+          if (!claimVisitPopup({userId:reminderUserId,reminder:entry,memory:smartVisitAlertIds.current,storage})) continue;
+          const difference = entry.differenceMinutes;
           pushNotification({
-            title:
-              difference === 0 ? "Визит начинается сейчас" : `Визит через ${difference} мин.`,
-            message: `${entry.client} · ${entry.service} · ${entry.master}`,
-            tone: "urgent",
+            title: difference === 0 ? "Визит начинается сейчас" : `Визит через ${difference} мин.`,
+            message: `${entry.client || "Клиент"} · ${entry.service || "Визит"} · ${entry.master || "Мастер"} · ${entry.status === "confirmed" ? "Подтверждён" : "Не подтверждён"}`,
+            tone: "urgent", persist:false,
             actions: [
               {label: "Календарь", action: "calendar", entityId: entry.id},
               {label: "Написать", action: "write", entityId: entry.clientId || entry.client},
             ],
-            meta: {entry},
+            meta: {entry, visitPopupKey:makeVisitPopupKey(reminderUserId,entry), visitPopupSignature:visitPopupSignature(entry)},
           });
-        });
+        }
+      } catch {
+        if (active) pruneVisitReminders?.(new Map());
+      } finally { running = false; }
     };
-
-    checkUpcomingVisits();
-    const timer = window.setInterval(checkUpcomingVisits, 60000);
-
-    return () => window.clearInterval(timer);
+    void checkUpcomingVisits();
+    const timer = window.setInterval(checkUpcomingVisits,60000);
+    document.addEventListener("visibilitychange", checkUpcomingVisits);
+    return () => {active=false; window.clearInterval(timer); document.removeEventListener("visibilitychange",checkUpcomingVisits);};
   }, [
-    appSettings,
-    appSettings.notificationsEnabled,
-    appSettings.quietHoursEnabled,
-    appSettings.quietHoursEnd,
-    appSettings.quietHoursStart,
-    appSettings.smartVisitPopupMinutes,
-    appSettings.smartVisitPopupsEnabled,
-    appSettings.todayVisitAlertsEnabled,
-    calendarEntries,
-    pushNotification,
+    appSettings, calendarEntries, pushNotification, pruneVisitReminders, reminderUserId,
   ]);
 
   return {

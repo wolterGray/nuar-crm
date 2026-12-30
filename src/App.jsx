@@ -111,7 +111,9 @@ import {usePullRefresh} from "./hooks/usePullRefresh.js";
 import {usePersistentState} from "./hooks/usePersistentState.js";
 import {updateNotificationEvent} from "./api/notificationEvents.js";
 import {fetchClients} from "./api/clients.js";
-import {fetchVisitState} from "./api/visits.js";
+import {fetchVisitState, fetchCalendarReminders} from "./api/visits.js";
+import {makeVisitPopupKey, visitPopupSignature} from "./utils/visitReminderState.js";
+import {findClientById,findClientByName} from "./utils/clientLinks.js";
 import {fetchPackages, fetchServices} from "./api/services.js";
 import {fetchEmployees} from "./api/employees.js";
 import {fetchOperationsState} from "./api/operations.js";
@@ -276,7 +278,7 @@ function App() {
   const [systemStateSaveRevision, setSystemStateSaveRevision] = useState(0);
   const [sharedSettingsLoadRevision, setSharedSettingsLoadRevision] = useState(0);
 
-  const {closeNotification, notifications, pushNotification, pushNotificationRef} =
+  const {closeNotification, notifications, pushNotification, pushNotificationRef, pruneVisitReminders} =
     useToastNotifications({
       createLocalId,
       setNotificationInbox,
@@ -1038,6 +1040,8 @@ function App() {
     inactiveClientDays,
     notificationInbox,
     pushNotification,
+    pruneVisitReminders,
+    reminderUserId: authSession?.user?.id,
     setActiveClientAlertId,
     setActivePage,
     setAlertSnoozes,
@@ -2036,7 +2040,25 @@ function App() {
   );
 
   const handleToastAction = useCallback(
-    (notification, actionItem) => {
+    async (notification, actionItem) => {
+      // A stale toast can survive a transfer/cancellation on another device.
+      // Validate the exact slot again before opening a message to any client.
+      if (notification.meta?.visitPopupKey) {
+        closeNotification(notification.id);
+        try {
+          const reminders = await fetchCalendarReminders(appSettings.smartVisitPopupMinutes || 15);
+          const entry = reminders.find(item => makeVisitPopupKey(authSession?.user?.id,item) === notification.meta.visitPopupKey && visitPopupSignature(item) === notification.meta.visitPopupSignature);
+          if (!entry) {pushNotification({title:"Запись изменилась",message:"Проверьте актуальное время в календаре.",persist:false}); return;}
+          if (actionItem.action === "calendar") {
+            setActivePage("calendar"); setAlertFocus({entityId:entry.id,type:"calendar"});
+          } else if (actionItem.action === "write") {
+            const client = entry.clientId ? findClientById(clientProfiles,entry.clientId) : findClientByName(clientProfiles,entry.client);
+            if (client) openClientMessageTemplates(client);
+            else pushNotification({title:"Карточка клиента не найдена",message:"Уточните клиента в записи.",persist:false});
+          }
+        } catch {pushNotification({title:"Не удалось проверить актуальность визита",persist:false});}
+        return;
+      }
       if (actionItem.action === "undo_waitlist_delete" || actionItem.action === "undo-delete-waitlist") {
         const id = actionItem.entityId || notification.meta?.entityId || notification.meta?.id;
         if (id) {
@@ -2063,7 +2085,7 @@ function App() {
 
       closeNotification(notification.id);
     },
-    [clientProfiles, closeNotification, openClientMessageTemplates, setActivePage, waitlist],
+    [appSettings.smartVisitPopupMinutes,authSession?.user?.id,clientProfiles, closeNotification, openClientMessageTemplates, pushNotification,setActivePage, waitlist],
   );
 
   const {applyMailImports} = useMailImport({
