@@ -1,11 +1,9 @@
+import {formatAppDate, INPUT_DATE_FORMAT, isSameAppDay} from "./dateUtils.js";
+import {getEntryMasters} from "./parallelVisits.js";
+import {getCalendarOccupiedInterval, isCalendarOccupyingEntry} from "./calendarOccupancy.js";
+
 const PROBLEM_STATUSES = new Set(["scheduled", "confirmed", "completed"]);
 const CANCELLED_STATUSES = new Set(["cancelled", "no_show"]);
-
-const toMinutes = (time) => {
-  const [hours, minutes] = String(time ?? "00:00").split(":").map(Number);
-
-  return (Number(hours) || 0) * 60 + (Number(minutes) || 0);
-};
 
 const toClockTime = (minutes) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(
@@ -41,14 +39,15 @@ const buildIssue = ({action = "calendar", entry, id, message, priority, title, t
 
 const groupByDateAndMaster = (entries) => {
   const groups = new Map();
-
   entries.forEach((entry) => {
-    const key = `${entry.date || ""}::${entry.master || ""}`;
-    const current = groups.get(key) ?? [];
-
-    groups.set(key, [...current, entry]);
+    const date = formatAppDate(entry.date, INPUT_DATE_FORMAT);
+    if (!date) return;
+    getEntryMasters(entry).forEach((master) => {
+      const key = `${date}::${master}`;
+      if (!groups.has(key)) groups.set(key, {master, entries: []});
+      groups.get(key).entries.push(entry);
+    });
   });
-
   return Array.from(groups.values());
 };
 
@@ -58,56 +57,58 @@ export const buildScheduleQualityReport = ({
   date,
   minGapMinutes = 10,
 } = {}) => {
-  const scopedEntries = calendarEntries
-    .filter((entry) => entry?.kind === "visit")
-    .filter((entry) => (date ? entry.date === date : true));
-  const activeEntries = scopedEntries
-    .filter((entry) => PROBLEM_STATUSES.has(String(entry.status ?? "scheduled")))
-    .map((entry) => ({
-      ...entry,
-      endMinutes: toMinutes(entry.time) + Math.max(0, Number(entry.duration) || 0),
-      startMinutes: toMinutes(entry.time),
-    }));
-  const issues = [];
-
-  groupByDateAndMaster(activeEntries).forEach((group) => {
-    const sorted = [...group].sort((left, right) => left.startMinutes - right.startMinutes);
-
-    sorted.forEach((entry, index) => {
-      const next = sorted[index + 1];
-
-      if (!next) {
-        return;
-      }
-
-      if (entry.endMinutes > next.startMinutes) {
-        issues.push(
-          buildIssue({
-            entry,
-            id: `overlap-${entry.id}-${next.id}`,
-            message: `${entry.master || "Мастер"} · ${entry.time}-${toClockTime(
-              entry.endMinutes,
-            )} пересекается с ${next.time}`,
-            priority: "critical",
-            title: "Пересечение визитов",
-            type: "calendar",
-          }),
-        );
-      } else if (next.startMinutes - entry.endMinutes < minGapMinutes) {
-        issues.push(
-          buildIssue({
-            entry,
-            id: `gap-${entry.id}-${next.id}`,
-            message: `${entry.master || "Мастер"} · между ${toClockTime(
-              entry.endMinutes,
-            )} и ${next.time} меньше ${minGapMinutes} мин`,
-            priority: "action",
-            title: "Короткий промежуток между визитами",
-            type: "calendar",
-          }),
-        );
-      }
+  const dayEntries = calendarEntries.filter((entry) => !date || isSameAppDay(entry?.date, date));
+  const scopedEntries = dayEntries.filter((entry) => entry?.kind === "visit");
+  const activeEntries = dayEntries
+    .filter((entry) => isCalendarOccupyingEntry(entry) && (
+      entry.kind !== "visit" || PROBLEM_STATUSES.has(String(entry.status ?? "scheduled"))
+    ))
+    .flatMap((entry) => {
+      const interval = getCalendarOccupiedInterval(entry);
+      return interval ? [{...entry, startMinutes: interval.start, endMinutes: interval.end}] : [];
     });
+  const issues = [];
+  const conflicts = new Map();
+  const addConflict = (kind, entry, next, master) => {
+    const id = `${kind}-${entry.id}-${next.id}`;
+    if (!conflicts.has(id)) conflicts.set(id, {kind, entry, next, masters: new Set()});
+    conflicts.get(id).masters.add(master);
+  };
+
+  groupByDateAndMaster(activeEntries).forEach(({master, entries}) => {
+    const sorted = [...entries].sort((left, right) => left.startMinutes - right.startMinutes);
+    let previousEnd = 0;
+    sorted.forEach((entry, index) => {
+      // A long visit can overlap more than the immediately following entry.
+      for (let offset = index + 1; offset < sorted.length; offset += 1) {
+        const next = sorted[offset];
+        if (next.startMinutes >= entry.endMinutes) break;
+        if (entry.kind === "visit" || next.kind === "visit") addConflict("overlap", entry, next, master);
+      }
+      const next = sorted[index + 1];
+      if (next && entry.kind === "visit" && next.kind === "visit" &&
+          next.startMinutes >= entry.endMinutes && previousEnd <= entry.endMinutes &&
+          next.startMinutes - entry.endMinutes < minGapMinutes) {
+        addConflict("gap", entry, next, master);
+      }
+      previousEnd = Math.max(previousEnd, entry.endMinutes);
+    });
+  });
+  conflicts.forEach(({kind, entry, next, masters}, id) => {
+    const masterLabel = [...masters].join(" / ");
+    const overlap = kind === "overlap";
+    const blocking = entry.kind !== "visit" || next.kind !== "visit";
+    const visit = entry.kind === "visit" ? entry : next;
+    issues.push(buildIssue({
+      entry: visit,
+      id,
+      message: overlap
+        ? `${masterLabel} · ${entry.time}-${toClockTime(entry.endMinutes)} пересекается с ${next.time}`
+        : `${masterLabel} · между ${toClockTime(entry.endMinutes)} и ${next.time} меньше ${minGapMinutes} мин`,
+      priority: overlap ? "critical" : "action",
+      title: overlap ? (blocking ? "Визит пересекается с резервом" : "Пересечение визитов") : "Короткий промежуток между визитами",
+      type: "calendar",
+    }));
   });
 
   scopedEntries.forEach((entry) => {

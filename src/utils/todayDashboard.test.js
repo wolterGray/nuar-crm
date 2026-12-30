@@ -39,6 +39,39 @@ describe("calendarFreeSlots", () => {
     expect(slots.some((slot) => slot.startTime === "13:00")).toBe(true);
   });
 
+  it("blocks both therapists for a paired visit and reserves each assigned window", () => {
+    const today = "2026-12-30";
+    const slots = buildTodayFreeSlots({
+      calendarEntries: [
+        {kind: "visit", date: today, time: "16:00", duration: 60, master: "A", parallelEmployees: [{name: "A"}, {name: "B"}], status: "scheduled"},
+        {kind: "reserved", date: "30.12.2026", time: "18:00", endTime: "19:30", master: "B"},
+        {kind: "task", date: today, time: "11:00", duration: 30, master: "A"},
+        {kind: "visit", date: today, time: "12:00", duration: 60, master: "B", status: "cancelled"},
+        {kind: "visit", date: today, time: "13:00", duration: 60, master: "B", status: "no_show"},
+        {kind: "visit", date: today, time: "23:00", duration: 60, master: "A"},
+      ],
+      employees: [{name: "A", shiftStart: "09:00", shiftEnd: "21:00"}, {name: "B", shiftStart: "08:00", shiftEnd: "22:00"}],
+      now: new Date(`${today}T00:00:00`), today,
+    });
+    const windows = (master) => slots.filter((slot) => slot.master === master).map(({startTime, endTime}) => `${startTime}-${endTime}`);
+    expect(windows("A")).toEqual(["09:00-11:00", "11:30-16:00", "17:00-21:00"]);
+    expect(windows("B")).toEqual(["08:00-16:00", "17:00-18:00", "19:30-22:00"]);
+  });
+
+  it("uses legacy secondary master and clips reservations at shift edges", () => {
+    const today = "2026-12-30";
+    const slots = buildTodayFreeSlots({
+      calendarEntries: [
+        {kind: "reserved", date: today, time: "07:30", endTime: "09:30", master: "B"},
+        {kind: "visit", date: today, time: "12:00", duration: 30, master: "A", payload: {secondaryMaster: "B"}},
+        {kind: "reserved", date: today, time: "20:30", duration: 120, master: "B"},
+      ],
+      employees: [{name: "B", shiftStart: "09:00", shiftEnd: "21:00"}],
+      now: new Date(`${today}T00:00:00`), today,
+    });
+    expect(slots.map(({startTime, endTime}) => `${startTime}-${endTime}`)).toEqual(["09:30-12:00", "12:30-20:30"]);
+  });
+
   it("rounds the start of the first window up to the calendar grid", () => {
     const today = getTodayInput();
     const slots = buildTodayFreeSlots({

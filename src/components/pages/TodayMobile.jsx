@@ -1,3 +1,4 @@
+import {getEntryMasters} from "../../utils/parallelVisits.js";
 import {useMemo, useState} from "react";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
@@ -197,7 +198,7 @@ function TodayMobile({
 
   const employeeOptions = useMemo(() => {
     const names = [
-      ...dashboard.todayVisits.map((entry) => entry.master),
+      ...dashboard.todayVisits.flatMap(getEntryMasters),
       ...dashboard.allFreeSlots.map((slot) => slot.master),
     ]
       .map((name) => String(name ?? "").trim())
@@ -207,7 +208,7 @@ function TodayMobile({
   }, [dashboard.allFreeSlots, dashboard.todayVisits]);
 
   const visits = selectedEmployees.length
-    ? dashboard.todayVisits.filter((entry) => selectedEmployees.includes(entry.master))
+    ? dashboard.todayVisits.filter((entry) => getEntryMasters(entry).some((master) => selectedEmployees.includes(master)))
     : dashboard.todayVisits;
 
   const nextVisitId = useMemo(() => {
