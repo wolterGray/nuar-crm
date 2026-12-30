@@ -3,9 +3,10 @@ import {DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSen
 import {CSS} from "@dnd-kit/utilities";
 import "./NotionNotesWorkspace.css";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
-import {AppIcon, Badge, Button, IconButton} from "./ui/index.js";
+import {AppIcon, Badge, Button, IconButton, Input, Select} from "./ui/index.js";
 import NoteAttachments from "./NoteAttachments.jsx";
 import MarkdownNoteEditor from "./MarkdownNoteEditor.jsx";
+import {groupMobileNotes, noteCountLabel} from "../utils/mobileNotes.js";
 import {stripMarkdownForSnippet} from "../utils/noteMarkdown.js";
 import {
   deleteNotePermanently,
@@ -161,6 +162,63 @@ function NotesViewSwitch({onSelectView, viewMode}) {
   );
 }
 
+function MobileNotesList({notes, total, activeCategory, onCategory, searchQuery, onSearch, onOpen, onCreate, onSelectView}) {
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const groups = groupMobileNotes(notes);
+  const filtered = activeCategory !== "all" || Boolean(searchQuery.trim());
+  return <section className="nuar-mobile-notes" aria-label="Заметки">
+    <div className="nuar-notes-actions">
+      <Button variant="primary" leftIcon="plus" onClick={() => onCreate({title: "Новая заметка"})}>Новая заметка</Button>
+      <IconButton icon="sparkles" label="Шаблоны заметок" aria-expanded={templatesOpen}
+        onClick={() => {setTemplatesOpen((previous) => !previous); setViewsOpen(false);}}/>
+      <IconButton icon="more" label="Виды и корзина" aria-expanded={viewsOpen}
+        onClick={() => {setViewsOpen((previous) => !previous); setTemplatesOpen(false);}}/>
+    </div>
+    {viewsOpen && <div className="nuar-notes-views">
+      {[["board", "columns", "Доска"], ["gallery", "layoutGrid", "Галерея"], ["trash", "trash", "Корзина"]].map(([id, icon, label]) =>
+        <Button key={id} variant="ghost" leftIcon={icon} onClick={() => onSelectView(id)}>{label}</Button>)}
+    </div>}
+    {templatesOpen && <section className="nuar-notes-templates">
+      <h3>Шаблоны процессов</h3>
+      {NOTION_NOTE_TEMPLATES.map((template) => <Button key={template.id} variant="ghost" onClick={() => onCreate(template)}>
+        <span aria-hidden="true">{template.icon}</span><span>{template.title}</span><AppIcon name="chevronRight" size="sm"/>
+      </Button>)}
+    </section>}
+    <div className="nuar-notes-search">
+      <AppIcon name="search" size="md"/>
+      <Input type="search" aria-label="Поиск по заметкам" placeholder="Поиск по заметкам" value={searchQuery} onChange={(e) => onSearch(e.target.value)}/>
+      {searchQuery && <IconButton icon="close" label="Очистить поиск" onClick={() => onSearch("")}/>}
+    </div>
+    <div className="nuar-notes-filter">
+      <Select aria-label="Категория заметок" value={activeCategory} onChange={(e) => onCategory(e.target.value)}>
+        {NOTION_NOTE_CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.id === "all" ? "Все категории" : category.label}</option>)}
+      </Select>
+      <AppIcon name="chevronDown" size="sm"/>
+      <small>{filtered ? notes.length + " из " + total : noteCountLabel(total)}</small>
+    </div>
+    {notes.length === 0 && <div className="nuar-notes-empty">
+      <AppIcon name="fileText" size="lg"/>
+      <strong>{filtered ? "Ничего не найдено" : "Пока нет заметок"}</strong>
+      {filtered ? <Button variant="link" onClick={() => {onSearch(""); onCategory("all");}}>Сбросить фильтры</Button> :
+        <span>Запишите идею, план или рабочий процесс.</span>}
+    </div>}
+    {[["Закреплённые", groups.pinned], ["Недавние", groups.recent]].map(([label, items]) => items.length > 0 &&
+      <section className="nuar-notes-group" key={label}>
+        <h3>{label}<small>{items.length}</small></h3>
+        {items.map((note) => <button key={note.id} type="button" className="nuar-note-row" onClick={() => onOpen(note.id)}>
+          <span className="nuar-note-icon" aria-hidden="true">{getNoteIcon(note)}</span>
+          <span className="nuar-note-copy">
+            <strong>{note.title || "Без названия"}</strong>
+            <span className="nuar-note-snippet">{stripMarkdownForSnippet(note.note || note.description) || "Пустая заметка"}</span>
+            <small>{note.priority || "Процессы"}</small>
+          </span>
+          <span className="nuar-note-trailing"><small>{formatNoteDate(note.updatedAt || note.createdAt)}</small><AppIcon name="chevronRight" size="sm"/></span>
+        </button>)}
+      </section>)}
+  </section>;
+}
+
 // Inner Editor component keyed by note.id so states initialize cleanly without effects
 function NotionDocEditor({
   isFocusMode,
@@ -186,6 +244,14 @@ function NotionDocEditor({
   const [revisions, setRevisions] = useState([]);
   const [saveStatus, setSaveStatus] = useState("saved");
   const [lastSavedAt, setLastSavedAt] = useState(() => note.updatedAt || note.createdAt || new Date().toISOString());
+
+  const titleRef = useRef(null);
+  useEffect(() => {
+    if (!isMobile || !titleRef.current) return;
+    const field = titleRef.current;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [draftTitle, isMobile]);
 
   const saveTimeoutRef = useRef(null);
   const pendingUpdatesRef = useRef({});
@@ -361,7 +427,7 @@ function NotionDocEditor({
   );
 
   return (
-    <div className={`notion-doc-container ${isFocusMode ? "is-focus-mode" : ""}`}>
+    <div className={`notion-doc-container ${isMobile ? "nuar-mobile-note-editor" : ""} ${isFocusMode ? "is-focus-mode" : ""}`}>
       {/* Top Header */}
       <header className={`notion-doc-header ${isMobile ? "is-mobile-header" : ""}`}>
         {isMobile ? (
@@ -380,6 +446,7 @@ function NotionDocEditor({
                     className="notion-doc-category-btn"
                     type="button"
                     aria-label="Категория заметки"
+                    aria-expanded={categoryPickerOpen}
                     onClick={() => {
                       setActionsMenuOpen(false);
                       setCategoryPickerOpen((prev) => !prev);
@@ -412,20 +479,11 @@ function NotionDocEditor({
               </div>
 
               <div className="notion-doc-header-nav-right">
-                {/* Pin toggle */}
-                <button
-                  className={`notion-doc-pin-btn ${draftPinned ? "is-pinned" : ""}`}
-                  title={draftPinned ? "Открепить страницу" : "Закрепить страницу"}
-                  type="button"
-                  onClick={handleTogglePin}
-                >
-                  <span>📌</span>
-                </button>
-
                 {/* More Actions Dropdown (...) */}
                 <div className="notion-actions-dropdown-wrap">
                   <IconButton
                     aria-label="Действия с заметкой"
+                    aria-expanded={actionsMenuOpen}
                     icon="more"
                     size="sm"
                     title="Действия"
@@ -440,6 +498,10 @@ function NotionDocEditor({
                     <>
                       <div className="notion-picker-backdrop" onClick={() => setActionsMenuOpen(false)} />
                       <div className="notion-doc-actions-menu">
+                        <button className="notion-dropdown-item" type="button" onClick={() => {handleTogglePin(); setActionsMenuOpen(false);}}>
+                          <span aria-hidden="true">📌</span>
+                          <span>{draftPinned ? "Открепить заметку" : "Закрепить заметку"}</span>
+                        </button>
                         <button
                           className="notion-dropdown-item"
                           type="button"
@@ -501,7 +563,7 @@ function NotionDocEditor({
                 ) : saveStatus === "error" ? (
                   "Не сохранено · повторить"
                 ) : (
-                  `✓ Сохранено ${formatNoteDate(lastSavedAt)}`
+                  "✓ Сохранено"
                 )}
               </button>
 
@@ -527,21 +589,11 @@ function NotionDocEditor({
                     title="Исходная разметка Markdown"
                     onClick={() => setRawMarkdownMode(true)}
                   >
-                    <AppIcon name="code" size="xs" />
-                    <span>MD</span>
+                    <AppIcon name="fileText" size="xs" />
+                    <span>Текст</span>
                   </button>
                 </div>
 
-                {/* History Button on mobile */}
-                <button
-                  className="notion-mobile-history-btn"
-                  type="button"
-                  title="История версий"
-                  onClick={() => setHistoryOpen((current) => !current)}
-                >
-                  <AppIcon name="history" size="xs" />
-                  <span>История</span>
-                </button>
               </div>
             </div>
           </>
@@ -754,6 +806,7 @@ function NotionDocEditor({
         <div className="notion-subtitle-wrap">
           <input
             className="notion-subtitle-input"
+            aria-label="Краткое описание заметки"
             placeholder="Правило студии или краткое описание процесса…"
             type="text"
             value={draftSubtitle}
@@ -802,6 +855,8 @@ function NotionDocEditor({
 
           <textarea
             className="notion-title-input"
+            aria-label="Название заметки"
+            ref={titleRef}
             placeholder="Без названия"
             rows={1}
             value={draftTitle}
@@ -1030,7 +1085,7 @@ function NotionNotesWorkspace({
     [filteredNotes],
   );
 
-  const showMobileDoc = isMobile && Boolean(selectedNoteId);
+  const showMobileDoc = isMobile && Boolean(selectedNoteId && activeNote);
 
   const handleBoardDragEnd = useCallback(
     async ({active, over}) => {
@@ -1099,7 +1154,11 @@ function NotionNotesWorkspace({
 
   return (
     <div className="notion-workspace-shell">
-      {viewMode === "list" ? (
+      {isMobile && viewMode === "list" && !showMobileDoc ? (
+        <MobileNotesList notes={filteredNotes} total={visibleNotes.length} activeCategory={activeCategory}
+          onCategory={setActiveCategory} searchQuery={searchQuery} onSearch={setSearchQuery}
+          onOpen={setSelectedNoteId} onCreate={handleCreateNote} onSelectView={selectView}/>
+      ) : viewMode === "list" ? (
         <div
           className={`notion-workspace ${isMobile ? "is-mobile" : "is-desktop"} ${
             isFocusMode ? "is-focus-mode" : ""
