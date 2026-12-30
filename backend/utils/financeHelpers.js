@@ -1,4 +1,5 @@
 const { withStoredId, cleanOptionalString } = require('./crudHelpers');
+const {isOwnerCompensation} = require('./employeeCompensation');
 
 const objectPayload = (payload) =>
   payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -267,7 +268,7 @@ const getDayClosePlatformCommission = (visit) => {
 
 const getDayCloseEmployeeRate = (employees = [], employeeName = '') => {
   const employee = employees.find((item) => item.name === employeeName);
-  return dayCloseToFinanceNumber(employee?.commissionRate);
+  return isOwnerCompensation(employee) ? 0 : dayCloseToFinanceNumber(employee?.commissionRate);
 };
 
 const isPairDayCloseService = (serviceName = '') => {

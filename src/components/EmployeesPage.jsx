@@ -1,6 +1,7 @@
 import {motion} from "framer-motion";
 import {useMemo, useState} from "react";
 
+import {isOwnerCompensation} from "../utils/employeeCompensation.js";
 import {getPayrollScheduleLabel} from "../utils/dailyPayroll.js";
 import {resolveEmployeeSiteBookingSlotMinutes} from "../utils/calendarBookableSlots.js";
 import {buildFinancialQualityReport} from "../utils/financialQuality.js";
@@ -53,7 +54,12 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
           <span>Визиты</span>
           <strong>{employee.visitsCount}</strong>
         </div>
-        {employee.commissionRate != null ? (
+        {isOwnerCompensation(employee) ? (
+          <div>
+            <span>Модель оплаты</span>
+            <strong>Владелец</strong>
+          </div>
+        ) : employee.commissionRate != null ? (
           <div>
             <span>Ставка</span>
             <strong>{employee.commissionRate}%</strong>
@@ -63,7 +69,7 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
           <span>Чай</span>
           <strong>{employee.tips || 0} zł</strong>
         </div>
-        {employee.payrollSchedule != null ? (
+        {!isOwnerCompensation(employee) && employee.payrollSchedule != null ? (
           <div>
             <span>Расчёт</span>
             <strong>{getPayrollScheduleLabel(employee)}</strong>
@@ -77,7 +83,7 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
         <span>
           Смена {employee.shiftStart || "08:00"}–{employee.shiftEnd || "22:00"}
         </span>
-        {employee.payrollSchedule != null ? <span>{getPayrollScheduleLabel(employee)}</span> : null}
+        {!isOwnerCompensation(employee) && employee.payrollSchedule != null ? <span>{getPayrollScheduleLabel(employee)}</span> : null}
         <span>
           Сайт: {resolveEmployeeSiteBookingSlotMinutes(employee)} мин
         </span>

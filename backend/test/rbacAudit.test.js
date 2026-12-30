@@ -386,3 +386,11 @@ test('active appSettings protects credentials and preserves them during public e
   });
   assert.deepEqual(sanitizeEntries({'idempotency:fixture': {}, settings: current}, true), {settings: current});
 });
+
+test('owner compensation mode is validated and protected by the existing payroll permissions', () => {
+  const {prepareEmployeeWrite} = require('../routes/employees')._private;
+  const data = {name: 'Example owner', payrollSettings: {compensationMode: 'owner', existingSetting: true}};
+  assert.deepEqual(prepareEmployeeWrite(data, {role: 'owner'}).payrollSettings, data.payrollSettings);
+  assert.throws(() => prepareEmployeeWrite(data, {role: 'readonly'}), {status: 403});
+  assert.throws(() => prepareEmployeeWrite({...data, payrollSettings: {compensationMode: 'invalid'}}, {role: 'owner'}), /compensationMode/);
+});

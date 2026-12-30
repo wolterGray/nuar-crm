@@ -156,7 +156,7 @@ function EmployeeSummaryCard({loading = false, row, selected, onOpen}) {
         <div>
           <h3>{row.employeeName}</h3>
           <span>
-            {loading ? <PayoutValueSkeleton className="is-count" /> : `${row.unpaidCount} к выплате`}
+            {loading ? <PayoutValueSkeleton className="is-count" /> : row.compensationMode === "owner" ? "Владелец · история" : `${row.unpaidCount} к выплате`}
           </span>
         </div>
       </div>
@@ -181,7 +181,7 @@ function EmployeeSummaryCard({loading = false, row, selected, onOpen}) {
         </span>
       </div>
       <div className="employee-payout-summary-due">
-        <span>К выплате</span>
+        <span>{row.compensationMode === "owner" ? "К сверке" : "К выплате"}</span>
         <strong>
           {loading ? <PayoutValueSkeleton className="is-total" /> : formatMoney(row.unpaid)}
         </strong>
@@ -397,6 +397,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   const selectedTotal = selectedEarnings.reduce((sum, earning) => sum + toMoneyNumber(earning.amount), 0);
   const unpaidEarnings = (detail?.earnings ?? []).filter((earning) => !earning.payoutId);
   const paidEarnings = (detail?.earnings ?? []).filter((earning) => earning.payoutId);
+  const ownerCompensation = detail?.compensationMode === "owner";
   const visibleEarnings = earningStatus === "paid" ? paidEarnings : unpaidEarnings;
   const payoutConfirmEarnings = payoutConfirm?.earnings ?? [];
   const payoutConfirmTotal = payoutConfirmEarnings.reduce((sum, earning) => sum + toMoneyNumber(earning.amount), 0);
@@ -520,7 +521,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   };
 
   const requestPayout = (earningIds) => {
-    if (earningIds.length === 0 || saving) return;
+    if (earningIds.length === 0 || saving || ownerCompensation) return;
     const selected = new Set(earningIds);
     const earnings = unpaidEarnings.filter((earning) => selected.has(earning.id));
     if (earnings.length !== selected.size) return;
@@ -648,7 +649,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                     {detailLoading ? (
                       <PayoutValueSkeleton className="is-detail" />
                     ) : (
-                      `К выплате ${formatMoney(detail.totals?.unpaid)} · ${
+                      `${ownerCompensation ? "Исторические начисления к сверке" : "К выплате"} ${formatMoney(detail.totals?.unpaid)} · ${
                         detail.totals?.unpaidCount ?? 0
                       } неоплаченных`
                     )}
@@ -693,7 +694,9 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                   </button>
                 </div>
               </div>
-              {earningStatus === "unpaid" ? (
+              {ownerCompensation ? (
+                <p>Владелец не получает зарплатные выплаты. Исторические начисления сохранены для сверки.</p>
+              ) : earningStatus === "unpaid" ? (
                 <div className="employee-payout-detail-actions">
                   <Button
                     size="sm"
@@ -745,7 +748,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                 {visibleEarnings.map((earning) => (
                   <EarningRow
                     checked={selectedIds.has(earning.id)}
-                    disabled={saving}
+                    disabled={saving || ownerCompensation}
                     earning={earning}
                     key={earning.id}
                     onPayOne={(id) => requestPayout([id])}
@@ -761,7 +764,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                 ))}
               </div>
             )}
-            {earningStatus === "unpaid" && selectedIds.size > 0 ? (
+            {!ownerCompensation && earningStatus === "unpaid" && selectedIds.size > 0 ? (
               <div className="employee-payout-action-bar">
                 <span>Выбрано: <b>{selectedIds.size}</b></span>
                 <span>К выплате: <b>{formatMoney(selectedTotal)}</b></span>

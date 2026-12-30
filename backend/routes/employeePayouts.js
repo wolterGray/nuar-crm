@@ -4,13 +4,13 @@ const {runSerializableTransaction} = require('../services/serializableTransactio
 const { requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
 const {
-  cleanupPackageVisitEarningsAndEnsureSales,
   earningAmountSum,
   serializeEmployeeEarning,
   stateConflictError,
 } = require('../services/employeeEarningsService');
 const { cleanOptionalString, validationError, withStoredId } = require('../utils/crudHelpers');
 const { normalizeDayCloseDate } = require('../utils/financeHelpers');
+const {getCompensationMode, isOwnerCompensation} = require('../utils/employeeCompensation');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {earningFields, earningResponse, employeeIdentity, payoutResponse} = require('../utils/employeeFinanceResponse');
 const {executeIdempotentMutation} = require('../services/idempotencyService');
@@ -71,7 +71,7 @@ const visitDate = (earning) => {
 };
 
 const earningPayoutDate = (earning) => {
-  const rawDate = earning?.payout?.createdAt || earning?.payout?.paidAt;
+  const rawDate = earning?.payout?.paidAt || earning?.payout?.createdAt;
   if (!rawDate) return '';
   const date = new Date(rawDate);
   if (Number.isNaN(date.getTime())) return '';
@@ -82,19 +82,17 @@ const earningPayoutDate = (earning) => {
   ].join('-');
 };
 
-const isInPeriod = (earning, startDate, endDate) => {
-  if (!startDate && !endDate) return true;
-  const vDate = visitDate(earning);
-  const pDate = earningPayoutDate(earning);
+const dateInPeriod = (date, startDate, endDate) =>
+  (!startDate && !endDate) || Boolean(date && (!startDate || date >= startDate) && (!endDate || date <= endDate));
 
-  const visitInPeriod = vDate ? (!startDate || vDate >= startDate) && (!endDate || vDate <= endDate) : false;
-  const payoutInPeriod = pDate ? (!startDate || pDate >= startDate) && (!endDate || pDate <= endDate) : false;
-
-  return visitInPeriod || payoutInPeriod;
-};
+const isInPeriod = (earning, startDate, endDate) => dateInPeriod(visitDate(earning), startDate, endDate);
+const isPaidInPeriod = (earning, startDate, endDate) =>
+  isActivePaidEarning(earning) && dateInPeriod(earningPayoutDate(earning) || visitDate(earning), startDate, endDate);
 
 const isActivePaidEarning = (earning) =>
   Boolean(earning?.payoutId) && earning?.payout?.status !== 'CANCELLED';
+
+const hasPositiveEarning = (earning) => Number(earning?.amount) > 0;
 
 const parseEarningIds = (value) => {
   if (!Array.isArray(value)) {
@@ -137,25 +135,27 @@ const parseRecordVersions = (value, fieldName) => {
 const buildEmployeeEarningsSummaryRows = ({ employees = [], earnings = [], endDate = '', startDate = '' }) =>
   employees
     .map((employee) => {
-      const employeeEarnings = earnings.filter((earning) => earning.employeeId === employee.id);
+      const employeeEarnings = earnings.filter((earning) => earning.employeeId === employee.id && hasPositiveEarning(earning));
       const periodEarnings = employeeEarnings.filter((earning) =>
         isInPeriod(earning, startDate, endDate),
       );
-      const paidPeriodEarnings = periodEarnings.filter(isActivePaidEarning);
+      const paidPeriodEarnings = employeeEarnings.filter((earning) => isPaidInPeriod(earning, startDate, endDate));
       const unpaidAllTime = employeeEarnings.filter((earning) => !isActivePaidEarning(earning));
 
       return {
         employee: employeeIdentity(employee),
         employeeId: employee.id,
         employeeName: employee.name,
+        compensationMode: getCompensationMode(employee),
         earned: String(earningAmountSum(periodEarnings)),
         paid: String(earningAmountSum(paidPeriodEarnings)),
         unpaid: String(earningAmountSum(unpaidAllTime)),
         unpaidCount: unpaidAllTime.length,
         visitsCount: periodEarnings.length,
+        paidCount: paidPeriodEarnings.length,
       };
     })
-    .filter((row) => row.visitsCount > 0 || row.unpaidCount > 0)
+    .filter((row) => row.visitsCount > 0 || row.unpaidCount > 0 || row.paidCount > 0)
     .sort((left, right) => Number(right.unpaid) - Number(left.unpaid));
 
 const serializePayout = (payout) => ({
@@ -171,6 +171,7 @@ const serializePayout = (payout) => ({
 });
 
 const employeeIdentitySelect = {id: true, name: true};
+const employeeCompensationSelect = {...employeeIdentitySelect, payrollSettings: true};
 const nameSelect = {name: true};
 const earningInclude = {
   employee: {select: employeeIdentitySelect},
@@ -204,14 +205,11 @@ router.get('/employee-earnings/summary', async (req, res) => {
 
   try {
     validateDateRange(startDate, endDate);
-    if (scope.all && hasPermission(req.auth, PERMISSIONS.PAYOUTS_MANAGE)) {
-      await cleanupPackageVisitEarningsAndEnsureSales(prisma);
-    }
     const [employees, earnings] = await Promise.all([
       prisma.employee.findMany({
         where: scope.all ? {} : {id: scope.employeeId},
         orderBy: { name: 'asc' },
-        select: employeeIdentitySelect,
+        select: employeeCompensationSelect,
       }),
       prisma.employeeEarning.findMany({
         where: scope.all ? {} : {employeeId: scope.employeeId},
@@ -253,11 +251,8 @@ router.get('/employee-earnings/employees/:employeeId', async (req, res) => {
 
   try {
     validateDateRange(startDate, endDate);
-    if (scope.all && hasPermission(req.auth, PERMISSIONS.PAYOUTS_MANAGE)) {
-      await cleanupPackageVisitEarningsAndEnsureSales(prisma);
-    }
     const [employee, earnings] = await Promise.all([
-      prisma.employee.findUnique({where: {id: employeeId}, select: employeeIdentitySelect}),
+      prisma.employee.findUnique({where: {id: employeeId}, select: employeeCompensationSelect}),
       prisma.employeeEarning.findMany({
         where: { employeeId },
         include: earningInclude,
@@ -269,20 +264,22 @@ router.get('/employee-earnings/employees/:employeeId', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Employee not found' });
     }
 
-    const visibleEarnings = earnings.filter(
-      (earning) => !isActivePaidEarning(earning) || isInPeriod(earning, startDate, endDate),
+    const payableEarnings = earnings.filter(hasPositiveEarning);
+    const visibleEarnings = payableEarnings.filter(
+      (earning) => !isActivePaidEarning(earning) || isPaidInPeriod(earning, startDate, endDate),
     );
 
     res.json({
       success: true,
       data: {
         employee: employeeIdentity(employee),
+        compensationMode: getCompensationMode(employee),
         earnings: visibleEarnings.map((earning) => earningResponse(earning, req.auth)),
         totals: {
-          earned: String(earningAmountSum(earnings.filter((earning) => isInPeriod(earning, startDate, endDate)))),
-          paid: String(earningAmountSum(earnings.filter((earning) => isActivePaidEarning(earning) && isInPeriod(earning, startDate, endDate)))),
-          unpaid: String(earningAmountSum(earnings.filter((earning) => !isActivePaidEarning(earning)))),
-          unpaidCount: earnings.filter((earning) => !isActivePaidEarning(earning)).length,
+          earned: String(earningAmountSum(payableEarnings.filter((earning) => isInPeriod(earning, startDate, endDate)))),
+          paid: String(earningAmountSum(payableEarnings.filter((earning) => isPaidInPeriod(earning, startDate, endDate)))),
+          unpaid: String(earningAmountSum(payableEarnings.filter((earning) => !isActivePaidEarning(earning)))),
+          unpaidCount: payableEarnings.filter((earning) => !isActivePaidEarning(earning)).length,
         },
       },
     });
@@ -320,6 +317,9 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
         error.status = 404;
         throw error;
       }
+      if (isOwnerCompensation(employee)) {
+        throw validationError('Для владельца зарплатные выплаты отключены. Исторические начисления требуют сверки.');
+      }
       const earnings = await tx.employeeEarning.findMany({
         where: { id: { in: earningIds } },
         include: earningInclude,
@@ -333,6 +333,9 @@ router.post('/employee-payouts', requirePermission(PERMISSIONS.PAYOUTS_MANAGE), 
       }
       if (earnings.some((earning) => earning.payoutId)) {
         throw stateConflictError('Some earnings are already paid');
+      }
+      if (earnings.some((earning) => !hasPositiveEarning(earning))) {
+        throw validationError('Only positive earnings can be included in a payout');
       }
 
       if (earningVersions) {
