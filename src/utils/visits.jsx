@@ -1,4 +1,6 @@
 import {
+  getExpenseOperationAmount,
+  isExpenseOperation,
   getVisitDebtAmount,
   getVisitDiscountedAmount,
   getVisitEmployeePayout,
@@ -26,6 +28,7 @@ export const getEmployeePayoutBase = getVisitDiscountedAmount;
 
 export const getEmployeePayout = getVisitEmployeePayout;
 
-export const getVisitTransactionTotal = getVisitReceivedAmount;
+export const getVisitTransactionTotal = (visit) =>
+  isExpenseOperation(visit) ? -getExpenseOperationAmount(visit) : getVisitReceivedAmount(visit);
 
 export const getVisitTotal = getVisitNetProfit;

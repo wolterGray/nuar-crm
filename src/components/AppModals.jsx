@@ -352,8 +352,8 @@ export default function AppModals({
         labelledBy="financial-operation-modal-title"
         title={
           editingFinancialOperation
-            ? "Редактировать поступление"
-            : "Добавить поступление"
+            ? "Редактировать операцию"
+            : "Добавить операцию"
         }
         onClose={onCloseFinancialOperationModal}>
         <FinancialOperationForm

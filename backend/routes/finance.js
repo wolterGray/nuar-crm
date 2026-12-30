@@ -91,6 +91,13 @@ const validateVisitPayload = (payload) => {
   assertNonNegative(payload?.tip, 'tip');
   assertNonNegative(payload?.extra, 'extra');
   assertNonNegative(payload?.certificateAmountUsed, 'certificateAmountUsed');
+  if (payload?.cashDrawerExpense === true && (
+    payload.recordType !== 'operation' ||
+    !/расход|expense/i.test(String(payload.service ?? '')) ||
+    payload.payment !== 'Наличные'
+  )) {
+    throw validationError('Расход из кассы возможен только для операции расхода наличными');
+  }
 };
 
 const toDateTime = (date, time) => {
@@ -1255,7 +1262,7 @@ const loadDayCloseJournal = async (tx, date) => {
     .filter((item) => isSameDayCloseDate(item.purchaseDate, date));
   const [visitEarnings, packageSaleEarnings] = await Promise.all([
     tx.employeeEarning.groupBy({
-      by: ['visitId'],
+      by: ['visitId', 'employeeId'],
       where: {visitId: {in: dayVisits.map((visit) => visit.id)}, sourceType: EARNING_SOURCE_VISIT},
       _sum: {amount: true},
     }),
@@ -1266,11 +1273,17 @@ const loadDayCloseJournal = async (tx, date) => {
     }),
   ]);
 
+  const earningsByVisit = new Map();
+  for (const row of visitEarnings) {
+    const entries = earningsByVisit.get(row.visitId) ?? [];
+    entries.push({employeeId: row.employeeId, amount: Number(row._sum.amount)});
+    earningsByVisit.set(row.visitId, entries);
+  }
   return buildServerDayCloseJournal({
     visits: dayVisits,
     clientPackages: dayClientPackages,
     employees: employees.map(withStoredId),
-    visitEarnings: new Map(visitEarnings.map((row) => [row.visitId, Number(row._sum.amount)])),
+    visitEarnings: earningsByVisit,
     packageSaleEarnings: new Map(packageSaleEarnings.map((row) => [row.clientPackageId, Number(row._sum.amount)])),
   });
 };
@@ -1285,9 +1298,9 @@ router.get('/day-close-records/preview', requirePermission(PERMISSIONS.FINANCE_D
   return respond(res, runSerializableTransaction(async (tx) => {
     const existing = await tx.dayCloseRecord.findUnique({where: {date}});
     if (existing) {
-      return {record: withStoredId(existing)};
+      return {record: withStoredId(existing), supportsExpenseRecording: true};
     }
-    return {journal: await loadDayCloseJournal(tx, date)};
+    return {journal: await loadDayCloseJournal(tx, date), supportsExpenseRecording: true};
   }));
 });
 

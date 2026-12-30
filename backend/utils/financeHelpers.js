@@ -160,6 +160,7 @@ const getPackagePayloadForDayClose = (clientPackage) => ({
   ...getRecordPayload(clientPackage),
   id: clientPackage?.id,
   master: getRecordPayload(clientPackage).master ?? getRecordPayload(clientPackage).employeeName,
+  employeeId: clientPackage?.employeeId ?? getRecordPayload(clientPackage).employeeId,
   totalVisits: clientPackage?.totalVisits ?? getRecordPayload(clientPackage).totalVisits,
   price: clientPackage?.price ?? getRecordPayload(clientPackage).price,
   purchaseDate: clientPackage?.purchaseDate ?? getRecordPayload(clientPackage).purchaseDate,
@@ -237,6 +238,7 @@ const getDayCloseVisitReceivedAmount = (visit) => {
   }
 
   if (visit?.recordType === 'operation') {
+    if (isDayCloseExpenseOperation(visit)) return 0;
     return Math.max(0, getDayCloseExtraAmount(visit) || getDayCloseGrossAmount(visit));
   }
 
@@ -330,8 +332,33 @@ const getDayCloseEmployeePayout = (visit, employees = []) => {
 };
 
 const getDayClosePackageSaleEmployeePayout = (clientPackage, employees = []) => {
-  const rate = getDayCloseEmployeeRate(employees, clientPackage?.master);
+  const seller = clientPackage?.master || employees.find((employee) => Number(employee.id) === Number(clientPackage?.employeeId))?.name;
+  const rate = getDayCloseEmployeeRate(employees, seller);
   return Math.round(Math.max(0, dayCloseToFinanceNumber(clientPackage?.price)) * (rate / 100));
+};
+
+// A partial paired ledger must retain its saved participant costs and estimate
+// only the missing ones. Numeric totals remain supported for existing callers.
+const getDayClosePayoutEstimate = (visit, employees, recorded) => {
+  if (typeof recorded === 'number' && Number.isFinite(recorded)) {
+    return {amount: recorded, provisional: false};
+  }
+  const rows = Array.isArray(recorded) ? recorded : [];
+  const names = getDayCloseVisitMasters(visit);
+  const primary = employees.find((employee) => Number(employee.id) === Number(visit.employeeId))?.name;
+  if (!names.length && primary) names.push(primary);
+  const paired = Boolean(visit.isParallel || visit.secondaryMaster) ||
+    Number(visit.parallelParticipants) > 1 || names.length > 1 || isPairDayCloseService(visit.service);
+  const expected = paired ? Math.max(2, names.length, Number(visit.parallelParticipants) || 2) : Math.max(1, names.length);
+  const amount = rows.reduce((sum, row) => sum + dayCloseToFinanceNumber(row.amount), 0);
+  if (rows.length >= expected) return {amount, provisional: false};
+  const missing = names.filter((name) => {
+    const employee = employees.find((item) => item.name === name);
+    return !rows.some((row) => employee?.id != null && Number(row.employeeId) === Number(employee.id));
+  });
+  const estimated = missing.slice(0, expected - rows.length).reduce((sum, name) =>
+    sum + getDayCloseEmployeePayout({...visit, master: name, isParallel: paired, parallelParticipants: expected}, employees), 0);
+  return {amount: amount + estimated, provisional: true};
 };
 
 const isDayCloseCompletedVisit = (visit) => {
@@ -352,6 +379,9 @@ const isDayCloseExpenseOperation = (visit) =>
     normalizeDayCloseText(visit.service).includes('expense') ||
     dayCloseToFinanceNumber(visit.extra) < 0 ||
     dayCloseToFinanceNumber(visit.amount) < 0);
+
+const getDayCloseExpenseAmount = (visit) =>
+  Math.abs(dayCloseToFinanceNumber(visit.extra) || dayCloseToFinanceNumber(visit.amount));
 
 const buildServerDayCloseJournal = ({
   clientPackages = [],
@@ -428,11 +458,17 @@ const buildServerDayCloseJournal = ({
     (sum, visit) => sum + getDayCloseVisitReceivedAmount(visit),
     0,
   );
-  const expenses = expenseOperations.reduce(
-    (sum, visit) =>
-      sum + Math.abs(dayCloseToFinanceNumber(visit.extra) || dayCloseToFinanceNumber(visit.amount)),
-    0,
-  );
+  const expenses = expenseOperations.reduce((sum, visit) => sum + getDayCloseExpenseAmount(visit), 0);
+  // Only expenses explicitly paid from the studio drawer reduce cash. Legacy
+  // cash expenses may have been paid personally and are never inferred.
+  const cashDrawerExpenses = expenseOperations.reduce((sum, visit) =>
+    sum + (visit.cashDrawerExpense === true && normalizeDayClosePaymentMethod(visit.payment) === 'cash'
+      ? getDayCloseExpenseAmount(visit) : 0), 0);
+  const expensePaymentsByMethod = {};
+  for (const visit of expenseOperations) {
+    const method = normalizeDayClosePaymentMethod(visit.payment);
+    expensePaymentsByMethod[method] = (expensePaymentsByMethod[method] ?? 0) + getDayCloseExpenseAmount(visit);
+  }
   const platformCommission = completedAppointments.reduce(
     (sum, visit) => sum + getDayClosePlatformCommission(visit),
     0,
@@ -441,9 +477,12 @@ const buildServerDayCloseJournal = ({
     (sum, item) => sum + (packageSaleEarnings.get(item.id) ?? getDayClosePackageSaleEmployeePayout(item, employees)),
     0,
   );
-  const visitPayouts = completedAppointments
+  const payoutEstimates = completedAppointments
     .filter((visit) => !isDayClosePackageVisit(visit) && !isDayCloseBarterVisit(visit))
-    .reduce((sum, visit) => sum + (visitEarnings.get(visit.id) ?? getDayCloseEmployeePayout(visit, employees)), 0);
+    .map((visit) => getDayClosePayoutEstimate(visit, employees, visitEarnings.get(visit.id)));
+  const visitPayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0);
+  const provisionalPayoutCount = payoutEstimates.filter((item) => item.provisional).length +
+    clientPackages.filter((item) => (item.master || Number(item.employeeId) > 0) && !packageSaleEarnings.has(item.id)).length;
   const employeePayouts = visitPayouts + packageSalePayouts;
   const receivedRevenue = serviceReceived + packageIncome + operationsIncome;
   const netProfit = receivedRevenue - platformCommission - employeePayouts - expenses;
@@ -451,9 +490,13 @@ const buildServerDayCloseJournal = ({
   return {
     booksyCommission: platformCommission,
     cashReceived: paymentsByMethod.cash,
+    cashDrawerExpenses,
+    expensePaymentsByMethod,
     cardReceived: paymentsByMethod.card,
     completedVisits: completedAppointments.length,
     expenses,
+    employeePayouts,
+    provisionalPayoutCount,
     netProfit,
     operationsIncome,
     packageIncome,
@@ -469,7 +512,7 @@ const buildServerDayCloseRecordData = ({ actualCashInDrawer = 0, cashWithdrawal 
   const cash = dayCloseToFinanceNumber(journal?.cashReceived);
   const withdrawal = dayCloseToFinanceNumber(cashWithdrawal);
   const actual = dayCloseToFinanceNumber(actualCashInDrawer);
-  const expectedCash = Math.max(0, cash - withdrawal);
+  const expectedCash = Math.max(0, cash - withdrawal - dayCloseToFinanceNumber(journal?.cashDrawerExpenses));
   const variance = actual - expectedCash;
   const payload = {
     actual: {
@@ -510,7 +553,7 @@ const buildServerDayCloseAdjustment = (record, corrections) => {
   const cashInDrawer = dayCloseToFinanceNumber(corrections.actualCashInDrawer ?? actual.cashInDrawer);
   const cashWithdrawal = dayCloseToFinanceNumber(corrections.cashWithdrawal ?? actual.cashWithdrawal);
   const cash = payload.journal?.cashReceived ?? record.cash;
-  const expectedCash = cash == null ? null : Math.max(0, dayCloseToFinanceNumber(cash) - cashWithdrawal);
+  const expectedCash = cash == null ? null : Math.max(0, dayCloseToFinanceNumber(cash) - cashWithdrawal - dayCloseToFinanceNumber(payload.journal?.cashDrawerExpenses));
 
   return {
     note,

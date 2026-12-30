@@ -483,3 +483,16 @@ describe("reconciled operating report", () => {
     expect(buildOperatingResultRows(stats).reduce((sum, [,amount]) => sum+amount, 0)).toBe(stats.netProfit);
   });
 });
+
+it("shows expenses as outgoing journal amounts rather than receipts", async () => {
+  const {getVisitTransactionTotal} = await import("./visits.jsx");
+  const {getVisitNetProfit} = await import("./finance.js");
+  const expense = {recordType: "operation", service: "Расход: аренда", date: "04.06.2026", extra: 125.5, payment: "Карта", status: "completed"};
+  expect(getVisitReceivedAmount(expense)).toBe(0);
+  expect(getVisitTransactionTotal(expense)).toBe(-125.5);
+  expect(getVisitNetProfit(expense)).toBe(-125.5);
+  const stats = buildStats({visits: [expense]});
+  expect(stats.receivedRevenue).toBe(0);
+  expect(stats.expenses).toBe(125.5);
+  expect(stats.netProfit).toBe(-125.5);
+});

@@ -23,6 +23,7 @@ import {
 } from "../../utils/dateUtils.js";
 import {
   buildFinanceStats,
+  getExpenseOperationAmount,
   isCancelledVisit,
 } from "../../utils/finance.js";
 import {buildOperatingResultRows, getPaymentQualitySignals} from "../../utils/financeReport.js";
@@ -1128,6 +1129,29 @@ function StatisticsPage({
     </article>
   );
 
+  const expensesPanel = canViewSalonStats && !master ? (
+    <article className="flex flex-col gap-3 p-4 rounded-xl border border-border bg-card">
+      <div className="flex justify-between items-center gap-2">
+        <div>
+          <h3 className="text-foreground text-sm font-bold">Расходы за период</h3>
+          <p className="text-xs text-muted-foreground">Фактически внесённые расходы студии.</p>
+        </div>
+        <strong className="text-foreground text-base font-bold whitespace-nowrap">{formatIncome(analytics.expenses)}</strong>
+      </div>
+      {analytics.expenseOperations.length > 0 ? (
+        <details>
+          <summary className="text-xs font-semibold cursor-pointer">Записи ({analytics.expenseOperations.length})</summary>
+          {analytics.expenseOperations.map((row, index) => (
+            <div key={`${row.id}-${index}`} className="flex justify-between gap-2 py-2 border-b border-border/40 text-xs">
+              <div className="min-w-0"><strong className="block break-words">{row.service || "Расход"}</strong><small className="text-muted-foreground">{toDisplayDate(row.date)} · {row.cashDrawerExpense ? "Из кассы" : row.payment || "Не указано"}{row.note ? ` · ${row.note}` : ""}</small></div>
+              <strong className="whitespace-nowrap">-{formatIncome(getExpenseOperationAmount(row))}</strong>
+            </div>
+          ))}
+        </details>
+      ) : <p className="text-xs text-muted-foreground">Расходов нет в журнале. Добавьте фактические расходы через «Визиты и оплаты» → «Добавить операцию».</p>}
+    </article>
+  ) : null;
+
   const operationPaymentsPanel = canViewSalonStats && analytics.operationPaymentsTotal > 0 ? (
     <article className="flex flex-col gap-3 p-4 rounded-xl border border-border bg-card">
       <div className="flex justify-between items-center gap-2">
@@ -1247,6 +1271,7 @@ function StatisticsPage({
           ) : null}
 
           {operationPaymentsPanel}
+          {expensesPanel}
 
           <section className="flex flex-col gap-2 pb-6">
             <div className="flex justify-between items-center text-xs">
@@ -1399,6 +1424,7 @@ function StatisticsPage({
       ) : null}
 
       {operationPaymentsPanel}
+      {expensesPanel}
 
       {detailsPanel}
     </section>
