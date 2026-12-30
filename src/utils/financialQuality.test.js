@@ -100,4 +100,44 @@ describe("financialQuality", () => {
       "missing_certificate_link",
     ]);
   });
+
+  const completedEntry = {id: 1, kind: "visit", date: "2026-09-28", status: "completed", visitId: 11};
+  const reportFor = (entry, visit) => buildFinancialQualityReport({
+    calendarEntries: [{...completedEntry, ...entry}],
+    completedVisits: [{id: 11, employeeEarnings: [], ...visit}],
+  });
+
+  it("does not require a second earning on a visit paid with a package", () => {
+    const report = reportFor({payment: "Пакет"}, {payload: {payment: "Пакет", packageUsageId: 21}});
+    expect(report.issues).toEqual([]);
+  });
+
+  it("exempts paired and legacy package visits with stored usage even without a payment label", () => {
+    const report = reportFor({parallelParticipants: 2}, {
+      payload: {packageUsageId: 21, packageSessionsUsed: 1},
+    });
+    expect(report.issues).toEqual([]);
+  });
+
+  it("still flags an unlinked package but not a missing visit earning", () => {
+    const report = reportFor({}, {payload: {payment: "Pakiet"}});
+    expect(report.issues.map((issue) => issue.type)).toEqual(["missing_package_link"]);
+  });
+
+  it("exempts barter while retaining certificate earnings and usage validation", () => {
+    expect(reportFor({}, {payload: {payment: "Бартер"}}).issues).toEqual([]);
+    expect(reportFor({}, {payload: {payment: "Сертификат"}}).issues.map((issue) => issue.type))
+      .toEqual(["missing_earning", "missing_certificate_link"]);
+  });
+
+  it("does not hide missing cash earnings when only the calendar still says package", () => {
+    const report = reportFor({payment: "Пакет", packageUsageId: 21}, {payload: {payment: "Наличные"}});
+    expect(report.issues.map((issue) => issue.type)).toEqual(["missing_earning"]);
+  });
+
+  it("still flags missing completed visit records for package bookings", () => {
+    const report = buildFinancialQualityReport({calendarEntries: [{...completedEntry, payment: "Пакет", packageUsageId: 21}]});
+    expect(report.issues.map((issue) => issue.type)).toEqual(["missing_completed_visit"]);
+  });
+
 });

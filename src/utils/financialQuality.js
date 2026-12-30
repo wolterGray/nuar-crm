@@ -1,11 +1,5 @@
 import {getEntryMasters} from "./parallelVisits.js";
-
-const normalizePayment = (value) =>
-  String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replaceAll("ё", "е")
-    .replaceAll("ł", "l");
+import {isBarterVisit, isCertificateVisit, isPackageVisit} from "./finance.js";
 
 const getVisitPayload = (visit) =>
   visit?.payload && typeof visit.payload === "object" ? visit.payload : visit ?? {};
@@ -32,19 +26,8 @@ const getEarnings = (visit) => {
 const isCompletedVisitEntry = (entry) =>
   entry?.kind === "visit" && String(entry.status ?? "") === "completed";
 
-const isPackagePayment = (entry) => {
-  const payment = normalizePayment(entry?.payment);
-  return payment.includes("пакет") || payment.includes("pakiet") || payment.includes("package");
-};
-
-const isCertificatePayment = (entry) => {
-  const payment = normalizePayment(entry?.payment);
-  return (
-    payment.includes("сертификат") ||
-    payment.includes("certyfikat") ||
-    payment.includes("certificate")
-  );
-};
+const hasUsageId = (...values) =>
+  values.some((value) => Number.isInteger(Number(value)) && Number(value) > 0);
 
 const buildIssue = ({entry, id, message, priority = "action", title, type}) => ({
   action: "calendar",
@@ -90,7 +73,11 @@ export const buildFinancialQualityReport = ({
       return;
     }
 
-    if (earnings.length === 0) {
+    // The backend pays packages on sale and excludes barter visits.
+    // Use the completed visit, not potentially stale calendar payment data,
+    // to decide whether a separate employee earning is required.
+    const requiresEarnings = !isPackageVisit(payload) && !isBarterVisit(payload);
+    if (requiresEarnings && earnings.length === 0) {
       issues.push(
         buildIssue({
           entry,
@@ -101,7 +88,7 @@ export const buildFinancialQualityReport = ({
           type: "missing_earning",
         }),
       );
-    } else if (expectedEarningsCount > 1 && earnings.length < expectedEarningsCount) {
+    } else if (requiresEarnings && expectedEarningsCount > 1 && earnings.length < expectedEarningsCount) {
       issues.push(
         buildIssue({
           entry,
@@ -114,7 +101,10 @@ export const buildFinancialQualityReport = ({
       );
     }
 
-    if (isPackagePayment(entry) && !Number(entry.packageUsageId ?? payload.packageUsageId)) {
+    if (
+      (isPackageVisit(entry) || isPackageVisit(entry.payload) || isPackageVisit(payload)) &&
+      !hasUsageId(entry.packageUsageId, entry.payload?.packageUsageId, payload.packageUsageId)
+    ) {
       issues.push(
         buildIssue({
           entry,
@@ -127,7 +117,10 @@ export const buildFinancialQualityReport = ({
       );
     }
 
-    if (isCertificatePayment(entry) && !Number(entry.certificateUsageId ?? payload.certificateUsageId)) {
+    if (
+      (isCertificateVisit(entry) || isCertificateVisit(entry.payload) || isCertificateVisit(payload)) &&
+      !hasUsageId(entry.certificateUsageId, entry.payload?.certificateUsageId, payload.certificateUsageId)
+    ) {
       issues.push(
         buildIssue({
           entry,
