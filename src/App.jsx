@@ -2516,6 +2516,7 @@ function App() {
             openEditWaitlistEntry={waitlist.openEditWaitlistEntry}
             bookWaitlistEntryFromPanel={waitlist.bookWaitlistEntryFromPanel}
             messageWaitlistEntryFromPanel={waitlist.messageWaitlistEntryFromPanel}
+            markWaitlistOffered={waitlist.markWaitlistOffered}
             removeWaitlistEntry={waitlist.removeWaitlistEntry}
             restoreWaitlistEntry={waitlist.restoreWaitlistEntry}
             waitlistEntries={waitlistEntries}

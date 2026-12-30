@@ -5,6 +5,7 @@ import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {
   formatWaitlistDisplayDate,
   formatWaitlistDisplayTime,
+  getWaitlistUrgency,
   parseWaitlistEntryDetails,
 } from "../utils/waitlist.js";
 import {AppIcon, Badge, Button, IconButton} from "./ui/index.js";
@@ -18,6 +19,7 @@ export default function WaitlistDetailDrawer({
   onClose,
   onEdit,
   onMessage,
+  onMarkOffered,
   onRemove,
   onRestore,
 }) {
@@ -26,6 +28,7 @@ export default function WaitlistDetailDrawer({
   const [copiedId, setCopiedId] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [marking, setMarking] = useState(false);
 
   const details = useMemo(
     () => (entry ? parseWaitlistEntryDetails(entry, clientProfiles) : null),
@@ -65,10 +68,9 @@ export default function WaitlistDetailDrawer({
   }, [details, cleanPhone, onMessage]);
 
   const handleBookClick = useCallback(() => {
-    if (!entry) return;
-    onBook?.(entry);
-    onClose?.();
-  }, [entry, onBook, onClose]);
+    if (!entry || !details?.canBook) return;
+    if (onBook?.(entry) !== false) onClose?.();
+  }, [entry, details?.canBook, onBook, onClose]);
 
   const handleEditClick = useCallback(() => {
     if (!entry) return;
@@ -120,6 +122,7 @@ export default function WaitlistDetailDrawer({
         aria-label="Детали заявки"
         className={`waitlist-drawer mac-window-surface ${isMobile ? "waitlist-drawer-mobile" : "waitlist-drawer-desktop"}`}
         role="dialog"
+        aria-modal="true"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Header */}
@@ -163,14 +166,11 @@ export default function WaitlistDetailDrawer({
                   <div className="waitlist-menu-dropdown" role="menu">
                     {!details.isDeleted ? (
                       <>
-                        <button
-                          className="waitlist-menu-item"
-                          type="button"
-                          onClick={handleEditClick}
-                        >
-                          <AppIcon name="edit" size="sm" />
-                          <span>Редактировать пожелания</span>
-                        </button>
+                        {details.canBook && !details.isSiteBooking ? <button className="waitlist-menu-item" type="button" onClick={handleEditClick}><AppIcon name="edit" size="sm" /><span>Редактировать пожелания</span></button> : null}
+                        {details.canBook && details.isActive && onMarkOffered ? <button className="waitlist-menu-item" disabled={marking} type="button" onClick={async () => {
+                          setMarking(true);
+                          try { await onMarkOffered(entry); } finally {setMarking(false); setMenuOpen(false);}
+                        }}><AppIcon name="check" size="sm" /><span>Отметить: предложение отправлено</span></button> : null}
                         <button
                           className="waitlist-menu-item text-danger"
                           type="button"
@@ -229,6 +229,20 @@ export default function WaitlistDetailDrawer({
 
         {/* Scrollable Body */}
         <div className="waitlist-drawer-body">
+          <section className="waitlist-drawer-section waitlist-request-summary">
+            <div className="waitlist-request-summary-top">
+              <div><h3 className="waitlist-section-title">Запрос клиента</h3>
+                <strong>{formatWaitlistDisplayDate(details.preferredDate)} · {formatWaitlistDisplayTime(details.preferredTimeFrom, details.preferredTimeTo)}</strong>
+              </div>
+              {details.bookedPrice !== null ? <div className="waitlist-card-price"><strong>{formatMoney(details.bookedPrice)}</strong><small>Цена заявки</small></div> : null}
+            </div>
+            <span>{details.preferredService || "Любая услуга"} · {details.durationMinutes} мин</span>
+            <span>{details.preferredMaster || "Любой мастер"}</span>
+            {getWaitlistUrgency(entry) ? <p className="waitlist-request-alert">{getWaitlistUrgency(entry).label}. Проверьте согласованное время перед записью.</p> : null}
+            {details.isSiteBooking && details.canBook ? <small>При записи в календарь можно изменить время; исходная заявка сохранится.</small> : null}
+            {details.isCompleted ? <small>Заявка обработана. Повторно создавать визит не нужно.</small> : null}
+          </section>
+
           {/* Quick Contact Card */}
           <section className="waitlist-drawer-section waitlist-contact-card">
             <h3 className="waitlist-section-title">Контактные данные</h3>
@@ -259,7 +273,7 @@ export default function WaitlistDetailDrawer({
                         target="_blank"
                         title="Написать в WhatsApp"
                       >
-                        <AppIcon name="messageSquare" size="xs" />
+                        <AppIcon name="message" size="xs" />
                         <span>WhatsApp</span>
                       </a>
                     </div>
@@ -288,91 +302,21 @@ export default function WaitlistDetailDrawer({
             </div>
           </section>
 
-          {/* Booking Request Parameters */}
-          <section className="waitlist-drawer-section">
-            <h3 className="waitlist-section-title">Параметры записи</h3>
-            <div className="waitlist-params-list">
-              <div className="waitlist-param-item">
-                <div className="waitlist-param-icon">
-                  <AppIcon name="sparkles" size="sm" />
-                </div>
-                <div className="waitlist-param-content">
-                  <span className="waitlist-param-label">Услуга</span>
-                  <span className="waitlist-param-value">
-                    {details.preferredService || "Любая услуга"}
-                  </span>
-                </div>
-              </div>
-
-              {details.bookedPrice ? (
-                <div className="waitlist-param-item">
-                  <div className="waitlist-param-icon">
-                    <AppIcon name="banknote" size="sm" />
-                  </div>
-                  <div className="waitlist-param-content">
-                    <span className="waitlist-param-label">Цена при бронировании</span>
-                    <span className="waitlist-param-value font-medium">
-                      {formatMoney(details.bookedPrice)}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="waitlist-param-item">
-                <div className="waitlist-param-icon">
-                  <AppIcon name="clock" size="sm" />
-                </div>
-                <div className="waitlist-param-content">
-                  <span className="waitlist-param-label">Длительность</span>
-                  <span className="waitlist-param-value">
-                    {details.durationMinutes ? `${details.durationMinutes} мин` : "60 мин"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="waitlist-param-item">
-                <div className="waitlist-param-icon">
-                  <AppIcon name="calendar" size="sm" />
-                </div>
-                <div className="waitlist-param-content">
-                  <span className="waitlist-param-label">Дата и время</span>
-                  <span className="waitlist-param-value font-medium">
-                    {formatWaitlistDisplayDate(details.preferredDate)} · {formatWaitlistDisplayTime(details.preferredTimeFrom, details.preferredTimeTo)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="waitlist-param-item">
-                <div className="waitlist-param-icon">
-                  <AppIcon name="user" size="sm" />
-                </div>
-                <div className="waitlist-param-content">
-                  <span className="waitlist-param-label">Специалист</span>
-                  <span className="waitlist-param-value">
-                    {details.preferredMaster || "Любой мастер"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
           {/* Client Note / Wishes */}
-          <section className="waitlist-drawer-section">
+          {details.clientComment ? <section className="waitlist-drawer-section">
             <h3 className="waitlist-section-title">Пожелания клиента</h3>
             {details.clientComment ? (
               <div className="waitlist-comment-box">
-                <AppIcon className="waitlist-comment-icon" name="messageSquare" size="sm" />
+                <AppIcon className="waitlist-comment-icon" name="message" size="sm" />
                 <p className="waitlist-comment-text">{details.clientComment}</p>
               </div>
-            ) : (
-              <p className="waitlist-empty-comment">Клиент не оставил дополнительного комментария.</p>
-            )}
-          </section>
+            ) : null}
+          </section> : null}
 
           {/* Technical Metadata */}
           {details.siteBookingRequestId ? (
-            <section className="waitlist-drawer-section waitlist-meta-section">
-              <span className="waitlist-section-title">Служебные данные</span>
+            <details className="waitlist-drawer-section waitlist-meta-section">
+              <summary className="waitlist-section-title">Служебные данные</summary>
               <div className="waitlist-tech-chip">
                 <span>ID онлайн-заявки:</span>
                 <code>{details.siteBookingRequestId}</code>
@@ -386,7 +330,7 @@ export default function WaitlistDetailDrawer({
                   <span>{copiedId ? "Скопировано" : "Копия"}</span>
                 </button>
               </div>
-            </section>
+            </details>
           ) : null}
         </div>
 
@@ -403,13 +347,14 @@ export default function WaitlistDetailDrawer({
             >
               Восстановить в очередь
             </Button>
-          ) : (
+          ) : details.canBook ? (
             <div className="waitlist-footer-buttons">
               <Button
                 className="waitlist-footer-btn-secondary"
-                leftIcon="messageSquare"
+                leftIcon="message"
                 size="md"
                 variant="secondary"
+                disabled={!details.linkedClient && !cleanPhone && !details.clientEmail}
                 onClick={handleContact}
               >
                 Связаться
@@ -421,10 +366,10 @@ export default function WaitlistDetailDrawer({
                 variant="primary"
                 onClick={handleBookClick}
               >
-                Записать
+                {getWaitlistUrgency(entry)?.rank === 0 ? "Подобрать время" : "Записать"}
               </Button>
             </div>
-          )}
+          ) : <Button fullWidth size="md" variant="secondary" onClick={onClose}>Закрыть</Button>}
         </footer>
       </aside>
     </div>

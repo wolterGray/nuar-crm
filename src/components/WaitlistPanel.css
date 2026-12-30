@@ -924,3 +924,69 @@
   }
 }
 
+
+/* Compact request inbox: price and requested appointment are the visual anchors. */
+.waitlist-cards-list {gap: 8px;}
+.waitlist-card {gap: 8px; padding: 11px 12px; min-width: 0; border-radius: 12px;}
+.waitlist-card:hover {transform: none;}
+.waitlist-card-client-name.waitlist-card-details-btn {display:flex;align-items:center;gap:4px;text-align:left;background:none;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer;line-height:1.3;}
+.waitlist-card-details-btn svg {flex:none;color:var(--color-text-muted);}
+.waitlist-card-source-row {flex-wrap:wrap;gap:5px;}
+.waitlist-card-head {align-items:flex-start;}
+.waitlist-card-head > :last-child {flex-shrink:0;}
+.waitlist-card-primary, .waitlist-request-summary-top {display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0;}
+.waitlist-card-appointment {min-width:0;display:grid;gap:3px;overflow-wrap:anywhere;}
+.waitlist-card-appointment strong, .waitlist-request-summary-top strong {font-size:14px;line-height:1.3;color:var(--color-text);}
+.waitlist-card-appointment span, .waitlist-request-summary > span {font-size:12px;line-height:1.35;color:var(--color-text-muted);}
+.waitlist-card-price {flex-shrink:0;text-align:right;display:grid;gap:2px;}
+.waitlist-card-price strong {font-size:16px;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--color-text);}
+.waitlist-card-price small {font-size:10px;color:var(--color-text-muted);}
+.waitlist-card-context {display:flex;align-items:center;gap:6px;min-width:0;}
+.waitlist-card-note {flex:1; min-width:0;background:none;border:0;padding:0;font-size:12px;}
+.waitlist-card-foot {padding-top:7px; margin:0;}
+.waitlist-card-actions {display:flex;gap:6px;width:100%;justify-content:flex-end;}
+.waitlist-card-actions button {min-height:36px;height:auto;flex:0 1 auto;padding-inline:10px;}
+.waitlist-request-summary {padding:12px;border:1px solid var(--color-border);border-radius:10px;gap:5px;background:var(--color-surface-2);}
+.waitlist-request-summary-top {align-items:center;}
+.waitlist-request-summary-top > div:first-child {min-width:0;display:grid;gap:3px;}
+.waitlist-request-summary small,.waitlist-request-alert {font-size:12px;color:var(--color-text-muted);line-height:1.4;margin:0;}
+.waitlist-request-alert {color:var(--color-warning);}
+.waitlist-drawer-body {gap:12px;padding:14px 16px;}
+.waitlist-contact-card {padding:10px; background:none;border-radius:10px;}
+.waitlist-contact-grid {gap:6px;}
+.waitlist-contact-row {gap:6px;}
+.waitlist-contact-link {overflow-wrap:anywhere;}
+.waitlist-meta-section summary {cursor:pointer;}
+.waitlist-footer-btn-primary {box-shadow:none!important;}
+.waitlist-add-btn {box-shadow:none!important;}
+@media (min-width: 1024px) {
+  .waitlist-cards-list {grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:10px;}
+}
+@media (max-width: 768px) {
+  .waitlist-card {padding:10px 12px;gap:7px;}
+  .waitlist-card-actions button {min-height:38px;flex:1;}
+  .waitlist-card-appointment strong {font-size:13px;}
+  .waitlist-card-price strong {font-size:15px;}
+}
+@media (prefers-reduced-motion: reduce) {
+  .waitlist-card,.waitlist-drawer {transition:none;animation:none;}
+}
+.waitlist-compact-form {gap:12px;}
+.waitlist-form-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.waitlist-form-pair > * {min-width:0;}
+@media (max-width: 380px) {.waitlist-form-pair:first-of-type {grid-template-columns:1fr;}}
+.waitlist-card-source-row .waitlist-drawer-created, .waitlist-drawer-source-row .waitlist-drawer-created {font-size:11px;line-height:1.3;}
+.waitlist-toolbar-title {white-space:normal;}
+.waitlist-card-primary {padding-top:2px;}
+.waitlist-card-appointment {gap:2px;}
+.waitlist-card-appointment span {font-size:12px;}
+.waitlist-card-foot {padding-top:6px;}
+.waitlist-drawer-header .waitlist-source-pill {white-space:nowrap;}
+.waitlist-drawer-source-row {flex-wrap:wrap;}
+@media (max-width: 768px) {
+  .waitlist-footer-btn-secondary,.waitlist-footer-btn-primary {flex:1 1 50%!important;min-width:0;}
+  .waitlist-filters-bar {gap:5px;}
+  .waitlist-filter-chip {padding-inline:9px;gap:4px;}
+}
+.waitlist-tab-mobile {display:none;}
+@media (max-width:768px) {.waitlist-tab-desktop {display:none;}.waitlist-tab-mobile {display:inline;}}

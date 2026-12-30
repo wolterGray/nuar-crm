@@ -147,7 +147,7 @@ const formatRepeatSchedule = (task) => {
   return "По выбранным дням";
 };
 
-import {isWaitlistEntryActive} from "../../utils/waitlist.js";
+import {isWaitlistEntryBookable} from "../../utils/waitlist.js";
 
 function SegmentButton({active, badge, children, onClick}) {
   return (
@@ -1238,6 +1238,7 @@ function OperationsPage({
   onEditTask,
   onEditWaitlistEntry,
   onMessageWaitlistEntry,
+  onMarkWaitlistOffered,
   onMoveTask,
   onUndoTaskMove,
   onTransferChecklistItem,
@@ -1333,7 +1334,7 @@ function OperationsPage({
   const workTasks = useMemo(() => tasks.filter((task) => task.type !== "note" && getTaskPayload(task).hiddenFromPlan !== true), [tasks]);
   const activeWorkTasks = useMemo(() => workTasks.filter((task) => getTaskPayload(task).templateArchived !== true), [workTasks]);
   const lowStockCount = supplies.filter(isSupplyLowStock).length;
-  const activeWaitlistCount = waitlistEntries.filter(isWaitlistEntryActive).length;
+  const activeWaitlistCount = waitlistEntries.filter(isWaitlistEntryBookable).length;
   const sortedSupplies = useMemo(
     () =>
       [...supplies].sort((left, right) => {
@@ -2066,6 +2067,7 @@ function OperationsPage({
             onBook={onBookWaitlistEntry}
             onEdit={onEditWaitlistEntry}
             onMessage={onMessageWaitlistEntry}
+            onMarkOffered={onMarkWaitlistOffered}
             onRemove={onRemoveWaitlistEntry}
             onRestore={onRestoreWaitlistEntry}
             onAlertFocusHandled={onAlertFocusHandled}
