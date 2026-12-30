@@ -28,6 +28,7 @@ const getClientSearchText = (client) => {
 
 function ClientAutocomplete({
   clients,
+  distinguishClients = false,
   disabled = false,
   id,
   name = "client",
@@ -47,37 +48,40 @@ function ClientAutocomplete({
     const optionsByName = new Map();
     clients.forEach((client) => {
       const name = getClientDisplayName(client);
-      if (!name || optionsByName.has(name)) return;
-      optionsByName.set(name, {
-        name,
+      const key = distinguishClients && client?.id != null ? String(client.id) : name;
+      if (!name || optionsByName.has(key)) return;
+      optionsByName.set(key, {
+        name, key, clientId:distinguishClients ? client?.id : undefined,
+        phone:distinguishClients ? client?.phone : undefined,
         searchText: getClientSearchText(client),
       });
     });
     return [...optionsByName.values()];
-  }, [clients]);
+  }, [clients,distinguishClients]);
 
   const visibleClients = useMemo(() => {
     const query = normalizeClientSearch(displayValue);
 
     if (!query) {
-      return clientOptions.slice(0, 8).map((client) => client.name);
+      return clientOptions.slice(0, 8);
     }
 
     return clientOptions
       .filter((client) => client.searchText.includes(query))
-      .map((client) => client.name)
       .slice(0, 8);
   }, [clientOptions, displayValue]);
 
-  const emitChange = (nextValue) => {
+  const emitChange = (nextValue,clientId) => {
     onChange?.({
       target: {
         name,
         value: nextValue,
+        clientId,
       },
       currentTarget: {
         name,
         value: nextValue,
+        clientId,
       },
     });
   };
@@ -96,10 +100,10 @@ function ClientAutocomplete({
 
   const selectClient = (client) => {
     if (!isControlled) {
-      setInputValue(client);
+      setInputValue(client.name);
     }
 
-    emitChange(client);
+    emitChange(client.name,client.clientId);
     setIsOpen(false);
     setActiveIndex(-1);
   };
@@ -169,7 +173,7 @@ function ClientAutocomplete({
                   : ""
               }`}
               fullWidth
-              key={client}
+              key={client.key}
               size="sm"
               variant="ghost"
               onMouseDown={(event) => {
@@ -177,7 +181,7 @@ function ClientAutocomplete({
                 selectClient(client);
               }}
               type="button">
-              {client}
+              {client.name}{distinguishClients && client.clientId != null ? ` · ${client.phone ? client.phone+" · " : ""}№${client.clientId}` : ""}
             </Button>
           ))}
         </div>

@@ -1,15 +1,7 @@
 import {isUnknownSource} from "./acquisitionSources.js";
 import {normalizeClientName} from "./clientLinks.js";
 
-const normalizePhoneKey = (phone) => {
-  const digits = String(phone ?? "").replace(/\D/g, "");
-
-  if (digits.startsWith("48") && digits.length === 11) {
-    return digits.slice(2);
-  }
-
-  return digits;
-};
+import {normalizeClientPhone} from "./clientDuplicates.js";
 
 const isBlank = (value) => !String(value ?? "").trim();
 
@@ -40,7 +32,7 @@ export const buildClientQualityReport = (clients = []) => {
     isBlank(client.messageLanguage),
   );
   const duplicatePhones = groupByKey(clients, (client) =>
-    normalizePhoneKey(client.phone),
+    normalizeClientPhone(client.phone),
   );
   const duplicateNames = groupByKey(clients, (client) =>
     normalizeClientName(client.name),

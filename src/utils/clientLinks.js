@@ -21,11 +21,8 @@ export const findClientByName = (clients = [], name) => {
     return null;
   }
 
-  return (
-    clients.find(
-      (client) => normalizeClientName(client.name) === normalizedName,
-    ) ?? null
-  );
+  const matches = clients.filter(client => normalizeClientName(client.name) === normalizedName);
+  return matches.length === 1 ? matches[0] : null;
 };
 
 export const resolveClientName = (clients = [], record = {}) => {
@@ -39,9 +36,9 @@ export const resolveClientName = (clients = [], record = {}) => {
 };
 
 export const resolveClientId = (clients = [], record = {}) => {
-  const linkedClient =
-    findClientById(clients, record.clientId) ??
-    findClientByName(clients, record.client ?? record.clientName);
+  const linkedClient = record.clientId !== undefined && record.clientId !== null && record.clientId !== ""
+    ? findClientById(clients, record.clientId)
+    : findClientByName(clients, record.client ?? record.clientName);
 
   return linkedClient ? linkedClient.id : "";
 };
@@ -79,13 +76,11 @@ export const matchesClientRecord = (record, clients = [], clientRef) => {
       ? clientRef
       : client?.name ?? record?.client ?? "";
 
-  if (
-    client?.id &&
-    record?.clientId &&
-    String(record.clientId) === String(client.id)
-  ) {
-    return true;
+  if (client?.id && record?.clientId !== undefined && record?.clientId !== null && record?.clientId !== "") {
+    return String(record.clientId) === String(client.id);
   }
+  // With no explicit ID, an ambiguous shared name must not transfer assets/history.
+  if (clients.filter(item=>normalizeClientName(item.name)===normalizeClientName(clientName)).length>1) return false;
 
   return (
     normalizeClientName(record?.client) === normalizeClientName(clientName)

@@ -92,7 +92,7 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
   }, [client?.id]);
   const duplicateDraft = useWatch({
     control,
-    name: ["name", "phone", "instagram", "telegram"],
+    name: ["name", "phone", "instagram", "telegram", "email"],
   });
   const duplicateCandidates = useMemo(
     () =>
@@ -103,12 +103,19 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
           name: duplicateDraft[0],
           phone: duplicateDraft[1],
           telegram: duplicateDraft[3],
+          email: duplicateDraft[4],
         },
         {excludeClientId: client?.id},
       ),
     [client?.id, clients, duplicateDraft],
   );
-  const blockingDuplicate = duplicateCandidates.find((candidate) => candidate.isBlocking);
+  const existingCandidates = useMemo(() => client?.id
+    ? findClientDuplicateCandidates(clients, client, {excludeClientId: client.id})
+    : [], [client,clients]);
+  const blockingDuplicate = duplicateCandidates.find((candidate) => candidate.isBlocking &&
+    candidate.reasons.some(reason => ["телефон","email","Instagram","Telegram","точное имя"].includes(reason) &&
+      !existingCandidates.some(existing=>String(existing.client.id)===String(candidate.client.id)&&existing.reasons.includes(reason))));
+
   const submitForm = (event) => {
     const form = event.currentTarget;
     handleSubmit(() => onSubmit(form))(event);

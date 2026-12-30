@@ -1,3 +1,4 @@
+const {assertLiveClientReference} = require('../services/clientMergeService');
 const express = require('express');
 const crypto = require('crypto');
 const {Prisma} = require('@prisma/client');
@@ -1239,6 +1240,7 @@ router.post('/waitlist', async (req, res) => {
 
   try {
     const {replayed, result} = await executeIdempotentMutation(prisma, req, 'create-waitlist-entry', async (tx) => {
+      await assertLiveClientReference(tx,data.clientId);
       const saved = withStoredId(await tx.waitlistEntry.create({data}));
       await recordAuditLog(tx, req, {
         action: 'create waitlist entry',
@@ -1248,7 +1250,7 @@ router.post('/waitlist', async (req, res) => {
         entityId: saved.id,
       });
       return saved;
-    });
+    }, {runTransaction:runSerializableTransaction});
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: result});
   } catch (error) {

@@ -199,6 +199,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
       return (
         <PageSuspense>
           <ClientsPage
+            canMergeClients={user?.role === "owner"}
             alertFocus={props.alertFocus}
             visits={props.visits}
             calendarEntries={privateCalendarEntries}

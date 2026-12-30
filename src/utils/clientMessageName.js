@@ -37,8 +37,7 @@ export const resolveClientMessageName = (
   {client, clientId, clientName} = {},
 ) => {
   const linkedClient =
-    findClientById(clientProfiles, clientId) ??
-    findClientByName(clientProfiles, client ?? clientName) ??
+    (clientId ? findClientById(clientProfiles, clientId) : findClientByName(clientProfiles, client ?? clientName)) ??
     (typeof client === "object" && client !== null ? client : null);
 
   if (linkedClient) {

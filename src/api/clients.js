@@ -84,3 +84,23 @@ export const deleteClient = async (id, updatedAt) => {
 
   return handleResponse(response, "Delete client");
 };
+
+export const fetchClientMergePreview = async (targetId, sourceId) => {
+  const headers = await authHeaders();
+  const query = new URLSearchParams({targetId:String(targetId),sourceId:String(sourceId)});
+  const response = await authenticatedFetch(`${API_URL}/api/clients/merge-preview?${query}`, {
+    method:"GET", cache:"no-store", headers:{"Content-Type":"application/json",...headers},
+  });
+  return handleResponse(response,"Compare clients");
+};
+
+export const mergeClients = async (preview) => {
+  const headers = await authHeaders();
+  const body = {targetId:preview.target.id,sourceId:preview.source.id,token:preview.token,confirmed:true};
+  const response = await authenticatedFetch(`${API_URL}/api/clients/merge`, {
+    method:"POST", headers:{"Content-Type":"application/json",...headers,
+      "Idempotency-Key":getMutationKey("POST:/api/clients/merge",body)},
+    body:JSON.stringify(body),
+  });
+  return handleResponse(response,"Merge clients");
+};

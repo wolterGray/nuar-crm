@@ -311,9 +311,14 @@ export function useClientHandlers({
         return null;
       }
 
-      const existingClient = clientProfiles.find(
+      const existingClients = clientProfiles.filter(
         (client) => client.name.toLowerCase() === trimmedName.toLowerCase(),
       );
+      if (existingClients.length > 1) {
+        pushNotification({title:"Несколько карточек с этим именем",message:"Сначала проверьте совпадения в разделе Клиенты.",persist:false});
+        return null;
+      }
+      const existingClient = existingClients[0];
 
       if (existingClient) {
         pushNotification({
