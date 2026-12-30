@@ -5,6 +5,7 @@ import {
   updateEmployee,
 } from "../api/employees.js";
 import {normalizePayrollSchedule} from "../utils/dailyPayroll.js";
+import {getPreservedEmployeeProfileFields} from "../utils/employeeProfileForm.js";
 import {
   normalizeWorkingDays,
   parseBlockedDatesText,
@@ -57,6 +58,7 @@ export function useEmployeeHandlers({
       const workingDaysOfWeek = normalizeWorkingDays(form.getAll("workingDaysOfWeek"));
 
       const employee = {
+        ...getPreservedEmployeeProfileFields(editingEmployee),
         ...(editingEmployee?.id ? {id: editingEmployee.id} : {}),
         ...(editingEmployee?.updatedAt ? {updatedAt: editingEmployee.updatedAt} : {}),
         name,
