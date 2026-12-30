@@ -1,4 +1,6 @@
 import {useCallback, useMemo, useState} from "react";
+import {useBreakpoint} from "../../hooks/useBreakpoint.js";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
 import Checkbox from "../ui/Checkbox.jsx";
 import Switch from "../ui/Switch.jsx";
@@ -212,6 +214,7 @@ export default function ServicesPage({
   pushNotification,
   canManageCatalog = true,
 }) {
+  const {isMobile} = useBreakpoint();
   const [search, setSearch] = useState("");
   const [viewScope, setViewScope] = useState("active"); // "active" (Действующие) | "archive" (Архив)
   const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORIES);
@@ -623,7 +626,7 @@ export default function ServicesPage({
       onClick={() => setOpenMenuServiceId(null)}>
       {/* 1. TOP HEADER */}
       <header className="services-top-header">
-        <div className="services-title-area">
+        {isMobile ? <MobileHeaderContent title={<>Услуги <span className="services-count-badge" title="Всего услуг в каталоге">{services.length}</span></>} /> : <div className="services-title-area">
           <div className="services-title-row">
             <h1 className="services-main-title">Услуги</h1>
             <span className="services-count-badge" title="Всего услуг в каталоге">
@@ -631,7 +634,7 @@ export default function ServicesPage({
             </span>
           </div>
           <p className="services-subtitle">Управление услугами, ценами и онлайн-записью</p>
-        </div>
+        </div>}
 
         <div className="services-header-controls">
           {/* Search Box + Filter Popover */}

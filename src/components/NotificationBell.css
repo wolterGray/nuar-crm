@@ -60,21 +60,17 @@
   margin: 0;
   pointer-events: none;
 }
-/* The counter and glyph never occupy the same vertical space. */
-.nuarr-notification-bell.has-notification-count > .nuarr-notification-icon {
-  position: absolute;
-  top: 19px;
-  left: 9px;
-}
+/* Slight upper-right overlap, entirely inside the 44px touch target.
+   The glyph stays centered when the badge appears or changes count. */
 .nuarr-notification-bell > .nuarr-notification-badge {
   position: absolute;
-  top: 2px;
+  top: 3px;
   right: 2px;
   display: grid;
   place-items: center;
   min-width: 16px;
   max-width: 30px;
-  height: 15px;
+  height: 14px;
   padding: 0 4px;
   border: 0;
   border-radius: 999px;
@@ -82,7 +78,7 @@
   color: var(--button-primary-text, #fff);
   box-shadow: none;
   font-size: 10px;
-  line-height: 15px;
+  line-height: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

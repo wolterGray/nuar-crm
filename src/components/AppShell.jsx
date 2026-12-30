@@ -20,6 +20,7 @@ export default function AppShell({
   isStatisticsPage,
   isTemplatesPage,
   isTodayPage,
+  isMyEarningsPage,
   navigation,
   pullRefresh,
   theme,
@@ -44,6 +45,7 @@ export default function AppShell({
     (isStatisticsPage && "statistics") ||
     (isSitePage && "site") ||
     (isSettingsPage && "settings") ||
+    (isMyEarningsPage && "my-earnings") ||
     "default";
   const shellClasses = [
     "crm-shell",

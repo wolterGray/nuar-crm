@@ -2,7 +2,7 @@ import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../util
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
 import PageHeader from "../PageHeader.jsx";
-import {PageNotificationsSlot} from "../PageNotifications.jsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import CalendarDayList from "../CalendarDayList.jsx";
 import MobileSheet from "../MobileSheet.jsx";
 import {AppIcon, Button, IconButton} from "../ui/index.js";
@@ -724,7 +724,8 @@ function CalendarPage({
 return (
     <section className="nuar-calendar flex flex-col flex-1 gap-3 min-h-0">
       {isMobile ? (
-        <header className="nuar-calendar-mobile-header">
+        <header className="nuar-calendar-mobile-header is-below-app-header">
+          <MobileHeaderContent title="Календарь" />
           <div className="nuar-calendar-mobile-view-menu">
             <IconButton
               aria-expanded={mobileViewMenuOpen}
@@ -799,7 +800,6 @@ return (
             />
           </div>
 
-          <PageNotificationsSlot />
         </header>
       ) : (
         <PageHeader

@@ -2238,6 +2238,7 @@ function App() {
       notifications={notifications}
       passwordRecovery={passwordRecovery}
       resetToken={resetToken}>
+    <PageNotificationsProvider onSlotChange={setNotificationSlot}>
     <AppShell
       compactMode={appSettings.compactMode}
       contentRef={contentRef}
@@ -2255,6 +2256,7 @@ function App() {
       isSitePage={isSitePage}
       isSettingsPage={isSettingsPage}
       isTodayPage={isTodayPage}
+      isMyEarningsPage={activePage === "my-earnings"}
       navigation={
         <AppNavigation
           activePage={activePage}
@@ -2477,7 +2479,6 @@ function App() {
             />,
             notificationSlot,
           )}
-        <PageNotificationsProvider onSlotChange={setNotificationSlot}>
           <ErrorBoundary>
             <AppRoutes
             activePage={activePage}
@@ -2664,8 +2665,8 @@ function App() {
             openPaymentActionMenuId={openPaymentActionMenuId}
           />
           </ErrorBoundary>
-        </PageNotificationsProvider>
     </AppShell>
+    </PageNotificationsProvider>
     </AppGate>
   );
 }

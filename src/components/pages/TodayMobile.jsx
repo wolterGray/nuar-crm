@@ -1,7 +1,7 @@
 import {getEntryMasters} from "../../utils/parallelVisits.js";
 import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {useMemo, useState} from "react";
-import {PageNotificationsSlot} from "../PageNotifications.jsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
 import {formatMoney} from "../../utils/formatters.jsx";
 import {
@@ -270,33 +270,18 @@ function TodayMobile({
 
   return (
     <section className="tm-page">
-      <header className="tm-header">
-        <div className="tm-heading">
-          <h1>{formatTitle(selectedDate, realToday)}</h1>
-          <p>
-            <span>{formatDateLine(selectedDate, realToday)}</span>
-            {!isRealToday ? (
-              <button className="tm-today-reset" type="button" onClick={() => onChangeDate(0, realToday)}>
-                К сегодня
-              </button>
-            ) : null}
-          </p>
-        </div>
-        <div className="tm-header-actions">
-          <label className="tm-icon-btn tm-date-picker" title="Выбрать дату">
-            <AppIcon name="calendarDays" size="md" />
-            <input
-              aria-label="Выбранная дата"
-              type="date"
-              value={selectedDate}
-              onChange={(event) => { if (event.target.value) onChangeDate(0, event.target.value); }}
-            />
+      <MobileHeaderContent
+        title={formatTitle(selectedDate, realToday)}
+        subtitle={formatDateLine(selectedDate, realToday)}
+        action={<>
+          <label className="nuarr-mobile-header-date" title="Выбрать дату">
+            <AppIcon name="calendarDays" size={20} />
+            <input aria-label="Выбранная дата" type="date" value={selectedDate}
+              onChange={(event) => { if (event.target.value) onChangeDate(0, event.target.value); }} />
           </label>
-          <div className="tm-bell">
-            <PageNotificationsSlot />
-          </div>
-        </div>
-      </header>
+        </>}
+      />
+      {!isRealToday && <button className="tm-today-reset" type="button" onClick={() => onChangeDate(0, realToday)}>К сегодня</button>}
 
       <button className="tm-cta" type="button" onClick={() => onAddVisit?.({date: selectedDate})}>
         <AppIcon name="plus" size="md" />

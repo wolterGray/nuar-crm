@@ -5,6 +5,7 @@ import {useBreakpoint} from "../../hooks/useBreakpoint.js";
 import {buildFinancialQualityReport} from "../../utils/financialQuality.js";
 import {exportVisitsToCsv} from "../../utils/paymentJournal.js";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import HintIcon from "../HintIcon.jsx";
 import {AppIcon, Button} from "../ui/index.js";
 
@@ -202,7 +203,9 @@ function PaymentsPage({
       }`}
     >
       {/* 1. Top Title Bar */}
-      <div className="payments-top-bar">
+      {isMobile ? <MobileHeaderContent title={<>Визиты и оплаты <HintIcon>{canManageDayClose || canViewSalonStats
+        ? "Управление платежами, закрытие смены и проверка финансовых несоответствий."
+        : "Журнал визитов и персональных оплат."}</HintIcon></>} /> : <div className="payments-top-bar">
         <div className="payments-top-title-wrap">
           <h1 className="payments-top-title">{isMobile ? "Визиты и оплаты" : "Оплаты"}</h1>
           <HintIcon>
@@ -214,7 +217,7 @@ function PaymentsPage({
         <div className="payments-top-actions">
           <PageNotificationsSlot />
         </div>
-      </div>
+      </div>}
 
       {/* 2. Tabs and Actions Bar */}
       <div className="payments-tabs-action-bar">
