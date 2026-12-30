@@ -2,6 +2,7 @@ import {describe, expect, it} from "vitest";
 import {
   canConfirmCalendarVisit,
   getMinutesFromTime,
+  getCalendarVisitDisplayStatus,
   isCalendarVisitCompleted,
   isCalendarVisitPlanned,
 } from "./calendarVisitStatus.js";
@@ -41,4 +42,15 @@ it("offers confirmation only for an open upcoming editable visit",()=>{
   for(const status of ["confirmed","completed","cancelled","no_show"]) expect(canConfirmCalendarVisit({...entry,status},now)).toBe(false);
   expect(canConfirmCalendarVisit({...entry,restricted:true},now)).toBe(false);
   expect(canConfirmCalendarVisit({...entry,time:"07:00"},now)).toBe(false);
+});
+
+it("distinguishes elapsed but unclosed visits from completed and running visits", () => {
+  const now = new Date("2026-12-30T15:10:00");
+  const entry = {kind: "visit", date: "30.12.2026", time: "12:00", duration: 60, status: "scheduled"};
+  expect(getCalendarVisitDisplayStatus(entry, now)).toBe("needs_closing");
+  expect(getCalendarVisitDisplayStatus({...entry, status: "completed"}, now)).toBe("completed");
+  expect(getCalendarVisitDisplayStatus({...entry, time: "15:00"}, now)).toBe("in_progress");
+  expect(getCalendarVisitDisplayStatus({...entry, date: "2026-12-31"}, now)).toBe("scheduled");
+  expect(getCalendarVisitDisplayStatus({...entry, date: "2026-12-29"}, now)).toBe("needs_closing");
+  expect(getCalendarVisitDisplayStatus({...entry, status: "cancelled"}, now)).toBe("cancelled");
 });
