@@ -4,6 +4,8 @@ import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
 import PageHeader from "../PageHeader.jsx";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import CalendarDayList from "../CalendarDayList.jsx";
+import MobileCalendarVisitDetails from "../MobileCalendarVisitDetails.jsx";
+import {findClientById, findClientByName} from "../../utils/clientLinks.js";
 import MobileSheet from "../MobileSheet.jsx";
 import {AppIcon, Button, IconButton} from "../ui/index.js";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
@@ -1678,7 +1680,11 @@ return (
       )}
       {viewedClientEntry && (
         <ClientCalendarCard
-          client={clients.find((client) => client.name === viewedClientEntry.client)}
+          client={isMobile
+            ? (viewedClientEntry.clientId != null && viewedClientEntry.clientId !== ""
+              ? findClientById(clients, viewedClientEntry.clientId)
+              : findClientByName(clients, viewedClientEntry.client))
+            : clients.find((client) => client.name === viewedClientEntry.client)}
           clientName={viewedClientEntry.client}
           currentEntry={viewedClientEntry}
           earningVisit={visits.find(
@@ -1705,6 +1711,11 @@ return (
             setViewedClientEntry(null);
           }}
           onRemind={() => onRemind(viewedClientEntry)}
+          now={now}
+          onConfirm={isMobile && canConfirmCalendarVisit(viewedClientEntry, now) ? () => {
+            onStatus(viewedClientEntry, "confirmed");
+            setViewedClientEntry(null);
+          } : undefined}
         />
       )}
       {viewedReservedEntry && (
@@ -1746,6 +1757,8 @@ function ClientCalendarCard({
   onCancel,
   onDelete,
   onRemind,
+  onConfirm,
+  now,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -1785,6 +1798,25 @@ function ClientCalendarCard({
       ? [earningVisit.employeeEarning]
       : [];
   const clientContact = client?.phone || currentEntry.phone || "Телефон не указан";
+  if (isMobile) return (
+    <MobileCalendarVisitDetails
+      clientName={clientName}
+      clientContact={clientContact}
+      canMessage={Boolean(client)}
+      entry={currentEntry}
+      serviceName={getEntryServiceLabel(currentEntry)}
+      endTime={getEntryEndTime(currentEntry)}
+      employeeEarnings={employeeEarnings}
+      now={now}
+      onAdd={onAdd}
+      onClose={onClose}
+      onEdit={onEdit}
+      onCancel={onCancel}
+      onDelete={onDelete}
+      onRemind={onRemind}
+      onConfirm={onConfirm}
+    />
+  );
   const visitMeta = [
     {
       icon: "userRound",

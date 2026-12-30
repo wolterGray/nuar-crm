@@ -1,0 +1,181 @@
+/* Only the mobile visit-detail sheet; no calendar grid or desktop changes. */
+@media (max-width: 768px) {
+  .crm-shell .mobile-sheet-backdrop:has(.nuar-visit-details) {
+    display: flex;
+    z-index: 90;
+    align-items: flex-end;
+    justify-content: center;
+    padding: max(12px,env(safe-area-inset-top,0px)) 0 0 !important;
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 100%;
+    max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top,0px) - 12px)) !important;
+    border: 0;
+    border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+    background: var(--color-window);
+    overflow: hidden;
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-header {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 44px;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 64px;
+    padding: var(--space-4) !important;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-header h2 {
+    font-size: 21px;
+    line-height: 1.2;
+    font-weight: 700;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-header p {
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: normal;
+    color: var(--color-text-muted);
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    border-radius: var(--radius-control);
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-close:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: none !important;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0 var(--space-4) var(--space-3);
+    overscroll-behavior: contain;
+  }
+  .nuar-visit-details :is(h3,h4,p,dl,dd,dt,ul) { margin: 0; }
+  .nuar-vd-overview {
+    padding: var(--space-3) 0 var(--space-4);
+    display: grid;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .nuar-vd-status-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .nuar-vd-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--color-text-muted);
+  }
+  .nuar-vd-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .nuar-vd-status.is-confirmed,.nuar-vd-status.is-in-progress { color: var(--color-success); }
+  .nuar-vd-status.is-needs-closing { color: var(--color-warning); }
+  .nuar-vd-status.is-cancelled,.nuar-vd-status.is-no-show { color: var(--color-error); }
+  .nuar-visit-details .nuar-vd-confirm { min-height: 44px; padding: 0; color: var(--color-success); background: transparent; border: 0; font-size: 13px; }
+  .nuar-vd-overview h3 { font-size: 19px; font-weight: 650; color: var(--color-text); line-height: 1.25; overflow-wrap: anywhere; }
+  .nuar-vd-overview-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: space-between; }
+  .nuar-vd-overview-line > span { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; color: var(--color-text-muted); }
+  .nuar-vd-overview-line .nuar-vd-amount { display: grid; gap: 1px; justify-items: end; }
+  .nuar-vd-amount small { font-size: 11px; color: var(--color-text-muted); }
+  .nuar-vd-overview-line strong { font-size: 21px; font-weight: 680; color: var(--color-text); font-variant-numeric: tabular-nums; }
+  .nuar-vd-details { display: grid; }
+  .nuar-vd-row {
+    display: grid;
+    grid-template-columns: minmax(90px, .75fr) minmax(0, 1fr);
+    gap: var(--space-3);
+    min-height: 44px;
+    align-items: center;
+    padding-block: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+    font-size: 14px;
+  }
+  .nuar-vd-row dt { color: var(--color-text-muted); }
+  .nuar-vd-row dd { color: var(--color-text); text-align: right; overflow-wrap: anywhere; font-weight: 550; }
+  .nuar-vd-row a { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; margin-block: calc(var(--space-2) * -1); color: var(--color-text); text-decoration: none; }
+  .nuar-vd-row a svg { color: var(--color-text-muted); }
+  .nuar-vd-row a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  .nuar-vd-row.nuar-vd-debt :is(dt,dd) { color: var(--color-error); }
+  .nuar-vd-section {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .nuar-vd-section h4 { color: var(--color-text); font-weight: 650; font-size: 14px; margin-bottom: var(--space-2); }
+  .nuar-vd-section p { color: var(--color-text-muted); line-height: 1.45; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .nuar-vd-earnings { list-style: none; padding: 0; display: grid; gap: var(--space-2); }
+  .nuar-vd-earnings li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .nuar-vd-earnings li span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .nuar-vd-earnings li strong,.nuar-vd-earnings li b { font-size: 14px; color: var(--color-text); font-weight: 600; }
+  .nuar-vd-earnings li b { flex: none; font-variant-numeric: tabular-nums; }
+  .nuar-vd-earnings li small { font-size: 12px; color: var(--color-text-muted); }
+  .crm-shell .nuar-visit-details.mobile-sheet .mobile-sheet-footer {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));
+    border-top: 1px solid var(--color-border);
+    background: var(--color-window);
+  }
+  .nuar-vd-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 44px;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .nuar-visit-details .nuar-vd-actions > button {
+    min-height: 44px;
+    min-width: 0;
+    padding: 0 var(--space-2);
+    font-size: 13px;
+    gap: 5px;
+  }
+  .nuar-visit-details .nuar-vd-message { color: var(--color-text); background: var(--color-field); }
+  .nuar-visit-details .nuar-vd-message:disabled { opacity: .5; }
+  .nuar-vd-more { position: relative; }
+  .nuar-visit-details .nuar-vd-more-trigger { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border: 0; box-shadow: none; background: transparent; }
+  .nuar-vd-menu {
+    position: absolute;
+    z-index: 90;
+    right: 0;
+    bottom: calc(100% + var(--space-2));
+    width: 206px;
+    display: grid;
+    padding: var(--space-1);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-dropdown);
+    color: var(--color-text);
+    background: var(--color-window);
+    box-shadow: var(--shadow-dropdown);
+  }
+  .nuar-vd-menu button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 0 var(--space-2);
+    border: 0;
+    color: var(--color-text);
+    background: transparent;
+    font-size: 13px;
+    text-align: left;
+  }
+  .nuar-vd-menu button.is-danger { color: var(--color-error); border-top: 1px solid var(--color-border); }
+  .nuar-vd-menu button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  @media (max-width: 359px) {
+    .nuar-visit-details .nuar-vd-actions > button { padding-inline: var(--space-1); font-size: 12px; }
+    .nuar-visit-details .nuar-vd-actions > button svg { display: none; }
+  }
+}
