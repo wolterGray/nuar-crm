@@ -4,6 +4,7 @@ import Button from "../../ui/Button.jsx";
 import IconButton from "../../ui/IconButton.jsx";
 import Textarea from "../../ui/Textarea.jsx";
 import ClientLoyaltyCard from "./ClientLoyaltyCard.jsx";
+import MobileClientWorkspace from "./MobileClientWorkspace.jsx";
 import ClientRowActions from "./ClientRowActions.jsx";
 import {getTodayInput} from "../../../utils/dateHelpers.js";
 import { getCertificateBalanceLabel } from "../../../utils/certificates.js";
@@ -87,6 +88,29 @@ function ClientWorkspace({
     if (visitHistoryFilter === "future") return appointment.status === "Запланирован";
     return appointment.status === "Окончен";
   });
+
+  if (isMobile) return <MobileClientWorkspace
+    client={client}
+    activeTab={activeTab}
+    setActiveTab={setActiveTab}
+    visitHistoryFilter={visitHistoryFilter}
+    setVisitHistoryFilter={setVisitHistoryFilter}
+    filteredAppointments={filteredAppointments}
+    clientCommunications={clientCommunications}
+    copiedField={copiedField}
+    copyToClipboard={copyToClipboard}
+    noteSavedFeedback={noteSavedFeedback}
+    handleNoteBlur={handleNoteBlur}
+    formatInstagram={formatInstagram}
+    formatMoney={formatMoney}
+    formatAppointmentSummary={formatAppointmentSummary}
+    onClose={onClose}
+    onAddVisit={onAddVisit}
+    onEditClient={onEditClient}
+    onMessageClient={onMessageClient}
+    onUpdateClientNote={onUpdateClientNote}
+    handleRepeatVisit={handleRepeatVisit}
+  />;
 
   return (
     <div className="client-workspace-drawer flex flex-col h-full w-full min-h-0 bg-surface overflow-hidden">

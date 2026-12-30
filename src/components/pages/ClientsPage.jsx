@@ -24,6 +24,7 @@ import Textarea from "../ui/Textarea.jsx";
 import { useBreakpoint } from "../../hooks/useBreakpoint.js";
 import ClientList from "./clients/ClientList.jsx";
 import ClientWorkspace from "./clients/ClientWorkspace.jsx";
+import ClientWorkspacePortal from "./clients/ClientWorkspacePortal.jsx";
 import ClientQualityPanel from "./clients/ClientQualityPanel.jsx";
 import ClientMergePanel from "./clients/ClientMergePanel.jsx";
 
@@ -642,11 +643,13 @@ function ClientsPage({
 
         {/* 4. Right Side Drawer for Selected Client */}
         {displayedDrawerClient && (
+          <ClientWorkspacePortal isMobile={isMobile}>
           <div
             className={`client-drawer-backdrop ${isDrawerOpen ? "is-open" : "is-closing"}`}
             onClick={handleCloseDrawer}>
             <aside
               aria-label="Профиль клиента"
+              aria-modal={isMobile || undefined}
               className={`client-drawer-panel ${isDrawerOpen ? "is-open" : "is-closing"}`}
               role="dialog"
               onClick={(e) => e.stopPropagation()}>
@@ -682,6 +685,7 @@ function ClientsPage({
               />
             </aside>
           </div>
+          </ClientWorkspacePortal>
         )}
       </div>
 
