@@ -11,6 +11,7 @@
 @import "./mobile-system.css";
 @import "./design-system.css";
 @import "./components.css";
+@import "./mobile-booking-flow.css";
 
 .hint-icon-wrap {
   position: relative;
