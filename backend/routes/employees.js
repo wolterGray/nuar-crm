@@ -85,6 +85,13 @@ const buildEmployeeData = (payload) => ({
 });
 
 const validateEmployeeData = (data) => {
+  const settings = data.payrollSettings;
+  if (settings != null && (typeof settings !== 'object' || Array.isArray(settings))) {
+    throw validationError('payrollSettings must be an object');
+  }
+  if (settings?.compensationMode !== undefined && !['commission', 'owner'].includes(settings.compensationMode)) {
+    throw validationError('compensationMode must be commission or owner');
+  }
   if (data.commissionRate != null) {
     if (!Number.isFinite(Number(data.commissionRate))) {
       throw validationError('commissionRate must be a number');

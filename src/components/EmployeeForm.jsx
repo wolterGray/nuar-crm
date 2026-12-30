@@ -3,6 +3,7 @@ import EmployeePremiumHoursFields from './EmployeePremiumHoursFields'
 import {FieldLabel} from './HintIcon.jsx'
 import {resolveEmployeeSiteBookingSlotMinutes} from '../utils/calendarBookableSlots.js'
 import {getTodayInput} from '../utils/dateHelpers.js'
+import {getCompensationMode} from '../utils/employeeCompensation.js'
 import {
   getEmployeeBlockedDates,
   getEmployeeDailyShifts,
@@ -54,6 +55,7 @@ function EmployeeForm({canManageCompensation, employee, onSubmit}) {
   const dailyShifts = getEmployeeDailyShifts(employee ?? {});
   const initialVacation = toDateRange(blockedDates);
   const [employeeName, setEmployeeName] = useState(employee?.name ?? '');
+  const [compensationMode, setCompensationMode] = useState(() => getCompensationMode(employee));
   const [bookingEnabled, setBookingEnabled] = useState(employee?.siteVisible !== false);
   const [selectedWorkingDays, setSelectedWorkingDays] = useState(workingDays);
   const [vacationStart, setVacationStart] = useState(initialVacation.start);
@@ -127,9 +129,21 @@ function EmployeeForm({canManageCompensation, employee, onSubmit}) {
           <Input name="phone" defaultValue={employee?.phone ?? ''} placeholder="+48" />
         </Field>
         {canManageCompensation ? (
-          <Field label="Комиссия %">
-            <Input min="0" max="100" name="commissionRate" type="number" defaultValue={employee?.commissionRate ?? 0} />
-          </Field>
+          <>
+            <Field label="Модель оплаты">
+              <Select name="compensationMode" value={compensationMode} onChange={(event) => setCompensationMode(event.target.value)}>
+                <option value="commission">Мастер — процент с услуг</option>
+                <option value="owner">Владелец — без зарплаты</option>
+              </Select>
+            </Field>
+            {compensationMode === "owner" ? (
+              <p>Владелец остаётся в календаре и статистике. Новые визиты не образуют долг по зарплате. Старые начисления и выплаты сохраняются.</p>
+            ) : (
+              <Field label="Комиссия %">
+                <Input min="0" max="100" name="commissionRate" type="number" defaultValue={employee?.commissionRate ?? 0} />
+              </Field>
+            )}
+          </>
         ) : null}
         <div className="form-split">
           <Field label="Начало смены">
@@ -161,7 +175,7 @@ function EmployeeForm({canManageCompensation, employee, onSubmit}) {
             <option>Архив</option>
           </Select>
         </Field>
-        {canManageCompensation ? (
+        {canManageCompensation && compensationMode !== "owner" ? (
           <label>
             <FieldLabel hint="Как часто обычно закрываем выплаты сотруднику. Еженедельные выплаты можно собирать фильтром «эта неделя».">
               Расчёт выплат

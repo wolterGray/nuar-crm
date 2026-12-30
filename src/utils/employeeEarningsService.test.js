@@ -195,6 +195,41 @@ describe("employee earning calculations", () => {
     expect(String(newSnapshot.amount)).toBe("135");
   });
 
+  it("keeps the original visited commission after a later rate or owner-mode change", async () => {
+    const employee = {id: 7, name: "Max", commissionRate: 80, payrollSettings: {compensationMode: "owner"}};
+    const tx = {employee: {findUnique: async () => employee}};
+    const visit = {employeeId: 7, payload: {amount: 300, paidAmount: 300, status: "completed"}};
+    const [existing] = await buildEmployeeEarningSnapshots(tx, visit, [{employeeId: 7, commissionPercent: "40"}]);
+    const [fresh] = await buildEmployeeEarningSnapshots(tx, visit);
+    expect(String(existing.amount)).toBe("120");
+    expect(String(existing.commissionPercent)).toBe("40");
+    expect(String(fresh.amount)).toBe("0");
+    expect(String(fresh.commissionPercent)).toBe("0");
+  });
+
+  it("records the paid owner's share at zero without reducing the other therapist's share", async () => {
+    const emps = new Map([
+      [1, {id: 1, name: "Owner", commissionRate: 80, payrollSettings: {compensationMode: "owner"}}],
+      [2, {id: 2, name: "Therapist", commissionRate: 40}],
+    ]);
+    const tx = {employee: {findUnique: async ({where}) => emps.get(where.id)}};
+    const snapshots = await buildEmployeeEarningSnapshots(tx, {payload: {
+      amount: 500, paidAmount: 500, status: "completed", parallelEmployees: [
+        {employeeId: 1, name: "Owner", shareAmount: 300},
+        {employeeId: 2, name: "Therapist", shareAmount: 200},
+      ],
+    }});
+    expect(snapshots.map((row) => [String(row.actualPrice), String(row.amount)])).toEqual([["300", "0"], ["200", "80"]]);
+  });
+
+  it("uses zero for new owner package sales but preserves previously saved rates", async () => {
+    const employee = {id: 9, name: "Owner", commissionRate: 80, payrollSettings: {compensationMode: "owner"}};
+    const tx = {employee: {findFirst: async () => employee}};
+    const sale = {id: 5, price: 300, payload: {master: "Owner"}};
+    expect(String((await buildPackageSaleEarningSnapshot(tx, sale)).amount)).toBe("0");
+    expect(String((await buildPackageSaleEarningSnapshot(tx, sale, {employeeId: 9, commissionPercent: "20"})).amount)).toBe("60");
+  });
+
   it("allows zero commission and falls back to 40% for missing or invalid commission", async () => {
     const txWithCommission = (commissionRate) => ({
       employee: {
@@ -509,6 +544,14 @@ describe("employee payout validation and summaries", () => {
     expect(rows[0].unpaidCount).toBe(2);
   });
 
+  it("does not add zero owner markers to salary debt, but retains past positive earnings for reconciliation", () => {
+    const owner = {id: 1, name: "Owner", payrollSettings: {compensationMode: "owner"}};
+    const zero = {employeeId: 1, amount: "0", payoutId: null};
+    expect(buildEmployeeEarningsSummaryRows({employees: [owner], earnings: [zero]})).toEqual([]);
+    const [historical] = buildEmployeeEarningsSummaryRows({employees: [owner], earnings: [zero, {...zero, amount: "80"}]});
+    expect(historical).toMatchObject({compensationMode: "owner", unpaid: "80", unpaidCount: 1});
+  });
+
   it("counts package sale earnings by purchase date", () => {
     const rows = buildEmployeeEarningsSummaryRows({
       employees: [{id: 1, name: "Алена"}],
@@ -528,6 +571,15 @@ describe("employee payout validation and summaries", () => {
     expect(rows[0].earned).toBe("60");
     expect(rows[0].unpaid).toBe("60");
     expect(rows[0].visitsCount).toBe(1);
+  });
+
+  it("separates earning period from payment period without counting earned twice", () => {
+    const employee = {id: 1, name: "Max"};
+    const earning = {employeeId: 1, amount: 80, visit: {payload: {date: "2026-08-06"}}, payoutId: 9, payout: {status: "PAID", paidAt: "2026-08-13T10:00:00Z"}};
+    const [first] = buildEmployeeEarningsSummaryRows({employees: [employee], earnings: [earning], startDate: "2026-08-03", endDate: "2026-08-09"});
+    const [second] = buildEmployeeEarningsSummaryRows({employees: [employee], earnings: [earning], startDate: "2026-08-10", endDate: "2026-08-16"});
+    expect(first).toMatchObject({earned: "80", paid: "0", unpaid: "0"});
+    expect(second).toMatchObject({earned: "0", paid: "80", unpaid: "0"});
   });
 
   it("does not count cancelled payouts as paid", () => {

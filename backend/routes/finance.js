@@ -513,6 +513,20 @@ const buildJournalFinancialResponse = ({
 });
 
 // ----- Data builder and validator functions -----
+const stripPackageEarningFields = (payload) => {
+  const clean = {...objectPayload(payload)};
+  delete clean.recordedEmployeePayout;
+  delete clean.employeeEarning;
+  delete clean.employeeEarnings;
+  if (clean.payload && typeof clean.payload === 'object') {
+    clean.payload = {...clean.payload};
+    delete clean.payload.recordedEmployeePayout;
+    delete clean.payload.employeeEarning;
+    delete clean.payload.employeeEarnings;
+  }
+  return clean;
+};
+
 const buildClientPackageData = (payload) => {
   const status = normalizeClientPackageStatus(payload?.status, 'Активен');
   return {
@@ -539,7 +553,7 @@ const buildClientPackageData = (payload) => {
     payment: cleanOptionalString(payload?.payment),
     status,
     writeOffHistory: Array.isArray(payload?.writeOffHistory) ? payload.writeOffHistory : [],
-    payload: {...payload, status},
+    payload: {...stripPackageEarningFields(payload), status},
   };
 };
 
@@ -601,9 +615,11 @@ const getFinancialAssetDisplayData = (record, canViewContacts) => {
 const assetPersonName = (linkedPerson, storedName, legacyName) =>
   storedName || linkedPerson?.name || (typeof legacyName === 'string' ? legacyName : legacyName?.name) || null;
 
-const serializeClientPackage = (record, canViewContacts) => {
+const serializeClientPackage = (record, canViewContacts, canViewEarnings = false) => {
   if (!record) return record;
-  const base = getFinancialAssetDisplayData(record, canViewContacts);
+  const {employeeEarning, ...asset} = record;
+  // The financial ledger is protected independently of access to the package.
+  const base = stripPackageEarningFields(getFinancialAssetDisplayData(asset, canViewContacts));
   const clientName = assetPersonName(record.client, base.clientName, base.client);
   const client = record.client && !canViewContacts ? maskFinancialContacts(record.client) : record.client;
 
@@ -613,6 +629,7 @@ const serializeClientPackage = (record, canViewContacts) => {
     clientName,
     packageName: base.packageName || base.name || record.package?.name || null,
     service: base.service || record.package?.service || null,
+    ...(canViewEarnings && employeeEarning != null ? {recordedEmployeePayout: String(employeeEarning.amount)} : {}),
   };
 };
 
@@ -707,7 +724,14 @@ const sendAssetSale = async (req, res, result, replayed, kind, {deleted = false,
     }
     res.set('Idempotency-Replayed', 'true');
   }
-  res.json({success: true, data: mayReadDetails ? protectVisitContacts(result, req.auth) : {id: asset.id}});
+  let data = mayReadDetails ? protectVisitContacts(result, req.auth) : {id: asset.id};
+  if (kind === 'package' && mayReadDetails) {
+    data = stripPackageEarningFields(data);
+    if (!deleted && hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL)) {
+      data.recordedEmployeePayout = replayed ? null : result.recordedEmployeePayout ?? null;
+    }
+  }
+  res.json({success: true, data});
 };
 
 const validateClientPackageData = (data) => {
@@ -751,7 +775,7 @@ router.get('/financial-state', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_
       prisma.package.findMany({ orderBy: { name: 'asc' } }),
       prisma.clientPackage.findMany({
         orderBy: { createdAt: 'desc' },
-        include: { client: true, package: true },
+        include: { client: true, package: true, ...(hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL) ? {employeeEarning: {select: {amount: true}}} : {}) },
       }),
       prisma.certificate.findMany({
         orderBy: { createdAt: 'desc' },
@@ -765,7 +789,7 @@ router.get('/financial-state', requirePermission(PERMISSIONS.FINANCE_VIEW_SALON_
       success: true,
       data: {
         packages: packages.map(withStoredId),
-        clientPackages: clientPackages.map((record) => serializeClientPackage(record, canViewContacts)),
+        clientPackages: clientPackages.map((record) => serializeClientPackage(record, canViewContacts, hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL))),
         certificates: certificates.map((record) => serializeCertificate(record, canViewContacts)),
         dayCloseRecords: dayCloseRecords.map(withStoredId),
         payrollRecords: payrollRecords.map(withStoredId),
@@ -798,7 +822,7 @@ router.post('/client-packages', requirePackageFinanceManage, async (req, res) =>
       const saved = await tx.clientPackage.create({
         data: {...data, writeOffHistory: [], payload: {...data.payload, writeOffHistory: []}},
       });
-      await syncEmployeeEarningForClientPackageSale(tx, req, saved);
+      const earning = await syncEmployeeEarningForClientPackageSale(tx, req, saved);
       await recordAuditLog(tx, req, {
         action: 'create package sale',
         after: withStoredId(saved),
@@ -806,7 +830,7 @@ router.post('/client-packages', requirePackageFinanceManage, async (req, res) =>
         entity: 'ClientPackage',
         entityId: saved.id,
       });
-      return withStoredId(saved);
+      return {...withStoredId(saved), recordedEmployeePayout: earning ? String(earning.amount) : null};
     }, {runTransaction: runSerializableTransaction});
     await sendAssetSale(req, res, result, replayed, 'package');
   } catch (err) {
@@ -823,10 +847,10 @@ router.get('/client-packages/:id', requireClientOrFinanceView, async (req, res) 
     const clientWhere = await getScopedClientWhere(req);
     const record = await prisma.clientPackage.findFirst({
       where: { id, client: clientWhere },
-      include: { client: true, package: true },
+      include: { client: true, package: true, ...(hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL) ? {employeeEarning: {select: {amount: true}}} : {}) },
     });
     if (!record) return res.status(404).json({ success: false, error: 'Client package not found' });
-    res.json({ success: true, data: serializeClientPackage(record, canViewContacts) });
+    res.json({ success: true, data: serializeClientPackage(record, canViewContacts, hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL)) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -856,7 +880,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
       const next = {
         ...data,
         writeOffHistory,
-        payload: {...objectPayload(previous.payload), ...data.payload, writeOffHistory},
+        payload: {...stripPackageEarningFields(previous.payload), ...data.payload, writeOffHistory},
         updatedAt: new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1)),
       };
       const financialChanged = await assertPackageSaleShiftOpen(tx, previous, next);
@@ -865,7 +889,9 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
         id,
         payload: {expectedUpdatedAt: previous.updatedAt},
       });
-      if (financialChanged) await syncEmployeeEarningForClientPackageSale(tx, req, saved);
+      const earning = financialChanged
+        ? await syncEmployeeEarningForClientPackageSale(tx, req, saved)
+        : await tx.employeeEarning.findUnique({where: {clientPackageId: saved.id}, select: {amount: true}});
       await recordAuditLog(tx, req, {
         action: 'update package sale',
         after: withStoredId(saved),
@@ -873,7 +899,7 @@ router.put('/client-packages/:id', requirePackageFinanceManage, async (req, res)
         entity: 'ClientPackage',
         entityId: saved.id,
       });
-      return withStoredId(saved);
+      return {...withStoredId(saved), recordedEmployeePayout: earning ? String(earning.amount) : null};
     }, {runTransaction: runSerializableTransaction});
     await sendAssetSale(req, res, result, replayed, 'package');
   } catch (err) {
@@ -920,9 +946,9 @@ router.get('/client-packages', requireClientOrFinanceView, async (req, res) => {
     const records = await prisma.clientPackage.findMany({
       where: {client: clientWhere},
       orderBy: { createdAt: 'desc' },
-      include: { client: true, package: true },
+      include: { client: true, package: true, ...(hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL) ? {employeeEarning: {select: {amount: true}}} : {}) },
     });
-    res.json({ success: true, data: records.map((r) => serializeClientPackage(r, canViewContacts)) });
+    res.json({ success: true, data: records.map((r) => serializeClientPackage(r, canViewContacts, hasPermission(req.auth, PERMISSIONS.PAYOUTS_VIEW_ALL))) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1913,4 +1939,4 @@ router.delete('/visits/journal/:id', requirePermission(PERMISSIONS.FINANCE_DAY_C
 });
 
 module.exports = router;
-module.exports._private = {assertHistoricalSale, canManagePackageFinance};
+module.exports._private = {assertHistoricalSale, canManagePackageFinance, serializeClientPackage, stripPackageEarningFields};

@@ -5,6 +5,8 @@ import {
   parseAppDate,
 } from "./dateUtils.js";
 import {safeCertificate, safePackage, safeVisit} from "./financeSchemas.js";
+import {isOwnerCompensation} from "./employeeCompensation.js";
+import {getEntryMasters} from "./parallelVisits.js";
 
 export const toFinanceNumber = (value) => {
   const normalizedValue =
@@ -252,7 +254,7 @@ export const getVisitEmployeePayout = (visit, employees = []) => {
     : 1;
 
   const employee = employees.find((item) => item.name === visit?.master);
-  const rate = toFinanceNumber(employee?.commissionRate);
+  const rate = isOwnerCompensation(employee) ? 0 : toFinanceNumber(employee?.commissionRate);
   const fullBase =
     isPackageVisit(visit) || isCertificateVisit(visit)
       ? getVisitDiscountedAmount(visit)
@@ -266,11 +268,48 @@ export const getVisitEmployeePayout = (visit, employees = []) => {
 const getEmployeeRate = (employees = [], employeeName = "") => {
   const employee = employees.find((item) => item.name === employeeName);
 
-  return toFinanceNumber(employee?.commissionRate);
+  return isOwnerCompensation(employee) ? 0 : toFinanceNumber(employee?.commissionRate);
+};
+
+const hasRecordedAmount = (value) => value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
+
+const getRecordedVisitEarnings = (visit) => {
+  const entries = Array.isArray(visit?.employeeEarnings) && visit.employeeEarnings.length
+    ? visit.employeeEarnings
+    : visit?.employeeEarning ? [visit.employeeEarning] : [];
+  return entries.filter((earning) => hasRecordedAmount(earning?.amount));
+};
+
+const earningMatchesMaster = (earning, name, employees) => {
+  const employee = employees.find((item) => item.name === name);
+  return Boolean((employee?.id && Number(earning.employeeId) === Number(employee.id)) ||
+    (earning.employee?.name && earning.employee.name === name));
+};
+
+// Salon cost includes every recorded participant, not only the primary master.
+// A legacy/incomplete record remains explicitly provisional rather than hiding its missing cost.
+const getVisitPayoutEstimate = (visit, employees) => {
+  if (isCancelledVisit(visit) || isPackageVisit(visit) || isBarterVisit(visit)) {
+    return {amount: 0, provisional: false};
+  }
+  const rows = getRecordedVisitEarnings(visit);
+  const names = getEntryMasters(visit);
+  const expected = isParallelVisit(visit)
+    ? Math.max(2, names.length, Number(visit?.parallelParticipants ?? visit?.payload?.parallelParticipants) || 2)
+    : Math.max(1, names.length);
+  const recorded = rows.reduce((sum, earning) => sum + Number(earning.amount), 0);
+  if (rows.length >= expected) return {amount: recorded, provisional: false};
+  const missingNames = names.filter((name) => !rows.some((earning) => earningMatchesMaster(earning, name, employees)));
+  const missingCount = expected - rows.length;
+  const estimated = missingNames.slice(0, missingCount).reduce((sum, name) =>
+    sum + getVisitEmployeePayout({...visit, master: name}, employees), 0);
+  return {amount: recorded + estimated, provisional: true};
 };
 
 export const getPackageSaleEmployeePayout = (packageItem, employees = []) => {
-  const rate = getEmployeeRate(employees, packageItem?.master);
+  if (hasRecordedAmount(packageItem?.recordedEmployeePayout)) return Number(packageItem.recordedEmployeePayout);
+  const sellerName = packageItem?.master || employees.find((employee) => Number(employee.id) === Number(packageItem?.employeeId))?.name;
+  const rate = getEmployeeRate(employees, sellerName);
 
   return Math.round(Math.max(0, toFinanceNumber(packageItem?.price)) * (rate / 100));
 };
@@ -290,7 +329,7 @@ export const getVisitNetProfit = (
   getVisitPlatformCommission(visit) -
   (isPackageVisit(visit)
     ? getPackageVisitEmployeePayout(visit, employees, clientPackages)
-    : getVisitEmployeePayout(visit, employees));
+    : getVisitPayoutEstimate(visit, employees).amount);
 
 export const parseFinanceDate = parseAppDate;
 
@@ -427,14 +466,10 @@ export const buildFinanceStats = ({
     (sum, visit) => sum + getVisitPlatformCommission(visit),
     0,
   );
-  const employeePayouts = completedAppointments.reduce(
-    (sum, visit) =>
-      sum +
-      (isPackageVisit(visit)
-        ? getPackageVisitEmployeePayout(visit, employees, safeClientPackages)
-        : getVisitEmployeePayout(visit, employees)),
-    0,
-  ) + packageSalePayouts;
+  const payoutEstimates = completedAppointments.map((visit) => getVisitPayoutEstimate(visit, employees));
+  const employeePayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts;
+  const provisionalPayoutCount = payoutEstimates.filter((item) => item.provisional).length +
+    filteredPackages.filter((item) => (item.master || Number(item.employeeId) > 0) && !hasRecordedAmount(item.recordedEmployeePayout)).length;
   const debtVisits = safeVisits.filter((visit) => {
     return (
       !isCancelledVisit(visit) &&
@@ -613,6 +648,7 @@ export const buildFinanceStats = ({
     visitPaymentRecordsByMethod,
     visitPaymentsByMethod,
     platformCommission,
+    provisionalPayoutCount,
     receivedRevenue,
     serviceReceived,
     tips,

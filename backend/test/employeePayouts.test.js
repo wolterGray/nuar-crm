@@ -81,3 +81,22 @@ test('all Visit earning aliases follow the current payroll permission', () => {
   assert.equal(denied.employeeEarning, null);
   assert.equal(denied.earning, null);
 });
+
+const {serializeClientPackage, stripPackageEarningFields} = require('../routes/finance')._private;
+
+test('package earnings are serialized only for authorized payroll reads and never accepted from client payload', () => {
+  const packageRecord = {
+    id: 21, price: 600, payload: {master: 'Master', recordedEmployeePayout: '9999', employeeEarning: {amount: '9999'}},
+    employeeEarning: {amount: '80', commissionPercent: '40', employee: {email: 'private@example.test'}},
+  };
+  const denied = serializeClientPackage(packageRecord, true, false);
+  assert.equal(denied.recordedEmployeePayout, undefined);
+  assert.equal(denied.payload.recordedEmployeePayout, undefined);
+  assert.doesNotMatch(JSON.stringify(denied), /9999|private@example/);
+  const allowed = serializeClientPackage(packageRecord, true, true);
+  assert.equal(allowed.recordedEmployeePayout, '80');
+  assert.equal(allowed.employeeEarning, undefined);
+  assert.doesNotMatch(JSON.stringify(allowed), /9999|private@example/);
+  const sanitized = stripPackageEarningFields({recordedEmployeePayout: '9999', price: 500, payload: {employeeEarning: {amount: '1'}}});
+  assert.deepEqual(sanitized, {price: 500, payload: {}});
+});

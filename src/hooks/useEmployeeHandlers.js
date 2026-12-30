@@ -63,6 +63,10 @@ export function useEmployeeHandlers({
         role: String(form.get("role") ?? "").trim(),
         phone: String(form.get("phone") ?? "").trim(),
         ...(form.has("commissionRate") ? {commissionRate: Number(form.get("commissionRate")) || 0} : {}),
+        ...(form.has("compensationMode") ? {payrollSettings: {
+          ...(editingEmployee?.payrollSettings ?? editingEmployee?.payload?.payrollSettings ?? {}),
+          compensationMode: form.get("compensationMode") === "owner" ? "owner" : "commission",
+        }} : {}),
         shiftStart: form.get("shiftStart") || "08:00",
         shiftEnd: form.get("shiftEnd") || "22:00",
         siteBookingSlotMinutes: Math.max(

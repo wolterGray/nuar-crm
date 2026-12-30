@@ -683,11 +683,13 @@ function StatisticsPage({
         ["Оплаты визитов", analytics.visitPaymentTotal],
         ["Чаевые", analytics.tips],
       ];
-  const incomeScopeLabel = master
-    ? `Чистая прибыль мастера ${master}`
-    : canViewSalonStats
-      ? "Чистая прибыль бизнеса"
-      : "Моя статистика";
+  const incomeScopeLabel = analytics.provisionalPayoutCount > 0
+    ? "Предварительная прибыль"
+    : master
+      ? `Прибыль по визитам ${master}`
+      : canViewSalonStats
+        ? "Чистая прибыль бизнеса"
+        : "Моя статистика";
   const repeatRate =
     (analytics.repeatClients / Math.max(analytics.clientsCount, 1)) * 100;
   const kpiStats = [
@@ -1025,6 +1027,9 @@ function StatisticsPage({
 
   const incomeCard = (
     <article className="flex flex-col gap-4 p-5 rounded-xl border border-border bg-card shadow-lg">
+      {analytics.provisionalPayoutCount > 0 ? (
+        <p className="text-xs text-muted-foreground" role="status">Предварительный расчёт: {analytics.provisionalPayoutCount} записей без полного сохранённого начисления. Проверьте ведомость.</p>
+      ) : null}
       {isMobile ? (
         <div className="flex items-center justify-between pb-1 border-b border-border/40">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Структура дохода</h3>
@@ -1130,6 +1135,9 @@ function StatisticsPage({
               Период: {toDisplayDate(startDate)} — {toDisplayDate(endDate)}
             </p>
             <p className="text-[10px] text-muted-foreground mt-0.5">{scopeLabel}</p>
+            {analytics.provisionalPayoutCount > 0 ? (
+              <p className="text-xs text-muted-foreground" role="status">{analytics.provisionalPayoutCount} записей без полного сохранённого начисления.</p>
+            ) : null}
             <div className="grid grid-cols-2 gap-2 pt-2.5 mt-1.5 border-t border-border/40 text-xs">
               <div>
                 <span className="text-[9.5px] uppercase font-semibold text-muted-foreground block">Поступления</span>

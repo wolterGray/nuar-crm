@@ -76,6 +76,47 @@ describe("buildFinanceStats", () => {
     expect(stats.completedAppointments).toHaveLength(1);
   });
 
+  it("uses saved paired earnings of both participants regardless of current rates", () => {
+    const stats = buildStats({
+      employees: [{id: 1, name: "Max", commissionRate: 60}, {id: 2, name: "Oksana", commissionRate: 90}],
+      visits: [completedVisit({service: "Masaż dla dwojga", secondaryMaster: "Oksana", employeeEarnings: [
+        {employeeId: 1, amount: "100.50"}, {employeeId: 2, amount: "80"},
+      ]})],
+    });
+    expect(stats.employeePayouts).toBe(180.5);
+    expect(stats.netProfit).toBe(319.5);
+    expect(stats.provisionalPayoutCount).toBe(0);
+  });
+
+  it("keeps recorded zero owner costs and historical nonzero earnings", () => {
+    const owner = {id: 3, name: "Owner", commissionRate: 90, payrollSettings: {compensationMode: "owner"}};
+    const stats = buildStats({employees: [owner], visits: [
+      completedVisit({master: "Owner", employeeEarnings: [{employeeId: 3, amount: "0"}]}),
+      completedVisit({master: "Owner", employeeEarnings: [{employeeId: 3, amount: "70"}]}),
+    ]});
+    expect(stats.employeePayouts).toBe(70);
+    expect(stats.provisionalPayoutCount).toBe(0);
+  });
+
+  it("keeps a saved package sale earning and labels incomplete payouts as preliminary", () => {
+    const stats = buildStats({
+      visits: [completedVisit()],
+      clientPackages: [{purchaseDate: "04.06.2026", master: "Max", price: 600, recordedEmployeePayout: "90"}],
+    });
+    expect(stats.packageSalePayouts).toBe(90);
+    expect(stats.employeePayouts).toBe(290);
+    expect(stats.provisionalPayoutCount).toBe(1);
+  });
+
+  it("estimates only the missing participant of a partial earnings snapshot", () => {
+    const stats = buildStats({
+      employees: [{id: 1, name: "Max", commissionRate: 60}, {id: 2, name: "Oksana", commissionRate: 40}],
+      visits: [completedVisit({service: "Masaż dla dwojga", secondaryMaster: "Oksana", employeeEarnings: [{employeeId: 1, amount: "80"}]})],
+    });
+    expect(stats.employeePayouts).toBe(180);
+    expect(stats.provisionalPayoutCount).toBe(1);
+  });
+
   it("ignores visits outside selected period", () => {
     const stats = buildStats({
       visits: [completedVisit({date: "15.05.2026"})],

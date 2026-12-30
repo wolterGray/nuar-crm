@@ -1,4 +1,5 @@
 const { Prisma } = require('@prisma/client');
+const {isOwnerCompensation} = require('../utils/employeeCompensation');
 const {
   getDayCloseDiscountedAmount,
   getDayCloseServiceReceivedAmount,
@@ -45,6 +46,7 @@ const stateConflictError = (message) => {
 };
 
 const validateCommissionPercent = (employee) => {
+  if (isOwnerCompensation(employee)) return normalizeDecimal(0);
   if (!employee) {
     return normalizeDecimal(40);
   }
@@ -432,7 +434,7 @@ const buildEmployeeEarningSnapshot = async (tx, visit) => {
   return snapshots[0] ?? null;
 };
 
-const buildEmployeeEarningSnapshots = async (tx, visit) => {
+const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = []) => {
   const visitPayload = getVisitPayloadForDayClose(visit);
   if (!isCompletedEarningEligibleVisit(visitPayload)) {
     return [];
@@ -458,10 +460,12 @@ const buildEmployeeEarningSnapshots = async (tx, visit) => {
       if (!employee) {
         return null;
       }
-      const commissionPercent = validateCommissionPercent(employee, {
-        ...visitPayload,
-        master: participant.name || visitPayload.master,
-      });
+      const existing = existingEarnings.find((earning) => Number(earning.employeeId) === Number(employee.id));
+      // A completed visit retains its original commission even if its payment
+      // is corrected later. New participants use their current terms.
+      const commissionPercent = existing
+        ? validateCommissionPercent({commissionRate: existing.commissionPercent})
+        : validateCommissionPercent(employee);
       const actualPrice =
         participant.shareAmount && totalParticipantShares.gt(0)
           ? normalizeDecimal(
@@ -486,7 +490,7 @@ const buildEmployeeEarningSnapshots = async (tx, visit) => {
   return snapshots.filter(Boolean);
 };
 
-const buildPackageSaleEarningSnapshot = async (tx, clientPackage) => {
+const buildPackageSaleEarningSnapshot = async (tx, clientPackage, existing = null) => {
   const payload = getClientPackagePayload(clientPackage);
   const hasSeller =
     Number(clientPackage?.employeeId ?? payload?.employeeId) > 0 ||
@@ -496,7 +500,10 @@ const buildPackageSaleEarningSnapshot = async (tx, clientPackage) => {
   }
 
   const employee = await resolveEmployeeForClientPackage(tx, clientPackage, payload);
-  const commissionPercent = validateCommissionPercent(employee, payload);
+  if (!employee) return null;
+  const commissionPercent = existing && Number(existing.employeeId) === Number(employee.id)
+    ? validateCommissionPercent({commissionRate: existing.commissionPercent})
+    : validateCommissionPercent(employee);
   const actualPrice = normalizeDecimal(Math.max(0, Number(clientPackage?.price ?? payload?.price) || 0));
   const amount = calculateEmployeeAmount(actualPrice, commissionPercent);
 
@@ -546,7 +553,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
     include: EMPLOYEE_EARNING_INCLUDE,
     orderBy: { id: 'asc' },
   });
-  const snapshots = await buildEmployeeEarningSnapshots(tx, visit);
+  const snapshots = await buildEmployeeEarningSnapshots(tx, visit, existing);
 
   if (snapshots.length === 0) {
     if (existing.some((earning) => earning.payoutId)) {
