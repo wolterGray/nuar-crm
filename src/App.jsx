@@ -16,7 +16,8 @@ import {
   serviceColorPalette,
 } from "./utils/serviceColors.js";
 import AppRoutes, {preloadAppRoute} from "./components/AppRoutes.jsx";
-import {navItems} from "./constants/navigation.js";
+import {navItems, mobileNavItems} from "./constants/navigation.js";
+import {scheduleMobileRoutePreload} from "./utils/mobileRoutePreload.js";
 import {
   canViewPage,
   getDefaultPageForUser,
@@ -299,6 +300,16 @@ function App() {
     onSessionLostRef,
     pushNotification,
   });
+
+  useEffect(() => {
+    if (!authSession?.user || !initialRouteReady || !isMobileViewport()) return undefined;
+    return scheduleMobileRoutePreload({
+      host: window, connection: navigator.connection,
+      routes: mobileNavItems.map(item => item.page),
+      initialPage: initialRoutePageRef.current,
+      canView: page => canViewPage(page, authSession.user), preload: preloadAppRoute,
+    });
+  }, [authSession?.user, initialRouteReady]);
 
   const handleAppLogout = useCallback(async () => {
     await detachWebPushOnLogout().catch(() => {});

@@ -17,7 +17,8 @@ import {calculateSiteBookingPrice} from "../utils/siteBookingPricing.js";
 import {FieldLabel} from "./HintIcon.jsx";
 import {toVisitNumber} from "../utils/visits.jsx";
 import {formatMoney, getDaysSinceDisplayDate, toDisplayDate} from "../utils/formatters.jsx";
-import {Button, Input, Select, Textarea} from "./ui/index.js";
+import {Button, Input, Select, Textarea, AppIcon} from "./ui/index.js";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
 
 const DEFAULT_ENTRY_COLOR = "#748091";
 const fallbackColors = ["#4f8edc", "#8b6fd6", "#45a873", "#d78a42", "#c75b78"];
@@ -192,6 +193,7 @@ function CalendarEntryForm({
   onCreateClient,
   onSubmit,
 }) {
+  const {isMobile} = useBreakpoint();
   const [clientTemplateApplied, setClientTemplateApplied] = useState(
     Boolean(initialEntry),
   );
@@ -468,7 +470,7 @@ function CalendarEntryForm({
   }, [clientQuery, clients]);
   const clientExists = useMemo(
     () =>
-      clients.some(
+      Boolean(clientQuery) && clients.some(
         (item) =>
           normalizeClientLookup(item.name) === clientQuery ||
           normalizeClientLookup(item.phone) === clientQuery ||
@@ -722,6 +724,12 @@ function CalendarEntryForm({
       },
       calendarEntries,
     );
+  const extraSummary = [
+    toVisitNumber(discount) ? `Скидка ${toVisitNumber(discount)}%` : "",
+    toVisitNumber(extra) ? `Доплата ${formatMoney(toVisitNumber(extra))}` : "",
+    toVisitNumber(tip) ? `Чай ${formatMoney(toVisitNumber(tip))}` : "",
+    toVisitNumber(debt) ? `Долг ${formatMoney(toVisitNumber(debt))}` : "",
+  ].filter(Boolean).join(" · ");
   const submitForm = (event) => {
     const form = event.currentTarget;
     handleSubmit((values) => {
@@ -747,8 +755,8 @@ function CalendarEntryForm({
     })(event);
   };
 
-  return (
-    <form className="calendar-entry-form" noValidate onSubmit={submitForm}>
+  const formFields = (
+    <>
       {!initialEntry && !waitlistBooking && (
         <div className="calendar-kind-switch">
           <Button
@@ -776,7 +784,7 @@ function CalendarEntryForm({
         <fieldset className="calendar-client-section calendar-form-section">
           <legend className="calendar-form-legend">Клиент</legend>
           <label className="calendar-form-field">
-            Клиент
+            <span className="calendar-client-field-label">Клиент</span>
             <Controller
               control={control}
               name="client"
@@ -1206,7 +1214,7 @@ function CalendarEntryForm({
                   </label>
                 </>
               )}
-              <label className="calendar-form-field col-span-2">
+              <label className="calendar-booking-channel-field calendar-form-field col-span-2">
                 <FieldLabel hint="Через какой канал записались на этот визит. Не изменяет первичный источник клиента. Комиссия Booksy 45% учитывается как Boost.">Канал записи</FieldLabel>
                 <Select {...register("bookingChannel")} className="w-full">
                   {getSourceOptions(BOOKING_CHANNELS, initialEntry ? getBookingChannel(initialEntry) : selectedBookingChannel).map((channel) => (
@@ -1259,6 +1267,7 @@ function CalendarEntryForm({
             </div>
           </fieldset>
 
+          <OptionalCalendarSection mobile={isMobile} title="Дополнительные условия" description={extraSummary || "Скидка, доплата, чай, долг"} initiallyOpen={Boolean(initialEntry && [initialEntry.tip, initialEntry.extra, initialEntry.debt, initialEntry.discount].some(value => toVisitNumber(value) !== 0))}>
           <fieldset className="calendar-extra-section calendar-form-section">
             <legend className="calendar-form-legend">Дополнительно</legend>
             <div className="calendar-extra-grid grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1346,6 +1355,7 @@ function CalendarEntryForm({
               </div>
             ) : null}
           </fieldset>
+          </OptionalCalendarSection>
           <input
             {...register("color")}
             type="hidden"
@@ -1357,6 +1367,7 @@ function CalendarEntryForm({
         </>
       )}
       {kind === "visit" && (
+        <OptionalCalendarSection mobile={isMobile} title="Комментарий" description={note ? "Есть заметка" : "При необходимости"} initiallyOpen={Boolean(initialEntry?.note || selectedNote)}>
         <label className="calendar-note-field calendar-form-field">
           Комментарий
           <Textarea
@@ -1367,8 +1378,18 @@ function CalendarEntryForm({
             className="w-full"
           />
         </label>
+        </OptionalCalendarSection>
       )}
+    </>
+  );
+
+  return (
+    <form className="calendar-entry-form" noValidate onSubmit={submitForm}>
+      {isMobile ? <div className="calendar-mobile-fields">{formFields}</div> : formFields}
       <div className="calendar-form-actions">
+        {isMobile && kind === "visit" && service && visitPricing && !isPackagePayment ? (
+          <div className="calendar-mobile-total"><span>Расчётная сумма</span><strong>{formatMoney(chargedAmount)}</strong></div>
+        ) : null}
         <Button
           className="calendar-submit-button inline-flex items-center gap-1.5 min-h-[38px] px-5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all w-full md:w-auto justify-center"
           size="md"
@@ -1381,6 +1402,18 @@ function CalendarEntryForm({
     </form>
   );
 
+}
+
+// Keep the same mounted inputs and React Hook Form values whether expanded or not.
+function OptionalCalendarSection({mobile, title, description, initiallyOpen, children}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  if (!mobile) return children;
+  return (
+    <details className="calendar-mobile-disclosure" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary><span><strong>{title}</strong><small>{description}</small></span><AppIcon name="chevronDown" size="sm" /></summary>
+      <div className="calendar-mobile-disclosure-body">{children}</div>
+    </details>
+  );
 }
 
 function FieldError({message}) {
