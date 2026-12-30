@@ -11,6 +11,13 @@
   }
   .crm-shell .mobile-layout.has-mobile-app-header {
     --nuarr-mobile-header-height: calc(var(--mobile-safe-top, 0px) + 66px);
+    /* Classic desktop scrollbars reserve 15px on overflowing routes, shifting
+       the shared header horizontally. Mobile scroll stays enabled; the outer
+       scroll indicator must not change its geometry between routes. */
+    scrollbar-width: none;
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header::-webkit-scrollbar {
+    display: none;
   }
   .crm-shell .mobile-layout.has-mobile-app-header > .nuarr-mobile-app-header {
     position: sticky;
