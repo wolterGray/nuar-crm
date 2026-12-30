@@ -39,6 +39,15 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # The frontend suite also imports the backend employee earnings service.
+      - name: Install backend test dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Generate Prisma Client for frontend tests
+        working-directory: backend
+        run: npx prisma generate
+
       - name: Test
         run: npm test
 
