@@ -39,6 +39,7 @@ function DayCloseForm({
     actualCashInDrawer: parseDayCloseAmount(actualCash),
     cashWithdrawal: parseDayCloseAmount(cashWithdrawal),
     journalCash: journal.cashReceived,
+    cashDrawerExpenses: journal.cashDrawerExpenses,
   });
   const variance = previewVariance?.variance;
   const varianceClass = variance == null ? "" : variance === 0
@@ -83,6 +84,7 @@ function DayCloseForm({
           <span>Нал по журналу</span>
           <strong>{formatJournalAmount(journal.cashReceived)}</strong>
           <small>Чаевые: {formatJournalAmount(journal.tips)}</small>
+          {journal.cashDrawerExpenses > 0 ? <small>Расходы из кассы: {formatJournalAmount(journal.cashDrawerExpenses)}</small> : null}
         </article>
         <article className="day-close-summary-card">
           <span>Карта / BLIK</span>
@@ -90,9 +92,10 @@ function DayCloseForm({
           <small>Расходы: {formatJournalAmount(journal.expenses)}</small>
         </article>
         <article className="day-close-summary-card">
-          <span>Чистая прибыль</span>
+          <span>Результат по журналу</span>
           <strong>{formatJournalAmount(journal.netProfit)}</strong>
           <small>Операции: {formatJournalAmount(journal.operationsIncome)}</small>
+          {journal.provisionalPayoutCount > 0 ? <small>Предварительно: {journal.provisionalPayoutCount} неполных начислений</small> : null}
         </article>
       </div>
 
@@ -128,7 +131,7 @@ function DayCloseForm({
             onChange={(event) => setActualCash(event.target.value)}
           />
         </Field>
-        <Field label="Выемка / сдача">
+        <Field label="Выемка / сдача" description={journal.cashDrawerExpenses > 0 ? "Не включайте расходы из кассы повторно." : undefined}>
           <Input
             inputMode="decimal"
             min="0"
@@ -148,6 +151,7 @@ function DayCloseForm({
           <span>
             Ожидалось в кассе: {formatJournalAmount(previewVariance?.expectedCash)} · по журналу
             нал: {formatJournalAmount(journal.cashReceived)}
+            {journal.cashDrawerExpenses > 0 ? ` · расходы из кассы: ${formatJournalAmount(journal.cashDrawerExpenses)}` : ""}
           </span>
         </div>
       </div>

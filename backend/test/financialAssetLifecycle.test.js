@@ -113,3 +113,48 @@ test('day close correction preserves the journal and leaves unknown cash balance
   assert.equal(legacy.payload.variance, null);
   assert.equal(legacy.payload.actual.cashInDrawer, 185);
 });
+
+test('cash drawer expenses reduce expected cash exactly once, personal and card expenses do not', () => {
+  const {buildServerDayCloseJournal, buildServerDayCloseRecordData, buildServerDayCloseAdjustment} = require('../utils/financeHelpers');
+  const expense = (extra, payment, cashDrawerExpense) => ({
+    recordType: 'operation', status: 'completed', amount: 0, service: 'Расход: аренда', extra, payment, cashDrawerExpense,
+  });
+  const journal = buildServerDayCloseJournal({visits: [
+    {recordType: 'operation', status: 'completed', service: 'Прочее поступление', extra: 500, payment: 'Наличные'},
+    expense(80, 'Наличные', true), expense(20, 'Наличные', false), expense(40, 'Карта', false),
+    expense(10, 'Наличные', undefined),
+  ]});
+  assert.equal(journal.receivedRevenue, 500);
+  assert.equal(journal.cashReceived, 500);
+  assert.equal(journal.expenses, 150);
+  assert.equal(journal.cashDrawerExpenses, 80);
+  assert.equal(journal.netProfit, 350);
+  assert.deepEqual(journal.expensePaymentsByMethod, {cash: 110, card: 40});
+  const record = buildServerDayCloseRecordData({date: '2026-12-30', journal, actualCashInDrawer: 370, cashWithdrawal: 50});
+  assert.equal(record.payload.expectedCash, 370);
+  assert.equal(record.payload.variance, 0);
+  const adjusted = buildServerDayCloseAdjustment(record, {actualCashInDrawer: 365});
+  assert.equal(adjusted.payload.expectedCash, 370);
+  assert.equal(adjusted.payload.variance, -5);
+});
+
+test('changing cash drawer source on a closed day is blocked, not silently rewritten', async () => {
+  const {assertVisitShiftOpen} = require('../services/closedShiftPayments');
+  const payload = {recordType: 'operation', status: 'completed', date: '2026-12-30', service: 'Расход: аренда', payment: 'Наличные', extra: 50, cashDrawerExpense: false};
+  const tx = {dayCloseRecord: {findFirst: async () => ({id: 1})}};
+  await assert.rejects(assertVisitShiftOpen(tx, {recordType: 'operation', payload}, {recordType: 'operation', payload: {...payload, cashDrawerExpense: true}}), {code: 'PAYMENT_SHIFT_CLOSED'});
+});
+
+test('day-close uses the complete saved paired ledger; estimates only missing participants', () => {
+  const {buildServerDayCloseJournal} = require('../utils/financeHelpers');
+  const employees = [{id: 1, name: 'A', commissionRate: 80}, {id: 2, name: 'B', commissionRate: 40}];
+  const visit = {id: 1, status: 'completed', amount: 500, payment: 'Наличные', master: 'A', secondaryMaster: 'B', service: 'Masaż dla dwojga'};
+  const partial = buildServerDayCloseJournal({employees, visits: [visit], visitEarnings: new Map([[1, [{employeeId: 1, amount: 80}]]])});
+  assert.equal(partial.employeePayouts, 180);
+  assert.equal(partial.provisionalPayoutCount, 1);
+  assert.equal(partial.netProfit, 320);
+  const full = buildServerDayCloseJournal({employees, visits: [visit], visitEarnings: new Map([[1, [{employeeId: 1, amount: 80}, {employeeId: 2, amount: 60}]]])});
+  assert.equal(full.employeePayouts, 140);
+  assert.equal(full.provisionalPayoutCount, 0);
+  assert.equal(full.netProfit, 360);
+});

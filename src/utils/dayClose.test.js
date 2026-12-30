@@ -54,3 +54,14 @@ describe("dayClose", () => {
     expect(findDayCloseRecord([record], "12.06.2026")?.id).toBe("close-1");
   });
 });
+
+it("subtracts explicitly recorded cash drawer expenses, without subtracting noncash expenses", () => {
+  const record = buildDayCloseRecord({
+    actualCashInDrawer: 370,
+    cashWithdrawal: 50,
+    date: "2026-12-30",
+    journal: {cashReceived: 500, cashDrawerExpenses: 80, expenses: 150},
+  });
+  expect(record.expectedCash).toBe(370);
+  expect(record.variance).toBe(0);
+});

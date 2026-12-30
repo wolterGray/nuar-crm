@@ -271,7 +271,7 @@ function PaymentsPage({
               variant="primary"
               onClick={onAddPayment}
             >
-              Добавить поступление
+              Добавить операцию
             </Button>
           ) : null}
           <Button

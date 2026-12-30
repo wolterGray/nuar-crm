@@ -43,9 +43,10 @@ export const buildDayCloseBreakdown = (journal = {}) =>
 export const calculateDayCloseVariance = ({
   actualCashInDrawer = 0,
   cashWithdrawal = 0,
+  cashDrawerExpenses = 0,
   journalCash = 0,
 }) => {
-  const expectedCash = Math.max(0, toFinanceNumber(journalCash) - toFinanceNumber(cashWithdrawal));
+  const expectedCash = Math.max(0, toFinanceNumber(journalCash) - toFinanceNumber(cashWithdrawal) - toFinanceNumber(cashDrawerExpenses));
   const actual = toFinanceNumber(actualCashInDrawer);
   const variance = actual - expectedCash;
 
@@ -70,6 +71,7 @@ export const buildDayCloseRecord = ({
     actualCashInDrawer,
     cashWithdrawal,
     journalCash: journal?.cashReceived ?? 0,
+    cashDrawerExpenses: journal?.cashDrawerExpenses ?? 0,
   });
 
   return {

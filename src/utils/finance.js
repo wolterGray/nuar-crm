@@ -170,6 +170,7 @@ export const getVisitReceivedAmount = (visit) => {
   }
 
   if (visit?.recordType === "operation") {
+    if (isExpenseOperation(visit)) return 0;
     return Math.max(0, getVisitExtraAmount(visit) || getVisitGrossAmount(visit));
   }
 
@@ -332,11 +333,12 @@ export const getVisitNetProfit = (
   employees = [],
   clientPackages = [],
 ) =>
-  getVisitReceivedAmount(visit) -
-  getVisitPlatformCommission(visit) -
-  (isPackageVisit(visit)
-    ? getPackageVisitEmployeePayout(visit, employees, clientPackages)
-    : getVisitPayoutEstimate(visit, employees).amount);
+  isExpenseOperation(visit) ? -getExpenseOperationAmount(visit) : (
+    getVisitReceivedAmount(visit) - getVisitPlatformCommission(visit) -
+    (isPackageVisit(visit)
+      ? getPackageVisitEmployeePayout(visit, employees, clientPackages)
+      : getVisitPayoutEstimate(visit, employees).amount)
+  );
 
 export const parseFinanceDate = parseAppDate;
 
@@ -364,12 +366,16 @@ export const isCompletedVisit = (visit, now = new Date()) => {
   return !isFutureVisit(visit, now);
 };
 
-const isExpenseOperation = (visit) =>
+export const isExpenseOperation = (visit) =>
   visit?.recordType === "operation" &&
   (normalizeText(visit.service).includes("расход") ||
     normalizeText(visit.service).includes("expense") ||
     toFinanceNumber(visit.extra) < 0 ||
     toFinanceNumber(visit.amount) < 0);
+
+export const getExpenseOperationAmount = (visit) =>
+  isExpenseOperation(visit) && !isCancelledVisit(visit)
+    ? Math.abs(toFinanceNumber(visit.extra) || toFinanceNumber(visit.amount)) : 0;
 
 const isCertificateSale = (visit) =>
   visit?.recordType === "operation" &&
@@ -451,11 +457,7 @@ export const buildFinanceStats = ({
       (item.id && String(sale.certificateId ?? sale.payload?.certificateId ?? "") === String(item.id)),
     );
   });
-  const expenses = expenseOperations.reduce(
-    (sum, visit) =>
-      sum + Math.abs(toFinanceNumber(visit.extra) || toFinanceNumber(visit.amount)),
-    0,
-  );
+  const expenses = expenseOperations.reduce((sum, visit) => sum + getExpenseOperationAmount(visit), 0);
   const grossRevenue = completedAppointments.reduce(
     (sum, visit) =>
       isPackageVisit(visit) || isCertificateVisit(visit) || isBarterVisit(visit)

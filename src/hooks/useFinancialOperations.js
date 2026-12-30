@@ -1,6 +1,7 @@
 import {useCallback} from "react";
 import {attachClientLink} from "../utils/clientLinks.js";
 import {toDisplayDate} from "../utils/formatters.jsx";
+import {isExpenseOperation} from "../utils/finance.js";
 import {toVisitNumber} from "../utils/visits.jsx";
 import {
   createVisit,
@@ -21,6 +22,11 @@ export function useFinancialOperations({
       const form = new FormData(event.currentTarget);
       const extra = toVisitNumber(form.get("extra"));
       const operationType = String(form.get("operationType") ?? "Доплата");
+      const expense = isExpenseOperation({recordType: "operation", service: operationType});
+      const payment = String(form.get("payment") ?? "Не указано");
+      const cashSource = String(form.get("cashSource") ?? "");
+      const operationLabel = expense ? "Расход" : "Поступление";
+      if (expense && (!payment || (payment === "Наличные" && !["drawer", "outside"].includes(cashSource)))) return;
 
       if (extra <= 0) {
         return;
@@ -28,10 +34,12 @@ export function useFinancialOperations({
 
       const operation = attachClientLink(clientProfiles, {
         amount: 0,
-        client: String(form.get("client") ?? "").trim(),
+        client: expense ? "" : String(form.get("client") ?? "").trim(),
+        cashDrawerExpense: expense && payment === "Наличные" && cashSource === "drawer",
         commission: 0,
         commissionType: "Без комиссии",
         date: toDisplayDate(form.get("date")),
+        inputDate: String(form.get("date") ?? ""),
         debt: 0,
         discount: 0,
         duration: "",
@@ -41,9 +49,10 @@ export function useFinancialOperations({
         packageName: "",
         packageSessionsUsed: 0,
         packageUsageId: "",
-        payment: String(form.get("payment") ?? "Не указано"),
+        payment,
         recordType: "operation",
         service: operationType,
+        status: "completed",
         tip: 0,
       });
 
@@ -59,7 +68,7 @@ export function useFinancialOperations({
           savedOperation = response?.data ?? nextOperation;
         } catch (error) {
           pushNotification({
-            title: "Поступление не обновлено",
+            title: `${operationLabel}: не обновлено`,
             message: error?.message || "Не удалось обновить запись в backend",
             persist: false,
           });
@@ -72,7 +81,7 @@ export function useFinancialOperations({
           ),
         );
         pushNotification({
-          title: "Поступление обновлено",
+          title: `${operationLabel}: обновлено`,
           message: `${operationType}: ${extra} zł`,
         });
       } else {
@@ -82,7 +91,7 @@ export function useFinancialOperations({
           savedOperation = response?.data ?? operation;
         } catch (error) {
           pushNotification({
-            title: "Поступление не добавлено",
+            title: `${operationLabel}: не добавлено`,
             message: error?.message || "Не удалось сохранить запись в backend",
             persist: false,
           });
@@ -91,7 +100,7 @@ export function useFinancialOperations({
 
         setVisits((current) => [savedOperation, ...current]);
         pushNotification({
-          title: "Поступление добавлено",
+          title: `${operationLabel}: добавлено`,
           message: `${operationType}: ${extra} zł`,
         });
       }
