@@ -5,7 +5,8 @@ const path = require('path');
 require('dotenv').config({path: path.join(__dirname, '..', '.env')});
 
 const {
-  applyRetentionPolicy,
+  applyTieredRetentionPolicy,
+  getBackupRetentionLimits,
   fileSha256,
   inspectDumpTOC,
   mirrorBackupFile,
@@ -18,13 +19,12 @@ const backupDir = path.resolve(process.env.BACKUP_DIR || 'backups');
 const pgDumpBin = process.env.PGDUMP_PATH || 'pg_dump';
 const pgRestoreBin = process.env.PGRESTORE_PATH || 'pg_restore';
 const databaseUrl = process.env.DATABASE_URL;
-const maxRetention = Number(process.env.BACKUP_RETENTION_COUNT || 14);
+const retentionLimits = getBackupRetentionLimits();
 const mirrorDir = String(process.env.BACKUP_MIRROR_DIR || '').trim();
 
 const createBackup = () => {
   if (!databaseUrl) throw new Error('DATABASE_URL is required to create a database backup.');
   if (!/^[a-z0-9_-]+$/i.test(tag)) throw new Error('Invalid backup tag');
-  if (!Number.isSafeInteger(maxRetention) || maxRetention < 1) throw new Error('Invalid backup retention count');
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outputFile = path.join(backupDir, `nuar-crm-${tag}-${timestamp}-${randomUUID()}.dump`);
@@ -57,11 +57,11 @@ const createBackup = () => {
 
     if (mirrorDir) {
       const mirrored = mirrorBackupFile(outputFile, mirrorDir, metadata);
-      applyRetentionPolicy(path.resolve(mirrorDir), {maxKeep: maxRetention});
+      applyTieredRetentionPolicy(path.resolve(mirrorDir), retentionLimits);
       console.log(`Verified backup mirror: ${mirrored.path}`);
     }
-    const retention = applyRetentionPolicy(backupDir, {maxKeep: maxRetention});
-    console.log(`[retention] Retaining ${retention.kept.length} backup(s) (limit: ${maxRetention})`);
+    const retention = applyTieredRetentionPolicy(backupDir, retentionLimits);
+    console.log(`[retention] Retaining ${retention.kept.length} backup(s) (daily: ${retentionLimits.dailyDays} days, predeploy: ${retentionLimits.predeployCount})`);
   } finally {
     fs.rmSync(temporaryFile, {force: true});
   }

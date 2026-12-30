@@ -7,6 +7,8 @@ const os = require('os');
 const {
   PGDUMP_MAGIC,
   applyRetentionPolicy,
+  applyTieredRetentionPolicy,
+  getBackupRetentionLimits,
   fileSha256,
   getBackupStatus,
   inspectDumpTOC,
@@ -282,4 +284,58 @@ test('sanitizePostgresUrlForCli: removes Prisma schema and non-libpq query param
   assert.equal(sanitizePostgresUrlForCli(''), '');
   assert.equal(sanitizePostgresUrlForCli(null), '');
   assert.equal(sanitizePostgresUrlForCli('not-a-valid-url'), 'not-a-valid-url');
+});
+
+
+test('tiered retention protects 30 separate daily dates from a deployment burst', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-tiered-'));
+  try {
+    const write = (tag, date, suffix = '') => {
+      const file = path.join(dir, `nuar-crm-${tag}-${date.toISOString().slice(0,10)}${suffix}.dump`);
+      fs.writeFileSync(file, Buffer.concat([PGDUMP_MAGIC, Buffer.alloc(20)]));
+      fs.utimesSync(file, date, date);
+      markVerified(file);
+      return path.basename(file);
+    };
+    for (let i=0; i<33; i++) write(i % 2 ? 'daily' : 'scheduled', new Date(Date.UTC(2026, 10, i+1, 2)));
+    for (let i=0; i<20; i++) write('pre-deploy', new Date(Date.UTC(2026, 11, 4, 3, i)), `-${i}`);
+    const manual=write('manual', new Date(Date.UTC(2026, 9, 1)));
+    const duplicate=write('daily', new Date(Date.UTC(2026, 11, 3, 5)), '-duplicate');
+    const result=applyTieredRetentionPolicy(dir, {dailyDays:30, predeployCount:14});
+    assert.equal(result.deleted.length, 9);
+    assert(result.kept.includes(manual));
+    assert(result.kept.includes(duplicate));
+    assert(result.deleted.every(name => !fs.existsSync(path.join(dir, name+'.json'))));
+    const status=getBackupStatus(dir, {now:new Date(Date.UTC(2026,11,4,4))});
+    assert.equal(status.daily.days, 30);
+    assert.equal(status.daily.count, 31);
+    assert.equal(status.predeployCount, 14);
+    assert.equal(status.daily.healthy, true);
+  } finally { fs.rmSync(dir, {recursive:true,force:true}); }
+});
+
+test('fresh predeploy backup does not hide a missing or stale daily backup', () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(), 'daily-freshness-'));
+  try {
+    const now=new Date('2026-12-30T18:00:00Z');
+    const create=(name,date) => {const file=path.join(dir,name);fs.writeFileSync(file,Buffer.concat([PGDUMP_MAGIC,Buffer.alloc(10)]));fs.utimesSync(file,date,date);markVerified(file);return file;};
+    create('nuar-crm-pre-deploy-2026-12-30.dump',now);
+    let status=getBackupStatus(dir,{now,verifyChecksum:true});
+    assert.equal(status.healthy,true); assert.equal(status.daily.healthy,false);
+    create('nuar-crm-daily-2026-12-28.dump',new Date('2026-12-28T02:00:00Z'));
+    status=getBackupStatus(dir,{now,verifyChecksum:true});
+    assert.equal(status.healthy,true); assert.equal(status.daily.latest.isStale,true);
+    const file=create('nuar-crm-daily-2026-12-30.dump',new Date('2026-12-30T02:00:00Z'));
+    status=getBackupStatus(dir,{now,verifyChecksum:true});
+    assert.equal(status.daily.healthy,true);
+    const bytes=fs.readFileSync(file);bytes[bytes.length-1]=1;fs.writeFileSync(file,bytes);fs.utimesSync(file,new Date('2026-12-30T02:00:00Z'),new Date('2026-12-30T02:00:00Z'));
+    status=getBackupStatus(dir,{now,verifyChecksum:true});
+    assert.equal(status.healthy,true);assert.equal(status.daily.healthy,false);assert.match(status.daily.latest.validationError,/SHA-256/);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('retention configuration does not let the old global cap reduce daily history', () => {
+  assert.deepEqual(getBackupRetentionLimits({BACKUP_RETENTION_COUNT:'14'}),{dailyDays:30,predeployCount:14});
+  assert.deepEqual(getBackupRetentionLimits({BACKUP_DAILY_RETENTION_DAYS:'40',BACKUP_PREDEPLOY_RETENTION_COUNT:'20',BACKUP_RETENTION_COUNT:'14'}),{dailyDays:40,predeployCount:20});
+  assert.throws(()=>getBackupRetentionLimits({BACKUP_DAILY_RETENTION_DAYS:'0'}),/Invalid/);
 });

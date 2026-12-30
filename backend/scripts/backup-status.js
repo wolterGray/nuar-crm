@@ -11,4 +11,4 @@ const status = getBackupTopologyStatus(backupDir, {
 });
 
 console.log(JSON.stringify(status, null, 2));
-if (!status.healthy) process.exitCode = 1;
+if (!status.healthy || !status.daily?.healthy || (status.mirror?.configured && !status.mirror.daily?.healthy)) process.exitCode = 1;

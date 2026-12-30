@@ -21,7 +21,7 @@ export default function BackupStatusPanel() {
     return () => { active = false; };
   }, [refreshKey]);
 
-  const healthy = status?.healthy === true;
+  const healthy = status?.healthy === true && status?.daily?.healthy !== false;
   const label = loading ? "Проверка..." : healthy ? "Копия актуальна" : "Требует внимания";
 
   return (
@@ -33,9 +33,11 @@ export default function BackupStatusPanel() {
           <small>
             Последняя: {formatDate(status.latest?.createdAt)} · {status.latest?.sizeFormatted || "—"}
             {status.latest?.entryCount ? ` · ${status.latest.entryCount} объектов` : ""}
+            {status.daily ? ` · ежедневные: ${status.daily.days}/${status.daily.targetDays} дней, ${status.daily.healthy ? "актуальна" : "просрочена или отсутствует"}` : ""}
+            {status.predeployCount != null ? ` · перед обновлениями: ${status.predeployCount}/${status.predeployTarget}` : ""}
             {status.mirror?.configured
-              ? ` · внешняя копия: ${status.mirror.healthy ? "актуальна" : "требует внимания"}`
-              : " · внешняя копия не настроена"}
+              ? ` · зеркало: ${status.mirror.healthy ? "актуальна" : "требует внимания"}`
+              : " · копия вне сервера не подтверждена"}
             {status.restoreDrill?.available
               ? ` · восстановление проверено: ${formatDate(status.restoreDrill.completedAt)}${status.restoreDrill.healthy ? "" : " (проверка устарела)"}`
               : " · полное восстановление ещё не проверялось"}

@@ -139,8 +139,9 @@ router.get('/backup/status', requirePermission(PERMISSIONS.LOGS_VIEW), (_req, re
     res.json({
       ...status,
       latest: status.latest ? {...status.latest, name: undefined} : null,
+      daily: {...status.daily, latest: status.daily?.latest ? {...status.daily.latest, name: undefined} : null},
       mirror: status.mirror?.latest
-        ? {...status.mirror, latest: {...status.mirror.latest, name: undefined}}
+        ? {...status.mirror, latest: {...status.mirror.latest, name: undefined}, daily: {...status.mirror.daily, latest: status.mirror.daily?.latest ? {...status.mirror.daily.latest, name: undefined} : null}}
         : status.mirror,
       restoreDrill: status.restoreDrill?.available
         ? {...status.restoreDrill, databaseName: undefined}

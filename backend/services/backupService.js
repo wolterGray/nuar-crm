@@ -190,29 +190,59 @@ const applyRetentionPolicy = (backupDir, {maxKeep = 14} = {}) => {
   };
 };
 
+// Keep independent daily history so a burst of deployments cannot evict it.
+const backupClass = (name) => /^nuar-crm-(?:daily|scheduled)-/.test(name) ? 'daily'
+  : /^nuar-crm-pre-(?:deploy|migration)-/.test(name) ? 'predeploy' : 'other';
+const backupDay = (file) => file.name.match(/^nuar-crm-(?:daily|scheduled)-(\d{4}-\d{2}-\d{2})/)?.[1]
+  || new Date(file.mtime).toISOString().slice(0, 10);
+const assertRetentionLimit = (value) => {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid backup retention count');
+};
+const getBackupRetentionLimits = (env = process.env) => {
+  const dailyDays = Number(env.BACKUP_DAILY_RETENTION_DAYS || 30);
+  const predeployCount = Number(env.BACKUP_PREDEPLOY_RETENTION_COUNT || env.BACKUP_RETENTION_COUNT || 14);
+  assertRetentionLimit(dailyDays);
+  assertRetentionLimit(predeployCount);
+  return {dailyDays, predeployCount};
+};
+const listBackupDumps = (backupDir) => fs.readdirSync(backupDir, {withFileTypes: true})
+  .filter((entry) => entry.isFile() && entry.name.startsWith('nuar-crm-') && entry.name.endsWith('.dump'))
+  .map(({name}) => {
+    const fullPath = path.join(backupDir, name);
+    const stat = fs.statSync(fullPath);
+    return {mtime: stat.mtime, name, path: fullPath, size: stat.size};
+  }).sort((a, b) => b.mtime.getTime() - a.mtime.getTime() || b.name.localeCompare(a.name));
+const applyTieredRetentionPolicy = (backupDir, limits = getBackupRetentionLimits()) => {
+  const {dailyDays, predeployCount} = limits;
+  assertRetentionLimit(dailyDays);
+  assertRetentionLimit(predeployCount);
+  if (!fs.existsSync(backupDir)) return {deleted: [], kept: []};
+  const files = listBackupDumps(backupDir);
+  const days = [...new Set(files.filter(f => backupClass(f.name) === 'daily').map(backupDay))].sort().reverse();
+  const protectedDays = new Set(days.slice(0, dailyDays));
+  const protectedDeploys = new Set(files.filter(f => backupClass(f.name) === 'predeploy').slice(0, predeployCount).map(f => f.name));
+  const deleted = [], kept = [];
+  for (const file of files) {
+    const kind = backupClass(file.name);
+    const protect = kind === 'daily' ? protectedDays.has(backupDay(file))
+      : kind === 'predeploy' ? protectedDeploys.has(file.name) : true;
+    if (protect) { kept.push(file.name); continue; }
+    try {
+      fs.unlinkSync(file.path);
+      deleted.push(file.name);
+      fs.rmSync(backupManifestPath(file.path), {force: true});
+    } catch (error) {
+      // A failure is visible to the backup job; do not claim retention succeeded.
+      throw new Error(`Failed to prune old backup ${file.name}: ${error.message}`, {cause:error});
+    }
+  }
+  return {deleted, kept};
+};
+
 /**
  * Returns latest backup health status.
  */
-const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30, verifyChecksum = false} = {}) => {
-  if (!fs.existsSync(backupDir)) {
-    return {available: false, count: 0, error: 'Backup directory does not exist'};
-  }
-
-  const files = fs
-    .readdirSync(backupDir)
-    .filter((f) => f.startsWith('nuar-crm-') && f.endsWith('.dump'))
-    .map((f) => {
-      const fullPath = path.join(backupDir, f);
-      const stat = fs.statSync(fullPath);
-      return {mtime: stat.mtime, name: f, path: fullPath, size: stat.size};
-    })
-    .sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
-
-  if (files.length === 0) {
-    return {available: false, count: 0, message: 'No backups found'};
-  }
-
-  const latest = files[0];
+const summarizeBackup = (latest, {now, staleAfterHours, verifyChecksum}) => {
   const headerCheck = validateDumpHeader(latest.path);
   const ageHours = Math.max(0, (now.getTime() - latest.mtime.getTime()) / (60 * 60 * 1000));
   let metadata = null;
@@ -222,30 +252,37 @@ const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30, ver
       metadata = readBackupManifest(latest.path);
       if (!metadata) validationError = 'Backup verification metadata is missing';
       else if (latest.size !== metadata.sizeBytes) validationError = 'Backup file size differs from verified size';
-      else if (verifyChecksum && fileSha256(latest.path) !== metadata.sha256) {
-        validationError = 'Backup SHA-256 differs from the verified checksum';
-      }
-    } catch (error) {
-      validationError = error.message;
-    }
+      else if (verifyChecksum && fileSha256(latest.path) !== metadata.sha256) validationError = 'Backup SHA-256 differs from the verified checksum';
+    } catch (error) { validationError = error.message; }
   }
-
   return {
-    available: true,
-    count: files.length,
-    healthy: !validationError && ageHours <= staleAfterHours,
-    latest: {
-      ageHours: Number(ageHours.toFixed(1)),
-      createdAt: latest.mtime.toISOString(),
-      entryCount: Number(metadata?.entryCount) || null,
-      isValid: !validationError,
-      isStale: ageHours > staleAfterHours,
-      name: latest.name,
-      sizeBytes: latest.size,
-      sizeFormatted: `${(latest.size / (1024 * 1024)).toFixed(2)} MB`,
-      validationError,
-    },
+    ageHours: Number(ageHours.toFixed(1)), createdAt: latest.mtime.toISOString(),
+    entryCount: Number(metadata?.entryCount) || null, isValid: !validationError,
+    isStale: ageHours > staleAfterHours, name: latest.name, sizeBytes: latest.size,
+    sizeFormatted: `${(latest.size / (1024 * 1024)).toFixed(2)} MB`, validationError,
+  };
+};
+const getBackupStatus = (backupDir, {now = new Date(), staleAfterHours = 30, verifyChecksum = false} = {}) => {
+  const limits = getBackupRetentionLimits();
+  const emptyDaily = {available: false, healthy: false, count: 0, days: 0, latest: null, targetDays: limits.dailyDays};
+  const empty = {available: false, count: 0, healthy: false, daily: emptyDaily, predeployCount: 0, predeployTarget: limits.predeployCount};
+  if (!fs.existsSync(backupDir)) return {...empty, error: 'Backup directory does not exist'};
+  const files = listBackupDumps(backupDir);
+  if (!files.length) return {...empty, message: 'No backups found'};
+  const options = {now, staleAfterHours, verifyChecksum};
+  const latest = summarizeBackup(files[0], options);
+  const dailyFiles = files.filter(f => backupClass(f.name) === 'daily');
+  const dailyLatest = !dailyFiles.length ? null : files[0].name === dailyFiles[0].name ? latest : summarizeBackup(dailyFiles[0], options);
+  return {
+    available: true, count: files.length, healthy: latest.isValid && !latest.isStale, latest,
     staleAfterHours,
+    daily: {
+      available: !!dailyLatest, healthy: !!dailyLatest?.isValid && !dailyLatest.isStale,
+      count: dailyFiles.length, days: new Set(dailyFiles.map(backupDay)).size,
+      latest: dailyLatest, targetDays: limits.dailyDays,
+    },
+    predeployCount: files.filter(f => backupClass(f.name) === 'predeploy').length,
+    predeployTarget: limits.predeployCount,
   };
 };
 
@@ -460,6 +497,8 @@ const decryptDumpFile = (sourcePath, destPath, secretKey) => {
 module.exports = {
   PGDUMP_MAGIC,
   applyRetentionPolicy,
+  applyTieredRetentionPolicy,
+  getBackupRetentionLimits,
   decryptDumpFile,
   fileSha256,
   encryptDumpFile,
