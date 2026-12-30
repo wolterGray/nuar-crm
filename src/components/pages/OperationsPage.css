@@ -928,3 +928,231 @@
   color: var(--color-text-muted);
 }
 
+
+/* The daily workspace is a mobile-only list, with optional weekly planning. */
+@media (max-width: 768px) {
+  .crm-shell .nuar-daily-work .operations-tabs-action-bar {
+    margin: 0;
+    border: 0;
+  }
+  .crm-shell .nuar-daily-work .operations-tabs-nav {
+    border: 0 !important;
+    border-bottom: 1px solid var(--color-border) !important;
+    background: transparent !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-radius: 0 !important;
+  }
+  .crm-shell .nuar-daily-work .operations-tabs-nav .operations-tab-btn {
+    flex: 1 0 auto !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: 44px !important;
+    font-size: 13px !important;
+    padding-inline: var(--space-2) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .crm-shell .nuar-daily-work .operations-tabs-nav .is-active {
+    color: var(--color-text) !important;
+  }
+  .crm-shell .nuar-daily-work .operations-tab-underline {
+    box-shadow: none;
+  }
+  .crm-shell .nuar-daily-work .operations-tab-badge { box-shadow: none; }
+  .nuar-daily-planner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .nuar-daily-date {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .crm-shell .nuar-daily-work .nuar-daily-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--color-text-muted);
+  }
+  .crm-shell .nuar-daily-work .nuar-daily-date-title {
+    min-height: 48px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .nuar-daily-date-title > span {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .nuar-daily-date-title > span > span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .nuar-daily-date-title strong {
+    color: var(--color-text);
+    font-size: 19px;
+    line-height: 1.15;
+    font-weight: 650;
+    white-space: normal;
+    text-align: center;
+  }
+  .nuar-daily-date-title small {
+    font-size: 12px;
+    color: var(--color-text-muted);
+    font-weight: 400;
+  }
+  .nuar-daily-date-title svg { color: var(--color-text-muted); flex-shrink: 0; }
+  .nuar-daily-today { align-self: center; margin-top: calc(-1 * var(--space-3)); min-height: 44px; }
+  .nuar-daily-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .nuar-daily-summary > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .nuar-daily-summary > div + div { border-left: 1px solid var(--color-border); }
+  .nuar-daily-summary strong { font-size: 23px; line-height: 1.2; color: var(--color-text); font-variant-numeric: tabular-nums; }
+  .nuar-daily-summary strong span { font-size: 14px; color: var(--color-text-muted); font-weight: 500; }
+  .nuar-daily-summary small {
+    color: var(--color-text-muted); font-size: 12px; line-height: 1.3;
+  }
+  .nuar-daily-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    gap: var(--space-2); align-items: center;
+  }
+  .nuar-daily-actions > button:first-child { min-height: 44px; width: 100%; }
+  .nuar-daily-groups { display: flex; flex-direction: column; gap: var(--space-2); }
+  .nuar-daily-group-heading {
+    display: flex; align-items: center; gap: var(--space-2);
+    margin: 0; color: var(--color-text); font-size: 15px; font-weight: 650;
+    min-height: 34px;
+  }
+  .nuar-daily-group-heading small { font-size: 12px; color: var(--color-text-muted); font-weight: 500; }
+  .nuar-daily-group.is-alert .nuar-daily-group-heading { color: var(--status-danger-text); }
+  .crm-shell .nuar-daily-work .nuar-daily-group-toggle {
+    justify-content: space-between; width: 100%; min-height: 44px;
+    padding: 0; background: transparent; border: 0; border-bottom: 1px solid var(--color-border);
+    border-radius: 0;
+  }
+  .nuar-daily-group-toggle > span { display: flex; width: 100%; justify-content: space-between; align-items: center; }
+  .nuar-daily-group-toggle svg { color: var(--color-text-muted); }
+  .nuar-daily-rows { display: flex; flex-direction: column; }
+  .crm-shell .nuar-daily-work .operations-linear-row.is-mobile-row {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--color-border) !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    opacity: 1 !important;
+  }
+  .nuar-daily-task-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: var(--space-1);
+    align-items: center;
+    min-height: 60px;
+    padding-block: var(--space-1);
+  }
+  .crm-shell .nuar-daily-work .nuar-daily-check {
+    height: 44px; width: 44px; min-height: 44px; min-width: 44px;
+    padding: 0; border: 0; background: transparent;
+  }
+  .nuar-daily-checkbox-mark {
+    display: grid; place-items: center;
+    width: 21px; height: 21px;
+    border: 1.5px solid var(--color-border-strong);
+    border-radius: var(--radius-pill); color: var(--color-success);
+  }
+  .nuar-daily-check.is-done .nuar-daily-checkbox-mark { border-color: var(--color-success); }
+  .crm-shell .nuar-daily-work .nuar-daily-task-open {
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: var(--space-1) 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+  .nuar-daily-task-open > span { min-width: 0; width: 100%; justify-content: flex-start; }
+  .nuar-daily-task-copy { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; white-space: normal; }
+  .nuar-daily-task-copy > strong { color: var(--color-text); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+  .is-completed .nuar-daily-task-copy > strong { text-decoration: line-through; color: var(--color-text-muted); }
+  .nuar-daily-star { color: var(--color-warning); }
+  .nuar-daily-task-meta { display: flex; flex-wrap: wrap; gap: var(--space-1); font-size: 12px; line-height: 1.3; color: var(--color-text-muted); }
+  .nuar-daily-task-meta > span { display: inline-flex; gap: var(--space-1); align-items: center; }
+  .nuar-daily-task-meta > span + span::before { content: "·"; }
+  .nuar-daily-urgent { color: var(--status-danger-text); }
+  .crm-shell .nuar-daily-work .nuar-daily-task-menu,
+  .crm-shell .nuar-daily-work .nuar-daily-task-menu .row-action-trigger {
+    display: grid; place-items: center; width: 44px !important;
+    min-width: 44px !important; height: 44px !important; min-height: 44px !important;
+    border: 0; box-shadow: none; background: transparent;
+  }
+  .nuar-daily-clear { margin: var(--space-2) 0; font-size: 13px; color: var(--color-text-muted); }
+  .nuar-daily-week { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-2); border-top: 1px solid var(--color-border); }
+  .crm-shell .nuar-daily-work .nuar-daily-week .operations-manage-tasks-btn { display: none; }
+  .crm-shell .nuar-daily-work .nuar-daily-week .operations-week-controls-row { grid-template-columns: minmax(0, 1fr) !important; }
+  .crm-shell .nuar-daily-work .nuar-daily-week .operations-week-nav-btn { min-height: 44px !important; width: 44px !important; min-width: 44px !important; }
+  .crm-shell .nuar-daily-work .nuar-daily-week .operations-week-nav-group { grid-template-columns: 44px minmax(0, 1fr) 44px !important; }
+  .nuar-daily-filters .operations-list-toolbar { display: flex !important; flex-direction: column; }
+  .nuar-daily-filters .operations-filter-menu { width: 100%; }
+  .nuar-daily-filters .operations-filter-summary { display: none !important; }
+  .crm-shell .nuar-daily-work .nuar-daily-filters .operations-filter-menu-content {
+    position: static !important; width: 100% !important; display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2);
+    border: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important;
+  }
+  .nuar-daily-filters .operations-filter-menu-content > :is(label, button) { grid-column: 1 / -1; min-height: 44px; }
+  .nuar-daily-filters select { width: 100%; min-width: 0; min-height: 44px; }
+  .nuar-daily-filter-info { display: flex; align-items: center; justify-content: space-between; color: var(--color-text-muted); font-size: 12px; }
+  .nuar-daily-filter-info button { min-height: 44px; }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer {
+    background: transparent !important; padding: var(--space-2) var(--space-3) var(--space-3) 44px !important;
+  }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-checklist {
+    border: 0; border-radius: 0; background: transparent; padding: 0;
+  }
+  .nuar-daily-rows .operations-linear-drawer-check-label { min-height: 44px; }
+  .nuar-daily-rows .operations-checklist-item-actions .row-action-trigger { width: 44px; min-height: 44px; }
+  .nuar-daily-planner .operations-day-empty-state { padding: var(--space-4); min-height: 0; }
+  .nuar-daily-planner .operations-day-empty-icon, .nuar-daily-planner .operations-day-empty-actions > button:last-child { display: none; }
+}
+@media (max-width: 768px) {
+  .crm-shell .nuar-daily-work .operations-tab-underline { display: block !important; height: 2px; }
+  .nuar-daily-task-meta { font-weight: 400; }
+  .nuar-daily-checkbox-mark { border-color: var(--color-text-faint); }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-note,
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-checklist-title,
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-meta {
+    color: var(--color-text-muted) !important;
+  }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-check-text { color: var(--color-text) !important; font-size: 13px !important; font-weight: 500; }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-check-item.is-checked .operations-linear-drawer-check-text { color: var(--color-text-muted) !important; }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-linear-drawer-check-item { border-radius: 0; border-bottom: 1px solid var(--color-border); background: transparent; padding: 0; }
+  .crm-shell .nuar-daily-work .nuar-daily-rows .operations-checklist-item-actions .row-action-trigger { background: transparent; border: 0; box-shadow: none; }
+}

@@ -8,6 +8,7 @@ import HintIcon from "../HintIcon.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import OperationsHistory from "../OperationsHistory.jsx";
+import MobileDailyPlanner from "./MobileDailyPlanner.jsx";
 import {getTaskHistoryEntries, getTaskRangeSummary} from "../../utils/taskHistory.js";
 import {RowActionsMenu} from "../RowActionMenuPortal.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
@@ -526,97 +527,31 @@ function HorizontalDayTaskCard({
       ].filter(Boolean).join(" ")}
     >
       {isMobileEffective ? (
-        <div
-          className="operations-m-task-card"
-          role="button"
-          tabIndex={0}
-          onClick={() => setExpanded((prev) => !prev)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setExpanded((prev) => !prev);
-            }
-          }}
-        >
-          {/* 1. Верхняя строка: Чекбокс, Статус/индикатор прогресса, Просрочено, Меню ··· */}
-          <div className="operations-m-task-top">
-            <div className="operations-m-task-top-left">
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={isDone}
-                aria-label={isDone ? "Вернуть задачу" : "Завершить задачу"}
-                className={`operations-m-checkbox ${isDone ? "is-checked" : ""}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onComplete(task);
-                }}
-              >
-                {isDone ? <AppIcon name="check" size="xs" /> : null}
-              </button>
-
-              {totalChecklistCount > 0 ? (
-                <span
-                  className={`operations-linear-checklist-badge ${doneChecklistCount === totalChecklistCount ? "is-complete" : ""}`}
-                  title={`Чек-лист: ${doneChecklistCount}/${totalChecklistCount}`}
-                >
-                  <AppIcon name="list" size="xs" />
-                  <span>{doneChecklistCount}/{totalChecklistCount}</span>
-                </span>
-              ) : null}
-
-              {isHighPriority ? (
-                <span className="operations-linear-priority-badge">Срочно</span>
-              ) : null}
-
-              {isLate && !isDone ? (
-                <span className="operations-linear-overdue-badge">Просрочено</span>
-              ) : null}
-            </div>
-
-            <div className="operations-m-task-top-right" onClick={(e) => e.stopPropagation()}>
-              <RowActionsMenu
-                className="operations-row-actions"
-                extraActions={rowMenuActions}
-                itemId={`htask-${task.id}`}
-                openMenuId={openMenuId}
-                setOpenMenuId={setOpenMenuId}
-                onDelete={() => onDelete(task)}
-                onEdit={() => onEdit(task)}
-                onView={() => onView(task)}
-              />
-            </div>
-          </div>
-
-          {/* 2. Основная часть: Название задачи на ВСЮ доступную ширину */}
-          <div className="operations-m-task-body">
-            {isPrimary ? (
-              <span className="operations-linear-primary-star" title="Главная задача дня">★</span>
-            ) : null}
-            <span className="operations-m-task-title">{task.title}</span>
-          </div>
-
-          {/* 3. Дополнительная информация: только существующие данные */}
-          {(areaLabel || (timeRangeText && timeRangeText !== "Без времени") || rawAssignee) ? (
-            <div className="operations-m-task-meta">
-              {areaLabel ? (
-                <span className={`operations-linear-category-tag area-pill-${areaId}`} title={`Категория: ${areaLabel}`}>
-                  {areaLabel}
-                </span>
-              ) : null}
-              {timeRangeText && timeRangeText !== "Без времени" ? (
-                <span className="operations-m-task-time">
-                  <AppIcon name="clock" size="xs" />
-                  <span>{timeRangeText}</span>
-                </span>
-              ) : null}
-              {rawAssignee ? (
-                <span className="operations-linear-assignee-tag">
-                  @{rawAssignee}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+        <div className="nuar-daily-task-row">
+          <Button variant="ghost" role="checkbox" aria-checked={isDone}
+            aria-label={isDone ? "Вернуть задачу" : "Завершить задачу"}
+            className={`nuar-daily-check${isDone ? " is-done" : ""}`} onClick={() => onComplete(task)}>
+            <span className="nuar-daily-checkbox-mark">{isDone && <AppIcon name="check" size="sm"/>}</span>
+          </Button>
+          <Button variant="ghost" className="nuar-daily-task-open" aria-expanded={expanded}
+            onClick={() => setExpanded(previous => !previous)}>
+            <span className="nuar-daily-task-copy">
+              <strong>{isPrimary && <span className="nuar-daily-star" title="Главная задача дня">★ </span>}{task.title}</strong>
+              <span className="nuar-daily-task-meta">
+                {taskDueDate !== selectedDate && <span>{formatDateShort(taskDueDate)}</span>}
+                {timeRangeText && timeRangeText !== "Без времени" && <span>{timeRangeText}</span>}
+                {areaLabel && <span>{areaLabel}</span>}
+                {rawAssignee && <span>{rawAssignee}</span>}
+                {totalChecklistCount > 0 && <span><AppIcon name="list" size="xs"/> {doneChecklistCount}/{totalChecklistCount}</span>}
+                {isHighPriority && !isDone && <span className="nuar-daily-urgent">Срочно</span>}
+                {isLate && !isDone && <span className="nuar-daily-urgent">Просрочено</span>}
+              </span>
+            </span>
+          </Button>
+          <RowActionsMenu className="nuar-daily-task-menu" extraActions={rowMenuActions}
+            itemId={`htask-${task.id}-${taskDueDate}`} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId}
+            onDelete={onDelete ? () => onDelete(task) : undefined}
+            onEdit={onEdit ? () => onEdit(task) : undefined} onView={() => onView(task)}/>
         </div>
       ) : (
         <div
@@ -1344,8 +1279,11 @@ function OperationsPage({
     () => expandTasksForRange(activeWorkTasks, weekStart, weekEnd),
     [activeWorkTasks, weekEnd, weekStart],
   );
+  const viewingTaskDate = viewingTask && getTaskDueDate(viewingTask);
+  const viewingTaskOccurrences = viewingTaskDate && (viewingTaskDate < weekStart || viewingTaskDate > weekEnd)
+    ? expandTasksForRange(activeWorkTasks, viewingTaskDate, viewingTaskDate) : weekTasksRaw;
   const currentViewingTask = viewingTask && viewingTask.type !== "note"
-    ? weekTasksRaw.find((task) => (
+    ? viewingTaskOccurrences.find((task) => (
       String(task.baseId ?? task.id) === String(viewingTask.baseId ?? viewingTask.id) &&
       getTaskDueDate(task) === getTaskDueDate(viewingTask)
     )) ?? viewingTask
@@ -1481,6 +1419,7 @@ function OperationsPage({
 
   const handleToggleWeekViewMode = (mode) => {
     setWeekViewMode(mode);
+    if (isMobile && mode === "workweek" && weekDays.slice(5).some(day => day.input === selectedDate)) setSelectedDate(weekDays[4].input);
   };
 
   const moveTaskWithUndo = async (task, nextDate) => {
@@ -1564,9 +1503,10 @@ function OperationsPage({
     return weekTasksRaw.filter((task) => weekendDates.includes(getTaskDueDate(task))).length;
   }, [weekDays, weekTasksRaw]);
 
+  const displayWeekMode = isMobile && weekDays.slice(5).some(day => day.input === selectedDate) ? "fullweek" : weekViewMode;
   const miniWeekDays = useMemo(() => {
-    return weekViewMode === "workweek" ? weekDays.slice(0, 5) : weekDays;
-  }, [weekDays, weekViewMode]);
+    return displayWeekMode === "workweek" ? weekDays.slice(0, 5) : weekDays;
+  }, [weekDays, displayWeekMode]);
 
   const selectedDayTasks = useMemo(() => {
     return weekTasks.filter((task) => getTaskDueDate(task) === selectedDate);
@@ -1594,109 +1534,8 @@ function OperationsPage({
     moveTaskWithUndo(task, date);
   };
 
-  return (
-    <section className={`operations-page operations-workspace ${isMobile ? "operations-page-mobile" : ""}`}>
-      {/* Top Title Bar */}
-      {isMobile && <MobileHeaderContent title={<>{isTemplateManager ? "Управление задачами" : "Работа"} <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." /></>}
-        leading={isTemplateManager ? <IconButton icon="chevronLeft" label="Вернуться к неделе" size="md" variant="ghost" onClick={() => setPlanMode("week")} /> : null} />}
-      <div className="operations-top-bar">
-        {!isMobile && <div className="operations-top-title-wrap">
-          {isTemplateManager ? (
-            <IconButton
-              className="operations-back-to-tasks-btn"
-              icon="chevronLeft"
-              label="Вернуться к неделе"
-              size="sm"
-              variant="secondary"
-              onClick={() => setPlanMode("week")}
-            />
-          ) : null}
-          <h1 className="operations-top-title">
-            {isTemplateManager ? "Управление задачами" : "Работа"}
-          </h1>
-          <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." />
-        </div>}
-        {!isTemplateManager ? (
-          <div className="operations-tabs-action-bar">
-            <nav aria-label="Разделы работы" className="operations-tabs-nav" ref={tabsNavRef}>
-              {canManageTasks ? (
-                <>
-                  <SegmentButton
-                    active={activeTab === "plan"}
-                    onClick={() => {
-                      setActiveTab("plan");
-                      setSelectedDate(getWarsawTodayInput());
-                    }}
-                  >
-                    Задачи
-                  </SegmentButton>
-                  <SegmentButton active={activeTab === "history"} onClick={() => setActiveTab("history")}>
-                    История
-                  </SegmentButton>
-                </>
-              ) : null}
-              <SegmentButton active={activeTab === "notes"} onClick={() => setActiveTab("notes")}>
-                Заметки
-              </SegmentButton>
-              <SegmentButton active={activeTab === "supplies"} onClick={() => setActiveTab("supplies")}>
-                Склад
-              </SegmentButton>
-              <SegmentButton
-                active={activeTab === "waitlist"}
-                badge={activeWaitlistCount > 0 ? activeWaitlistCount : null}
-                onClick={() => setActiveTab("waitlist")}
-              >
-                {isMobile ? "Очередь" : "Лист ожидания"}
-              </SegmentButton>
-            </nav>
-            {activeTab === "plan" ? <div className="operations-tabs-right">
-              <Button
-                className="operations-add-task-cta"
-                leftIcon="plus"
-                size="sm"
-                variant="primary"
-                onClick={() => onAddTask?.({dueDate: selectedDate})}
-              >
-                Добавить задачу
-              </Button>
-            </div> : null}
-          </div>
-        ) : null}
-        {!isMobile && <div className="operations-top-actions">
-          <PageNotificationsSlot />
-        </div>}
-      </div>
-
-      {activeTab === "plan" ? (
-        <div className="operations-plan-layout">
-          {!isTemplateManager && lowStockCount > 0 ? (
-            <button className="operations-stock-alert" type="button" onClick={() => setActiveTab("supplies")}>
-              <AppIcon name="packagePlus" size="sm" />
-              {lowStockCount} позиций склада требуют проверки
-            </button>
-          ) : null}
-
-          <section className="panel operations-planner-panel">
-            {isTemplateManager ? (
-              <>
-              <div className="operations-template-manager-head">
-                <div className="operations-template-manager-copy">
-                  <span>Настройка повторяющейся работы</span>
-                  <h2>Регулярные задачи</h2>
-                  <p>Здесь задаются дела, которые CRM автоматически показывает в нужные дни недели.</p>
-                </div>
-                <div className="operations-template-create-actions">
-                  <Button leftIcon="folder" size="sm" variant="secondary" onClick={() => {
-                    const areaLabel = window.prompt("Название нового направления")?.trim();
-                    if (!areaLabel) return;
-                    onAddTask?.({areaId: `custom-${Date.now()}`, areaLabel, taskKind: "daily"});
-                  }}>Новое направление</Button>
-                  <Button className="operations-add-template-btn" leftIcon="plus" size="sm" variant="primary" onClick={() => onAddTask?.({taskKind: "daily"})}>Новая регулярная задача</Button>
-                </div>
-              </div>
-              </>
-            ) : (
-              <div className="operations-task-commandbar">
+  const weekCommandBar = (
+<div className="operations-task-commandbar">
                 <div className="operations-week-switcher">
                   <div className="operations-week-nav-group">
                     <IconButton
@@ -1771,44 +1610,9 @@ function OperationsPage({
                   </Button>
                 </div>
               </div>
-            )}
-
-            {moveUndo ? (
-              <div className="operations-move-undo" role="status">
-                <span><strong>Задача перенесена</strong><small>{formatDateShort(moveUndo.from)} → {formatDateShort(moveUndo.to)}</small></span>
-                {moveUndo.moveKey ? <Button size="sm" variant="ghost" onClick={undoTaskMove}>Отменить</Button> : null}
-                <IconButton icon="x" label="Скрыть" size="sm" variant="ghost" onClick={() => setMoveUndo(null)} />
-              </div>
-            ) : null}
-
-            {planMode === "templates" ? (
-              <div className="operations-template-summary">
-                <div><span><strong>{taskTemplates.length}</strong> регулярных задач</span><span>Изменения применяются к будущим дням; история выполнений сохраняется</span></div>
-                <div className="operations-template-summary-actions">
-                  <label className="operations-template-select-all"><Checkbox disabled={!onBulkDeleteTasks} checked={taskTemplates.length > 0 && selectedTemplates.length === taskTemplates.length} onChange={(event) => setTemplatesSelected(taskTemplates, event.target.checked)} /><span>Выбрать все</span></label>
-                  <label className="operations-template-archive-toggle"><Checkbox checked={showArchivedTemplates} onChange={(event) => setShowArchivedTemplates(event.target.checked)} /><span>Показать архив</span></label>
-                  {onBulkDeleteTasks && selectedTemplates.length ? <Button leftIcon="trash" loading={deletingTemplates} size="sm" variant="danger" onClick={deleteSelectedTemplates}>Удалить ({selectedTemplates.length})</Button> : null}
-                </div>
-              </div>
-            ) : (
-              <div className="operations-workday-summary">
-                <div className="operations-summary-stats">
-                  <span><strong>{weekStats.planned}</strong> {formatTaskNounRu(weekStats.planned)}</span>
-                  <span><strong>{weekStats.completed}</strong> выполнено</span>
-                  <span className={overdueTasks.length ? "is-alert" : ""}>
-                    <strong>{overdueTasks.length}</strong> {overdueTasks.length === 1 ? "просрочена" : "просрочено"}
-                  </span>
-                </div>
-                <div className="operations-summary-progress-wrap">
-                  <span className="operations-summary-progress">
-                    <i style={{width: `${weekStats.progress}%`}} />
-                  </span>
-                  <b>{weekStats.progress}%</b>
-                </div>
-              </div>
-            )}
-
-            <section className="operations-list-toolbar">
+  );
+  const filterToolbar = (
+<section className="operations-list-toolbar">
               <div className="operations-task-search">
                 <AppIcon name="search" size="sm" className="operations-task-search-icon" />
                 <Input
@@ -1828,7 +1632,7 @@ function OperationsPage({
                   />
                 ) : null}
               </div>
-              <details className="operations-filter-menu">
+              <details className="operations-filter-menu" open={isMobile && !isTemplateManager ? true : undefined}>
                 <summary className="operations-filter-summary">
                   <AppIcon name="sliders" size="xs" />
                   <span>Фильтры</span>
@@ -1860,6 +1664,192 @@ function OperationsPage({
                 </div>
               </details>
             </section>
+  );
+  const weekDayStrip = (
+<div className={`operations-mini-week-bar mode-${displayWeekMode}`} role="tablist" aria-label="Дни недели">
+                    {miniWeekDays.map((day) => (
+                      <MiniWeekDayTab
+                        day={day}
+                        isCurrentDay={day.input === today}
+                        isPastDay={compareInputDates(day.input, today) < 0}
+                        isSelected={day.input === selectedDate}
+                        key={day.input}
+                        onClick={setSelectedDate}
+                        tasks={weekTasksRaw.filter((task) => getTaskDueDate(task) === day.input)}
+                      />
+                    ))}
+                  </div>
+  );
+  const emptyDayContent = (
+<div className="operations-day-empty-state">
+                          <div className="operations-day-empty-icon">
+                            <AppIcon name="calendar" size="lg" />
+                          </div>
+                          <h3>{allSelectedDayTasksCount ? `Задачи скрыты фильтрами (${allSelectedDayTasksCount})` : "На этот день задач нет"}</h3>
+                          <p>
+                            {allSelectedDayTasksCount
+                              ? "Попробуйте сбросить фильтры или очистить поисковый запрос, чтобы увидеть задачи."
+                              : "Спланируйте важные дела студии или добавьте регулярную задачу на этот день."}
+                          </p>
+                          <div className="operations-day-empty-actions">
+                            {allSelectedDayTasksCount ? (
+                              <Button size="sm" variant="secondary" onClick={resetFilters}>
+                                Показать все задачи
+                              </Button>
+                            ) : null}
+                            <Button
+                              leftIcon="plus"
+                              size="sm"
+                              variant="primary"
+                              onClick={() => onAddTask?.({dueDate: selectedDate})}
+                            >
+                              Новая задача
+                            </Button>
+                          </div>
+                        </div>
+  );
+
+  return (
+    <section className={`operations-page operations-workspace ${isMobile ? "operations-page-mobile nuar-daily-work" : ""}`}>
+      {/* Top Title Bar */}
+      {isMobile && <MobileHeaderContent title={<>{isTemplateManager ? "Управление задачами" : "Работа"} <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." /></>}
+        leading={isTemplateManager ? <IconButton icon="chevronLeft" label="Вернуться к неделе" size="md" variant="ghost" onClick={() => setPlanMode("week")} /> : null} />}
+      <div className="operations-top-bar">
+        {!isMobile && <div className="operations-top-title-wrap">
+          {isTemplateManager ? (
+            <IconButton
+              className="operations-back-to-tasks-btn"
+              icon="chevronLeft"
+              label="Вернуться к неделе"
+              size="sm"
+              variant="secondary"
+              onClick={() => setPlanMode("week")}
+            />
+          ) : null}
+          <h1 className="operations-top-title">
+            {isTemplateManager ? "Управление задачами" : "Работа"}
+          </h1>
+          <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." />
+        </div>}
+        {!isTemplateManager ? (
+          <div className="operations-tabs-action-bar">
+            <nav aria-label="Разделы работы" className="operations-tabs-nav" ref={tabsNavRef}>
+              {canManageTasks ? (
+                <>
+                  <SegmentButton
+                    active={activeTab === "plan"}
+                    onClick={() => {
+                      setActiveTab("plan");
+                      setSelectedDate(getWarsawTodayInput());
+                    }}
+                  >
+                    Задачи
+                  </SegmentButton>
+                  <SegmentButton active={activeTab === "history"} onClick={() => setActiveTab("history")}>
+                    История
+                  </SegmentButton>
+                </>
+              ) : null}
+              <SegmentButton active={activeTab === "notes"} onClick={() => setActiveTab("notes")}>
+                Заметки
+              </SegmentButton>
+              <SegmentButton active={activeTab === "supplies"} onClick={() => setActiveTab("supplies")}>
+                Склад
+              </SegmentButton>
+              <SegmentButton
+                active={activeTab === "waitlist"}
+                badge={activeWaitlistCount > 0 ? activeWaitlistCount : null}
+                onClick={() => setActiveTab("waitlist")}
+              >
+                {isMobile ? "Очередь" : "Лист ожидания"}
+              </SegmentButton>
+            </nav>
+            {activeTab === "plan" && !isMobile ? <div className="operations-tabs-right">
+              <Button
+                className="operations-add-task-cta"
+                leftIcon="plus"
+                size="sm"
+                variant="primary"
+                onClick={() => onAddTask?.({dueDate: selectedDate})}
+              >
+                Добавить задачу
+              </Button>
+            </div> : null}
+          </div>
+        ) : null}
+        {!isMobile && <div className="operations-top-actions">
+          <PageNotificationsSlot />
+        </div>}
+      </div>
+
+      {activeTab === "plan" ? (
+        <div className="operations-plan-layout">
+          {!isTemplateManager && lowStockCount > 0 ? (
+            <button className="operations-stock-alert" type="button" onClick={() => setActiveTab("supplies")}>
+              <AppIcon name="packagePlus" size="sm" />
+              {lowStockCount} позиций склада требуют проверки
+            </button>
+          ) : null}
+
+          <section className="panel operations-planner-panel">
+            {isTemplateManager ? (
+              <>
+              <div className="operations-template-manager-head">
+                <div className="operations-template-manager-copy">
+                  <span>Настройка повторяющейся работы</span>
+                  <h2>Регулярные задачи</h2>
+                  <p>Здесь задаются дела, которые CRM автоматически показывает в нужные дни недели.</p>
+                </div>
+                <div className="operations-template-create-actions">
+                  <Button leftIcon="folder" size="sm" variant="secondary" onClick={() => {
+                    const areaLabel = window.prompt("Название нового направления")?.trim();
+                    if (!areaLabel) return;
+                    onAddTask?.({areaId: `custom-${Date.now()}`, areaLabel, taskKind: "daily"});
+                  }}>Новое направление</Button>
+                  <Button className="operations-add-template-btn" leftIcon="plus" size="sm" variant="primary" onClick={() => onAddTask?.({taskKind: "daily"})}>Новая регулярная задача</Button>
+                </div>
+              </div>
+              </>
+            ) : (
+              !isMobile ? weekCommandBar : null
+            )}
+
+            {moveUndo ? (
+              <div className="operations-move-undo" role="status">
+                <span><strong>Задача перенесена</strong><small>{formatDateShort(moveUndo.from)} → {formatDateShort(moveUndo.to)}</small></span>
+                {moveUndo.moveKey ? <Button size="sm" variant="ghost" onClick={undoTaskMove}>Отменить</Button> : null}
+                <IconButton icon="x" label="Скрыть" size="sm" variant="ghost" onClick={() => setMoveUndo(null)} />
+              </div>
+            ) : null}
+
+            {planMode === "templates" ? (
+              <div className="operations-template-summary">
+                <div><span><strong>{taskTemplates.length}</strong> регулярных задач</span><span>Изменения применяются к будущим дням; история выполнений сохраняется</span></div>
+                <div className="operations-template-summary-actions">
+                  <label className="operations-template-select-all"><Checkbox disabled={!onBulkDeleteTasks} checked={taskTemplates.length > 0 && selectedTemplates.length === taskTemplates.length} onChange={(event) => setTemplatesSelected(taskTemplates, event.target.checked)} /><span>Выбрать все</span></label>
+                  <label className="operations-template-archive-toggle"><Checkbox checked={showArchivedTemplates} onChange={(event) => setShowArchivedTemplates(event.target.checked)} /><span>Показать архив</span></label>
+                  {onBulkDeleteTasks && selectedTemplates.length ? <Button leftIcon="trash" loading={deletingTemplates} size="sm" variant="danger" onClick={deleteSelectedTemplates}>Удалить ({selectedTemplates.length})</Button> : null}
+                </div>
+              </div>
+            ) : !isMobile ? (
+              <div className="operations-workday-summary">
+                <div className="operations-summary-stats">
+                  <span><strong>{weekStats.planned}</strong> {formatTaskNounRu(weekStats.planned)}</span>
+                  <span><strong>{weekStats.completed}</strong> выполнено</span>
+                  <span className={overdueTasks.length ? "is-alert" : ""}>
+                    <strong>{overdueTasks.length}</strong> {overdueTasks.length === 1 ? "просрочена" : "просрочено"}
+                  </span>
+                </div>
+                <div className="operations-summary-progress-wrap">
+                  <span className="operations-summary-progress">
+                    <i style={{width: `${weekStats.progress}%`}} />
+                  </span>
+                  <b>{weekStats.progress}%</b>
+                </div>
+              </div>
+            ) : null}
+
+            {(!isMobile || isTemplateManager) && filterToolbar}
 
             {planMode === "templates" ? (
               <section className="operations-template-list" aria-label="Регулярные задачи по направлениям">
@@ -1898,20 +1888,17 @@ function OperationsPage({
               </section>
             ) : (
               <DndContext collisionDetection={pointerWithin} sensors={kanbanSensors} onDragEnd={handleKanbanDragEnd}>
-                <div className="operations-linear-container">
-                  <div className={`operations-mini-week-bar mode-${weekViewMode}`} role="tablist" aria-label="Дни недели">
-                    {miniWeekDays.map((day) => (
-                      <MiniWeekDayTab
-                        day={day}
-                        isCurrentDay={day.input === today}
-                        isPastDay={compareInputDates(day.input, today) < 0}
-                        isSelected={day.input === selectedDate}
-                        key={day.input}
-                        onClick={setSelectedDate}
-                        tasks={weekTasksRaw.filter((task) => getTaskDueDate(task) === day.input)}
-                      />
-                    ))}
-                  </div>
+                {isMobile ? <MobileDailyPlanner
+                  dateTitle={formatDayFullTitle(selectedDate)} selectedDate={selectedDate} today={today}
+                  selectedDayStats={selectedDayStats} overdueTasks={overdueTasks} selectedTasks={selectedDayTasks}
+                  filterCount={activeFilterCount} onChangeDay={offset => setSelectedDate(addDays(selectedDate, offset))}
+                  onToday={() => setSelectedDate(today)} onAddTask={() => onAddTask?.({dueDate: selectedDate})}
+                  onOpenTemplates={() => setPlanMode("templates")} onResetFilters={resetFilters}
+                  weekControls={<>{weekCommandBar}{weekDayStrip}</>} filterControls={filterToolbar}
+                  renderTask={task => <DraggableHorizontalTaskCard cardProps={cardProps} key={`${task.id}-${getTaskDueDate(task)}`} task={task}/>}
+                  emptyContent={emptyDayContent}
+                /> : <div className="operations-linear-container">
+                  {weekDayStrip}
 
                   <section className="operations-day-focus-view">
                     <header className="operations-day-focus-header">
@@ -1939,36 +1926,11 @@ function OperationsPage({
                         />
                       ))}
                       {!selectedDayTasks.length ? (
-                        <div className="operations-day-empty-state">
-                          <div className="operations-day-empty-icon">
-                            <AppIcon name="calendar" size="lg" />
-                          </div>
-                          <h3>{allSelectedDayTasksCount ? `Задачи скрыты фильтрами (${allSelectedDayTasksCount})` : "На этот день задач нет"}</h3>
-                          <p>
-                            {allSelectedDayTasksCount
-                              ? "Попробуйте сбросить фильтры или очистить поисковый запрос, чтобы увидеть задачи."
-                              : "Спланируйте важные дела студии или добавьте регулярную задачу на этот день."}
-                          </p>
-                          <div className="operations-day-empty-actions">
-                            {allSelectedDayTasksCount ? (
-                              <Button size="sm" variant="secondary" onClick={resetFilters}>
-                                Показать все задачи
-                              </Button>
-                            ) : null}
-                            <Button
-                              leftIcon="plus"
-                              size="sm"
-                              variant="primary"
-                              onClick={() => onAddTask?.({dueDate: selectedDate})}
-                            >
-                              Новая задача
-                            </Button>
-                          </div>
-                        </div>
+                        emptyDayContent
                       ) : null}
                     </div>
                   </section>
-                </div>
+                </div>}
               </DndContext>
             )}
 
