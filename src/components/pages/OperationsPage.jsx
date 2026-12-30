@@ -6,6 +6,7 @@ import WaitlistPanel from "../WaitlistPanel.jsx";
 import NotionNotesWorkspace from "../NotionNotesWorkspace.jsx";
 import HintIcon from "../HintIcon.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import OperationsHistory from "../OperationsHistory.jsx";
 import {getTaskHistoryEntries, getTaskRangeSummary} from "../../utils/taskHistory.js";
 import {RowActionsMenu} from "../RowActionMenuPortal.jsx";
@@ -1596,8 +1597,10 @@ function OperationsPage({
   return (
     <section className={`operations-page operations-workspace ${isMobile ? "operations-page-mobile" : ""}`}>
       {/* Top Title Bar */}
+      {isMobile && <MobileHeaderContent title={<>{isTemplateManager ? "Управление задачами" : "Работа"} <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." /></>}
+        leading={isTemplateManager ? <IconButton icon="chevronLeft" label="Вернуться к неделе" size="md" variant="ghost" onClick={() => setPlanMode("week")} /> : null} />}
       <div className="operations-top-bar">
-        <div className="operations-top-title-wrap">
+        {!isMobile && <div className="operations-top-title-wrap">
           {isTemplateManager ? (
             <IconButton
               className="operations-back-to-tasks-btn"
@@ -1612,7 +1615,7 @@ function OperationsPage({
             {isTemplateManager ? "Управление задачами" : "Работа"}
           </h1>
           <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." />
-        </div>
+        </div>}
         {!isTemplateManager ? (
           <div className="operations-tabs-action-bar">
             <nav aria-label="Разделы работы" className="operations-tabs-nav" ref={tabsNavRef}>
@@ -1659,9 +1662,9 @@ function OperationsPage({
             </div> : null}
           </div>
         ) : null}
-        <div className="operations-top-actions">
+        {!isMobile && <div className="operations-top-actions">
           <PageNotificationsSlot />
-        </div>
+        </div>}
       </div>
 
       {activeTab === "plan" ? (

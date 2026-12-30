@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import HintIcon from "../HintIcon.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
@@ -13,24 +14,11 @@ export default function PageHeader({
 }) {
   const {isMobile} = useBreakpoint();
 
-  if (isMobile) {
-    return (
-      <header className={clsx("mobile-ui-page-header", className)}>
-        <div className="mobile-ui-page-header-row">
-          <div className="mobile-ui-page-header-copy">
-            <h1 className="mobile-ui-page-header-title">
-              {title}
-              {description && <HintIcon>{description}</HintIcon>}
-            </h1>
-          </div>
-          <div className="mobile-ui-page-header-trailing">
-            {headerActions}
-            {showNotifications && <PageNotificationsSlot />}
-          </div>
-        </div>
-        {actions && <div className="mobile-ui-page-header-actions">{actions}</div>}
-      </header>
-    );
+  if (isMobile && showNotifications) {
+    return <>
+      <MobileHeaderContent title={<>{title}{description && <HintIcon>{description}</HintIcon>}</>} action={headerActions} />
+      {actions && <div className={clsx("mobile-ui-page-header-actions", className)}>{actions}</div>}
+    </>;
   }
 
   return (

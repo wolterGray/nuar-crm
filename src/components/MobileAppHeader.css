@@ -1,0 +1,119 @@
+@media (max-width: 768px) {
+  /* Single geometry contract: safe area + 10px, 16px horizontal gutters,
+     a 44px shared row. The count never changes the bell's anchor. */
+  /* Legacy clients CSS put 8px padding on the whole main element.
+     Keep that page content inset, but never move the shared header. */
+  .crm-shell .content.app-shell-content:has(> .mobile-layout.has-mobile-app-header) {
+    padding-inline: 0 !important;
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header > .mobile-page-container:is([data-mobile-page="today"], [data-mobile-page="clients"]) {
+    padding-inline: 16px !important;
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header {
+    --nuarr-mobile-header-height: calc(var(--mobile-safe-top, 0px) + 66px);
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header > .nuarr-mobile-app-header {
+    position: sticky;
+    top: 0;
+    z-index: 45;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: var(--nuarr-mobile-header-height);
+    padding: calc(var(--mobile-safe-top, 0px) + 10px) 16px 12px;
+    background: var(--color-page);
+    color: var(--color-text);
+  }
+  .nuarr-mobile-header-main,
+  .nuarr-mobile-header-content {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    width: 100%;
+  }
+  .nuarr-mobile-header-content:empty,
+  .nuarr-mobile-header-content:not(:empty) + .nuarr-mobile-header-fallback {
+    display: none;
+  }
+  .nuarr-mobile-header-copy { position: relative; flex: 1; min-width: 0; }
+  .nuarr-mobile-app-header :is(h1, .nuarr-mobile-header-fallback) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: clamp(20px, 5.7vw, 25px);
+    line-height: 1.12;
+    font-weight: 750;
+    margin: 0;
+    min-width: 0;
+    color: var(--color-text);
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .nuarr-mobile-header-subtitle {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    line-height: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nuarr-mobile-header-action {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 4px;
+    min-height: 44px;
+  }
+  .nuarr-mobile-header-action > button,
+  .nuarr-mobile-header-action > label {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+  .nuarr-mobile-app-header .nuarr-mobile-header-date {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .nuarr-mobile-header-date input,
+  .nuarr-mobile-header-date input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .nuarr-mobile-header-date:focus-within {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+    border-radius: 12px;
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header > .mobile-page-container {
+    padding-top: 0 !important;
+    min-height: calc(100% - var(--nuarr-mobile-header-height));
+  }
+  .crm-shell .mobile-layout.has-mobile-app-header .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar {
+    height: calc(100dvh - var(--nuarr-mobile-header-height) - var(--mobile-nav-total));
+    max-height: none;
+  }
+  .crm-shell .mobile-page-container[data-mobile-page="calendar"] .nuar-calendar-mobile-header.is-below-app-header {
+    grid-template-columns: 44px minmax(0, 1fr);
+    padding-inline: 16px;
+  }
+}

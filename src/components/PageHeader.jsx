@@ -1,5 +1,7 @@
 import {PageNotificationsSlot} from "./PageNotifications.jsx";
 import HintIcon from "./HintIcon.jsx";
+import {MobileHeaderContent} from "./MobileAppHeader.jsx";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {AppIcon} from "./ui/index.js";
 
 export default function PageHeader({
@@ -14,6 +16,17 @@ export default function PageHeader({
   showNotifications = true,
   title,
 }) {
+  const {isMobile} = useBreakpoint();
+  if (isMobile && showNotifications) {
+    return <>
+      <MobileHeaderContent title={<>{title}{description ? <HintIcon>{description}</HintIcon> : null}</>}
+        subtitle={collapsedMeta} action={headerActions} />
+      {actions || children ? <div className={`page-header-unified ${className}`.trim()}>
+        {actions ? <div className="page-header-unified-actions page-actions">{actions}</div> : null}
+        {children}
+      </div> : null}
+    </>;
+  }
   const notifications = showNotifications ? <PageNotificationsSlot /> : null;
 
   const headerBody = (

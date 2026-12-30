@@ -1,3 +1,5 @@
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
+import {useBreakpoint} from "../../hooks/useBreakpoint.js";
 import {useCallback, useEffect, useMemo, useState} from "react";
 import {fetchPayrollRecords, fetchPayrollSummary} from "../../api/financial.js";
 import {isPackageVisit} from "../../utils/finance.js";
@@ -23,6 +25,7 @@ export default function MyEarningsPage({
   visits = [],
   pushNotification,
 }) {
+  const {isMobile} = useBreakpoint();
   const [loading, setLoading] = useState(true);
   const [payrollRecords, setPayrollRecords] = useState([]);
   const [summaryData, setSummaryData] = useState(null);
@@ -171,14 +174,14 @@ export default function MyEarningsPage({
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-border-soft">
         <div>
-          <div className="flex items-center gap-2">
+          {isMobile ? <MobileHeaderContent title="Мой расчёт" subtitle={employeeName} /> : <div className="flex items-center gap-2">
             <h1 className="text-xl md:text-2xl font-bold text-text-main m-0">
               Мой расчёт
             </h1>
             <Badge variant="neutral" size="sm">
               {employeeName}
             </Badge>
-          </div>
+          </div>}
           <p className="text-xs text-text-muted mt-1 m-0">
             Личные комиссии за визиты и история выплат ({currentPeriod.startDate} — {currentPeriod.endDate})
           </p>

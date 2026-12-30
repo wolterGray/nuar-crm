@@ -1,3 +1,4 @@
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import {useMemo, useRef, useState} from "react";
 import "./MessageTemplatesPage.css";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
@@ -567,7 +568,8 @@ function MessageTemplatesPage({
     <section className="templates-workspace nuar-templates" aria-label="Шаблоны сообщений">
       {/* 1. Header Bar */}
       <header className="templates-top-bar">
-        <div className="templates-top-title-wrap">
+        {isMobile ? <MobileHeaderContent title="Шаблоны"
+          leading={mobilePane === "workspace" ? <Button size="sm" variant="ghost" leftIcon="chevronLeft" aria-label="К списку" onClick={() => setMobilePane("list")} /> : null} /> : <div className="templates-top-title-wrap">
           <div className="templates-top-title-row">
             <h1 className="templates-top-title">Шаблоны</h1>
             {isMobile && mobilePane === "workspace" ? (
@@ -579,7 +581,7 @@ function MessageTemplatesPage({
           <p className="templates-top-subtitle">
             Быстрые ответы и шаблоны сообщений для массажной студии Nuarr
           </p>
-        </div>
+        </div>}
 
         <div className="templates-top-actions">
           {/* Search */}

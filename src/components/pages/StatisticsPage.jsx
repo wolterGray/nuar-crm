@@ -30,7 +30,7 @@ import {buildOperatingResultRows, getPaymentQualitySignals} from "../../utils/fi
 import {buildClientAppointmentRecords, getClientPeriodActivity} from "../../utils/clientLifecycle.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import PageHeader from "../PageHeader.jsx";
-import {PageNotificationsSlot} from "../PageNotifications.jsx";
+import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import {exportRowsToExcel} from "../../utils/exportExcel.js";
 import AppIcon from "../ui/AppIcon.jsx";
 import {Button, Input, Select} from "../ui/index.js";
@@ -1172,13 +1172,7 @@ function StatisticsPage({
   if (isMobile) {
     return (
       <section className="statistics-page statistics-page-mobile nuar-statistics flex flex-col h-full w-full min-h-0 overflow-hidden bg-background text-foreground">
-        <header className="statistics-mobile-header">
-          <h1>Статистика</h1>
-          <div className="statistics-mobile-header-actions">
-            {exportButton}
-            <PageNotificationsSlot />
-          </div>
-        </header>
+        <MobileHeaderContent title="Статистика" action={exportButton} />
 
         <div className="statistics-mobile-scroll flex-1 min-h-0 overflow-y-auto px-4 space-y-4 select-none pr-1 scrollbar-thin">
           <StatisticsFilters
