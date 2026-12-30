@@ -1,3 +1,4 @@
+import { getEntryMasters } from "../../utils/parallelVisits.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageNotificationsSlot } from "../PageNotifications.jsx";
 import { buildTodayDashboard } from "../../utils/todayDashboard.js";
@@ -82,15 +83,13 @@ function TodayReferenceBoard({
     () =>
       Array.from(
         new Set(
-          dashboard.todayVisits
-            .map((entry) => String(entry.master ?? "").trim())
-            .filter(Boolean),
+          dashboard.todayVisits.flatMap(getEntryMasters),
         ),
       ),
     [dashboard.todayVisits],
   );
   const filteredVisits = selectedEmployees.length
-    ? dashboard.todayVisits.filter((entry) => selectedEmployees.includes(entry.master))
+    ? dashboard.todayVisits.filter((entry) => getEntryMasters(entry).some((master) => selectedEmployees.includes(master)))
     : dashboard.todayVisits;
   const getVisitId = (entry) => entry.id ?? `${entry.time}-${entry.client}`;
   const visitToneById = useMemo(

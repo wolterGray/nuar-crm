@@ -1,4 +1,7 @@
 import {getEmployeeShiftForDate, isEmployeeAvailableOnDate} from "./employeeAvailability.js";
+import {isSameAppDay} from "./dateUtils.js";
+import {isEntryForMaster} from "./parallelVisits.js";
+import {getCalendarOccupiedInterval, isCalendarOccupyingEntry} from "./calendarOccupancy.js";
 
 const toMinutes = (time) => {
   const [hours, minutes] = String(time ?? "00:00").split(":").map(Number);
@@ -81,15 +84,14 @@ export const buildTodayFreeSlots = ({
     const occupied = calendarEntries
       .filter(
         (entry) =>
-          entry.kind === "visit" &&
-          entry.date === today &&
-          entry.master === master &&
-          !["cancelled", "no_show"].includes(String(entry.status ?? "")),
+          isCalendarOccupyingEntry(entry) &&
+          isSameAppDay(entry.date, today) &&
+          isEntryForMaster(entry, master),
       )
-      .map((entry) => ({
-        start: toMinutes(entry.time),
-        end: toMinutes(entry.time) + Math.max(Number(entry.duration) || 0, slotMinutes),
-      }));
+      .map((entry) => getCalendarOccupiedInterval(entry, slotMinutes))
+      .filter(Boolean)
+      .map(({start, end}) => ({start: Math.max(start, windowStart), end: Math.min(end, windowEnd)}))
+      .filter(({start, end}) => end > start);
 
     const merged = mergeIntervals(occupied);
     let cursor = windowStart;
