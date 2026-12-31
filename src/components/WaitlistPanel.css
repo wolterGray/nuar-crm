@@ -990,3 +990,78 @@
 }
 .waitlist-tab-mobile {display:none;}
 @media (max-width:768px) {.waitlist-tab-desktop {display:none;}.waitlist-tab-mobile {display:inline;}}
+
+/* Mobile queue: concise status tabs and flat request rows; desktop unchanged. */
+@media(max-width:768px){
+  .nuar-mobile-queue {gap:var(--space-3);}
+  .nuar-queue-toolbar {display:grid;gap:var(--space-3);min-width:0;}
+  .nuar-queue-add-row {display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:var(--space-2);}
+  .nuar-queue-add-row>button:first-child {min-height:44px;width:100%;}
+  .nuar-queue-add-row>button:last-child,.nuar-queue-search>button {height:44px;width:44px;min-height:44px;min-width:44px;background:transparent;border:0;box-shadow:none;}
+  .nuar-queue-extra {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--color-border);}
+  .nuar-queue-extra>button {min-height:44px;min-width:0;font-size:13px;}
+  .nuar-queue-extra>button[aria-pressed=true] {color:var(--color-accent);}
+  .nuar-queue-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--color-border);}
+  .nuar-queue-tabs button {min-height:44px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--color-text-muted);font-size:13px;font-weight:550;cursor:pointer;min-width:0;}
+  .nuar-queue-tabs .is-active {border-bottom-color:var(--color-accent);color:var(--color-text);}
+  .nuar-queue-tabs small {margin-left:3px;color:var(--color-text-faint);font-size:11px;}
+  .nuar-queue-selected {display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);color:var(--color-text-muted);font-size:13px;}
+  .nuar-queue-selected button {min-height:44px;}
+  .nuar-queue-search {display:flex;position:relative;align-items:center;min-width:0;}
+  .nuar-queue-search>svg {position:absolute;left:var(--space-3);pointer-events:none;color:var(--color-text-muted);}
+  .mobile-page-container .nuar-queue-search input {min-height:44px;padding-inline:38px 44px!important;}
+  .nuar-queue-search input::-webkit-search-cancel-button {display:none;}
+  .nuar-queue-search>button {position:absolute;right:0;}
+  .nuar-mobile-queue .waitlist-cards-list {gap:0;}
+  .nuar-queue-row {padding:var(--space-3) 0;border-bottom:1px solid var(--color-border);min-width:0;}
+  .nuar-queue-details {display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,auto);gap:var(--space-2) var(--space-3);width:100%;text-align:left;background:transparent;color:var(--color-text);border:0;cursor:pointer;min-height:44px;}
+  .nuar-queue-name,.nuar-queue-appointment {display:grid;gap:var(--space-1);min-width:0;}
+  .nuar-queue-name strong {font-size:16px;line-height:1.35;overflow-wrap:anywhere;font-weight:650;}
+  .nuar-queue-name small,.nuar-queue-appointment span {font-size:12px;color:var(--color-text-muted);line-height:1.35;overflow-wrap:anywhere;}
+  .nuar-queue-appointment strong {font-size:13px;line-height:1.35;overflow-wrap:anywhere;font-weight:600;}
+  .nuar-queue-status {display:flex;align-items:center;justify-content:flex-end;align-self:start;gap:5px;font-size:12px;line-height:1.3;color:var(--color-text-muted);white-space:nowrap;padding-top:4px;}
+  .nuar-queue-status i {width:6px;height:6px;flex-shrink:0;border-radius:50%;background:currentColor;}
+  .nuar-queue-status.is-info {color:var(--color-info);}
+  .nuar-queue-status.is-warning,.nuar-queue-urgency.is-warning {color:var(--color-warning);}
+  .nuar-queue-status.is-success {color:var(--color-success);}
+  .nuar-queue-urgency.is-danger {color:var(--color-error);}
+  .nuar-queue-price {display:grid;justify-items:end;align-content:space-between;gap:var(--space-1);color:var(--color-text-muted);}
+  .nuar-queue-price strong {color:var(--color-text);font-size:16px;font-weight:650;line-height:1.25;font-variant-numeric:tabular-nums;}
+  .nuar-queue-urgency {font-size:12px;line-height:1.35;overflow-wrap:anywhere;}
+  .nuar-mobile-queue .waitlist-empty-state {background:transparent!important;border:0!important;padding:var(--space-8) var(--space-3)!important;}
+  .nuar-mobile-queue .waitlist-empty-state>span:first-child {background:transparent!important;border:0!important;}
+  .waitlist-drawer-mobile .waitlist-drawer-header {gap:var(--space-2);padding:var(--space-3) var(--space-4);}
+  .waitlist-drawer-mobile .waitlist-drawer-header-actions {flex-shrink:0;gap:0;}
+  .waitlist-drawer-mobile .waitlist-drawer-header-actions button:not(.waitlist-menu-item) {min-height:44px;width:44px;min-width:44px;border:0;background:transparent;box-shadow:none;}
+  .waitlist-drawer-mobile .waitlist-drawer-menu-btn[aria-expanded=true] {position:relative;z-index:1011;}
+  .waitlist-drawer-mobile .waitlist-drawer-title-row {gap:var(--space-1);}
+  .waitlist-drawer-mobile .waitlist-drawer-client-name {overflow-wrap:anywhere;}
+  .waitlist-drawer-mobile .waitlist-menu-item {min-height:44px;}
+  .waitlist-drawer-mobile .waitlist-request-summary,.waitlist-drawer-mobile .waitlist-contact-card {background:transparent;border:0;border-bottom:1px solid var(--color-border);border-radius:0;padding:0 0 var(--space-3);gap:var(--space-2);}
+  .waitlist-drawer-mobile .waitlist-drawer-section {min-width:0;}
+  .waitlist-drawer-mobile .waitlist-drawer-body {min-height:0;}
+  .waitlist-drawer-mobile .waitlist-contact-link {min-height:44px;display:inline-flex;align-items:center;overflow-wrap:anywhere;white-space:normal;}
+  .waitlist-drawer-mobile .waitlist-action-pill {min-height:44px;background:transparent;border:0;border-radius:0;color:var(--color-text-muted);padding:0 var(--space-2);}
+  .waitlist-drawer-mobile .waitlist-footer-buttons {gap:var(--space-2);}
+  .waitlist-drawer-mobile .waitlist-footer-buttons>button {white-space:normal;min-height:46px;font-size:13px!important;padding-inline:var(--space-2);}
+}
+
+/* Second mobile queue iteration: navigation-style rows, actions only in the sheet. */
+@media(max-width:768px){
+  .nuar-queue-toolbar {gap:var(--space-2);}
+  .nuar-queue-row {padding:var(--space-3) 0;}
+  .nuar-queue-details {grid-template-columns:minmax(0,1fr) auto;gap:4px var(--space-2);align-items:start;}
+  .nuar-queue-name {grid-column:1;grid-row:1;}
+  .nuar-queue-name strong {font-size:15px;line-height:1.35;}
+  .nuar-queue-price {grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0;}
+  .nuar-queue-price strong {font-size:15px;}
+  .nuar-queue-appointment {grid-column:1/-1;gap:3px;}
+  .nuar-queue-appointment strong {font-size:13px;font-weight:600;}
+  .nuar-queue-appointment span {font-size:12px;line-height:1.45;}
+  .nuar-queue-meta {grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;color:var(--color-text-muted);font-size:11px;line-height:1.35;padding-top:2px;}
+  .nuar-queue-meta .nuar-queue-status {padding:0;font-size:11px;justify-content:flex-start;}
+  .nuar-queue-meta .nuar-queue-urgency {font-size:11px;}
+  .waitlist-drawer-mobile .waitlist-contact-actions {gap:var(--space-2);}
+  .waitlist-drawer-mobile .waitlist-action-pill,.waitlist-drawer-mobile .waitlist-contact-link {font-size:14px;}
+  .waitlist-drawer-mobile .waitlist-request-summary .waitlist-request-alert {color:var(--color-warning);}
+}

@@ -1,7 +1,7 @@
 import {memo, useCallback, useEffect, useMemo, useState} from "react";
 import "./WaitlistPanel.css";
 import WaitlistDetailDrawer from "./WaitlistDetailDrawer.jsx";
-import {AppIcon, Badge, Button, EmptyState} from "./ui/index.js";
+import {AppIcon, Badge, Button, EmptyState, IconButton, Input} from "./ui/index.js";
 import {
   formatWaitlistDisplayDate,
   formatWaitlistDisplayTime,
@@ -15,9 +15,12 @@ import {
   parseWaitlistEntryDetails,
 } from "../utils/waitlist.js";
 import {formatMoney} from "../utils/formatters.jsx";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
+import {filterMobileWaitlist, mobileWaitlistDuration} from "../utils/mobileWaitlist.js";
 
 const WaitlistCard = memo(function WaitlistCard({
   clientProfiles,
+  isMobile,
   entry,
   onBook,
   onMessage,
@@ -59,6 +62,22 @@ const WaitlistCard = memo(function WaitlistCard({
   );
 
   const urgency = getWaitlistUrgency(entry);
+  if (isMobile) return <article className={`nuar-queue-row${details.isDeleted?" is-deleted":""}`}>
+    <button className="nuar-queue-details" type="button" aria-label={`Детали заявки: ${details.clientName}`} onClick={handleCardClick}>
+      <span className="nuar-queue-name"><strong>{details.clientName}</strong></span>
+      <span className="nuar-queue-price">{details.bookedPrice !== null ? <strong>{formatMoney(details.bookedPrice)}</strong>:null}<AppIcon name="chevronRight" size="sm"/></span>
+      <span className="nuar-queue-appointment">
+        <strong>{formatWaitlistDisplayDate(details.preferredDate)} · {details.isSiteBooking&&details.preferredTimeFrom?details.preferredTimeFrom:formatWaitlistDisplayTime(details.preferredTimeFrom, details.preferredTimeTo)}</strong>
+        <span>{details.preferredService||"Любая услуга"}{mobileWaitlistDuration(details)?` · ${mobileWaitlistDuration(details)} мин`:""} · {details.preferredMaster||"Любой мастер"}</span>
+      </span>
+      <span className="nuar-queue-meta">
+        <span className={`nuar-queue-status is-${details.statusBadge.variant}`}><i aria-hidden="true"/>{details.statusBadge.label}</span>
+        <span>{details.isSiteBooking?"Сайт":"Лист ожидания"}</span>
+        {urgency?<span className={`nuar-queue-urgency is-${urgency.tone}`}>{urgency.label}</span>:null}
+        {details.clientComment?<AppIcon name="message" size="xs" label="Есть пожелания клиента"/>:null}
+      </span>
+    </button>
+  </article>;
   return (
     <article className={`waitlist-card ${details.isDeleted ? "waitlist-card-deleted" : ""}`} onClick={handleCardClick}>
       <div className="waitlist-card-head">
@@ -110,6 +129,9 @@ function WaitlistPanel({
   onRestore,
   onAlertFocusHandled,
 }) {
+  const {isMobile}=useBreakpoint();
+  const [search, setSearch]=useState("");
+  const [extraFiltersOpen,setExtraFiltersOpen]=useState(false);
   const [filter, setFilter] = useState("active");
   const [selectedEntryId, setSelectedEntryId] = useState(null);
 
@@ -170,6 +192,8 @@ function WaitlistPanel({
     }
   }, [filter, activeEntries, offeredEntries, deletedEntries, allNonDeletedEntries, completedEntries]);
 
+  const shownEntries=isMobile?filterMobileWaitlist(visibleEntries,clientProfiles,search):visibleEntries;
+  const selectMobileFilter=(value)=>{setFilter(value);setExtraFiltersOpen(false);};
   const handleOpenDetails = useCallback((entry) => {
     setSelectedEntryId(entry.id);
   }, []);
@@ -179,7 +203,24 @@ function WaitlistPanel({
   }, []);
 
   return (
-    <div className="waitlist-panel-container">
+    <div className={`waitlist-panel-container${isMobile?" nuar-mobile-queue":""}`}>
+      {isMobile?<div className="nuar-queue-toolbar">
+        <div className="nuar-queue-add-row">
+          <Button variant="primary" leftIcon="plus" onClick={onAdd}>Новая заявка</Button>
+          <IconButton label="Все заявки и удалённые" icon="more" aria-expanded={extraFiltersOpen} onClick={()=>setExtraFiltersOpen(value=>!value)}/>
+        </div>
+        {extraFiltersOpen?<div className="nuar-queue-extra">
+          <Button variant="ghost" leftIcon="list" aria-pressed={filter==="all"} onClick={()=>selectMobileFilter("all")}>Все ({allNonDeletedEntries.length})</Button>
+          <Button variant="ghost" leftIcon="trash" aria-pressed={filter==="deleted"} onClick={()=>selectMobileFilter("deleted")}>Удалённые ({deletedEntries.length})</Button>
+        </div>:null}
+        <div className="nuar-queue-tabs" role="group" aria-label="Статусы заявок">
+          {[["active","Новые",activeEntries.length],["offered","Ждём ответ",offeredEntries.length],["completed","Готово",completedEntries.length]].map(([key,label,count])=>
+            <button type="button" aria-pressed={filter===key} key={key} className={filter===key?"is-active":""} onClick={()=>selectMobileFilter(key)}>{label} <small>{count}</small></button>)}
+        </div>
+        {["all","deleted"].includes(filter)?<div className="nuar-queue-selected"><span>{filter==="all"?"Все заявки":"Удалённые заявки"} · {visibleEntries.length}</span><Button variant="link" onClick={()=>selectMobileFilter("active")}>К новым</Button></div>:null}
+        <div className="nuar-queue-search"><AppIcon name="search" size="sm"/><Input type="search" aria-label="Поиск заявок" placeholder="Поиск по заявкам" value={search} onChange={(event)=>setSearch(event.target.value)}/>
+          {search?<IconButton icon="close" label="Очистить поиск" onClick={()=>setSearch("")}/>:null}</div>
+      </div>:<>
       {/* 1. Header Toolbar with Title, Badge, and Add Action */}
       <div className="waitlist-toolbar">
         <div className="waitlist-toolbar-top">
@@ -247,13 +288,14 @@ function WaitlistPanel({
         </div>
       </div>
 
+      </>}
       {/* 3. Cards List or Empty State */}
-      {visibleEntries.length === 0 ? (
+      {shownEntries.length === 0 ? (
         <EmptyState
           className="waitlist-empty-state"
           icon={filter === "deleted" ? "trash" : "clock"}
           title={
-            filter === "active"
+            isMobile&&search.trim()?"Ничего не найдено":filter === "active"
               ? "Нет новых заявок"
               : filter === "offered"
               ? "Нет заявок со статусом «Предложено»"
@@ -262,17 +304,18 @@ function WaitlistPanel({
               : "Заявок не найдено"
           }
           description={
-            filter === "active"
+            isMobile&&search.trim()?"Попробуйте изменить поисковый запрос.":filter === "active"
               ? "Новые онлайн-заявки с сайта и клиенты из листа ожидания появятся здесь."
               : undefined
           }
         />
       ) : (
         <div className="waitlist-cards-list">
-          {visibleEntries.map((entry) => (
+          {shownEntries.map((entry) => (
             <WaitlistCard
               key={entry.id}
               clientProfiles={clientProfiles}
+              isMobile={isMobile}
               entry={entry}
               onBook={onBook}
               onMessage={onMessage}
@@ -285,6 +328,7 @@ function WaitlistPanel({
 
       {/* 4. Full Detail Drawer (Mobile Bottom Sheet / Desktop Side Drawer) */}
       <WaitlistDetailDrawer
+        key={selectedEntryId??"closed"}
         clientProfiles={clientProfiles}
         entry={selectedEntry}
         isOpen={Boolean(selectedEntry)}
