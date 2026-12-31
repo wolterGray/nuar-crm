@@ -8,8 +8,9 @@ export const navGroups = [
       {label: "Клиенты", page: "clients", icon: "users"},
       {label: "Club", page: "club", icon: "crown"},
       {label: "Оплаты", page: "payments", icon: "receipt"},
-      {label: "Работа", page: "operations", icon: "clipboardList"},
       {label: "Заявки", page: "requests", icon: "calendarClock"},
+      {label: "Склад", page: "inventory", icon: "package"},
+      {label: "Заметки", page: "notes", icon: "stickyNote"},
     ],
   },
   {
@@ -42,6 +43,7 @@ export const navGroups = [
       {label: "Настройки", page: "settings", icon: "settings"},
     ],
   },
+  {id:"additional",label:"Дополнительно",items:[{label:"Задачи",page:"operations",icon:"clipboardList"}]},
 ];
 
 export const navItems = navGroups.flatMap((group) => group.items);
@@ -51,5 +53,4 @@ export const mobileNavItems = [
   {label: "Календарь", page: "calendar", icon: "calendarDays"},
   {label: "Визиты", page: "payments", icon: "receipt"},
   {label: "Клиенты", page: "clients", icon: "users"},
-  {label: "Работа", page: "operations", icon: "clipboardList"},
 ];

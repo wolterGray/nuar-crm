@@ -61,7 +61,7 @@ describe("useClientAlerts server event mapping", () => {
       type: "supply_out_of_stock",
     });
 
-    expect(alert.page).toBe("operations");
+    expect(alert.page).toBe("inventory");
     expect(alert.type).toBe("supply_out_of_stock");
     expect(alert.priority).toBe("critical");
   });

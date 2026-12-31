@@ -93,7 +93,7 @@ const buildActionItems = ({
   priorityAlerts.slice(0, 4).forEach((alert) => {
     items.push({
       id: `alert-${alert.id}`,
-      action: alert.page === "calendar" ? "calendar" : alert.page || "operations",
+      action: ["site_booking","waitlist"].includes(alert.type) ? "requests" : alert.page || "operations",
       message: alert.message || "",
       priority: alert.priority,
       title: alert.title,
@@ -126,7 +126,7 @@ const buildActionItems = ({
   lowStockSupplies.slice(0, 3).forEach((item) => {
     items.push({
       id: `supply-${item.id}`,
-      action: "operations",
+      action: "inventory",
       message: `${item.stock} ${item.unit} · мин. ${item.minStock}`,
       priority: Number(item.stock) <= 0 ? "critical" : "action",
       title: item.name,

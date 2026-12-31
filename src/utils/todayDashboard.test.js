@@ -87,6 +87,15 @@ describe("calendarFreeSlots", () => {
 });
 
 describe("todayDashboard", () => {
+  it("routes stock and booking attention to their standalone pages", () => {
+    const dashboard = buildTodayDashboard({
+      alerts:[{id:"request-1",type:"site_booking",priority:"action",title:"Заявка",page:"operations"}],
+      supplies:[{id:"stock-1",name:"Масло",stock:0,minStock:1,unit:"л"}],
+    });
+    expect(dashboard.actionItems.find(item=>item.id==="alert-request-1")?.action).toBe("requests");
+    expect(dashboard.actionItems.find(item=>item.id==="supply-stock-1")?.action).toBe("inventory");
+  });
+
   it("has no free windows for past days", () => {
     const dashboard = buildTodayDashboard({
       employees: [{name: "Kasia", shiftStart: "08:00", shiftEnd: "18:00"}],

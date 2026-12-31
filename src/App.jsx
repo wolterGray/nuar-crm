@@ -1797,10 +1797,10 @@ function App() {
       const query = params.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
       return () => window.clearTimeout(timer);
-    } else if (supplyId && window.location.pathname === "/operations") {
+    } else if (supplyId && ["/operations","/inventory"].includes(window.location.pathname)) {
       params.delete("supply");
       const timer = window.setTimeout(() => {
-        setActivePage("operations");
+        setActivePage("inventory");
         setAlertFocus({entityId: supplyId, section: "supplies", type: "supply"});
       }, 0);
       const query = params.toString();
@@ -2190,7 +2190,7 @@ function App() {
   const isCalendarPage = activePage === "calendar";
   const isClientsPage = activePage === "clients";
   const isClubPage = activePage === "club";
-  const isOperationsPage = activePage === "operations";
+  const isOperationsPage = ["operations","notes","inventory"].includes(activePage);
   const isPaymentsPage = activePage === "payments";
   const isServicesPage = activePage === "services";
   const isPackagesPage = activePage === "packages";

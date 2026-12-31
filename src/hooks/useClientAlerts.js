@@ -49,7 +49,7 @@ const getServerAlertPage = (event) => {
   if (event.type === "site_booking_request" || event.type === "booking_request") return "operations";
   if (event.type?.startsWith("visit_") || event.entityType === "calendar_entry" || event.entityType === "visit") return "calendar";
   if (event.type?.startsWith("waitlist_") || event.entityType === "waitlist_entry") return "operations";
-  if (event.type?.startsWith("supply_") || event.entityType === "supply") return "operations";
+  if (event.type?.startsWith("supply_") || event.entityType === "supply") return "inventory";
   return "calendar";
 };
 

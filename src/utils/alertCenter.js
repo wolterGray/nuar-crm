@@ -306,7 +306,7 @@ export const buildAlertCenter = ({
           priority: outOfStock ? "critical" : "action",
           title: item.name,
           message: `Остаток ${item.stock} ${item.unit} · минимум ${item.minStock}`,
-          page: "operations",
+          page: "inventory",
           entityId: item.id,
           section: "supplies",
           actions,

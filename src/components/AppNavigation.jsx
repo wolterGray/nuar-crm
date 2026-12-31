@@ -3,6 +3,7 @@ import {MOBILE_MAX_WIDTH} from "../constants/breakpoints.js";
 import {navGroups} from "../constants/navigation.js";
 import {getAllowedMobileNav, getAllowedNavigation} from "../utils/permissions.js";
 import {AppIcon, Button, IconButton} from "./ui/index.js";
+import "./MoreNavigation.css";
 
 const ROLE_LABELS = {
   owner: "Владелец",
@@ -100,6 +101,11 @@ export default function AppNavigation({
   const hiddenMobileItems = allowedItems.filter(
     (item) => !currentMobileNavItems.some((mobileItem) => mobileItem.page === item.page),
   );
+  const quickPages = ["requests","inventory","notes",...(hiddenMobileItems.some(item=>item.page==="operations"&&item.label==="Лист ожидания")?["operations"]:[])];
+  const quickItems = quickPages.map(page=>hiddenMobileItems.find(item=>item.page===page)).filter(Boolean);
+  const managementItems = hiddenMobileItems.filter(item=>!quickPages.includes(item.page)&&item.page!=="operations");
+  const taskItems = hiddenMobileItems.filter(item=>item.page==="operations"&&!quickPages.includes(item.page));
+  const moreActive = hiddenMobileItems.some(item=>item.page===activePage);
   const getBadge = (page) => {
     const value = Number(navBadges?.[page]) || 0;
     if (value <= 0) return "";
@@ -206,7 +212,7 @@ export default function AppNavigation({
       {sidebarVisible && (
         <section className="mobile-more-sheet fixed right-0 bottom-16 left-0 z-40 block md:hidden" aria-label="Все разделы">
           <div className="mobile-more-sheet-head">
-            <span className="mobile-more-sheet-title">Все разделы</span>
+            <span className="mobile-more-sheet-title">Ещё</span>
             <IconButton
               className="mobile-more-sheet-close"
               icon="x"
@@ -216,25 +222,23 @@ export default function AppNavigation({
               onClick={closeSidebar}
             />
           </div>
-          <nav className="mobile-more-sheet-nav grid grid-cols-2 gap-2">
-            {hiddenMobileItems.map((item) => {
-              const isActive = activePage === item.page;
-              const badge = getBadge(item.page);
-
-              return (
-                <Button
-                  aria-label={badge ? `${item.label}: ${badge}` : item.label}
-                  className={isActive ? "active" : ""}
-                  key={item.page}
-                  leftIcon={item.icon}
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => handleSheetPageChange(item.page)}
-                >
-                  {renderLabel(item)}
-                </Button>
-              );
-            })}
+          <nav className="nuar-more-groups" aria-label="Дополнительные разделы">
+            {[{label:"На каждый день",items:quickItems},{label:"Управление студией",items:managementItems},{label:"Дополнительно",items:taskItems}].filter(group=>group.items.length).map(group=><section className="nuar-more-group" key={group.label}>
+              <h3>{group.label}</h3>
+              <div className="nuar-more-group-items">
+                {group.items.map(item=>{
+                  const isActive=activePage===item.page;
+                  const badge=getBadge(item.page);
+                  return <button type="button" className={`nuar-more-row${isActive?" is-active":""}`} key={item.page}
+                    aria-current={isActive?"page":undefined} aria-label={badge?`${item.label}: ${badge}`:item.label}
+                    onClick={()=>handleSheetPageChange(item.page)}>
+                    <AppIcon name={item.icon} size="md"/><span className="nuar-more-row-label">{item.label}</span>
+                    {badge?<span className="nuar-more-row-badge">{badge}</span>:null}
+                    <AppIcon name="chevronRight" size="sm" className="nuar-more-chevron"/>
+                  </button>;
+                })}
+              </div>
+            </section>)}
           </nav>
         </section>
       )}
@@ -261,7 +265,9 @@ export default function AppNavigation({
         })}
         {hiddenMobileItems.length > 0 && (
           <Button
-            className={sidebarVisible ? "active" : ""}
+            className={sidebarVisible || moreActive ? "active" : ""}
+            aria-expanded={sidebarVisible}
+            aria-label="Ещё"
             leftIcon="more"
             size="sm"
             variant="ghost"

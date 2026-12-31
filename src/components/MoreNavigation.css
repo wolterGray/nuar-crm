@@ -1,0 +1,24 @@
+@media (max-width: 768px) {
+  .mobile-more-sheet:has(.nuar-more-groups) {
+    max-height: min(74dvh, 590px) !important;
+    padding: 12px 14px 14px !important;
+    border-radius: 16px !important;
+    overscroll-behavior: contain;
+  }
+  .mobile-more-sheet:has(.nuar-more-groups) .mobile-more-sheet-head {margin:0;padding:0 0 8px;align-items:center;}
+  .mobile-more-sheet:has(.nuar-more-groups) .mobile-more-sheet-title {font-size:20px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--color-text);}
+  .mobile-more-sheet:has(.nuar-more-groups) .mobile-more-sheet-close {border:0!important;background:transparent!important;}
+  .nuar-more-groups {display:flex!important;flex-direction:column;gap:12px;padding:8px 0 0!important;min-width:0;}
+  .nuar-more-group {min-width:0;}
+  .nuar-more-group h3 {margin:5px 0 3px;padding:0 2px;color:var(--color-text-muted);font-size:11px;font-weight:600;line-height:1.4;}
+  .nuar-more-group-items {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;}
+  .nuar-more-group:first-child .nuar-more-group-items,
+  .nuar-more-group:last-child .nuar-more-group-items {grid-template-columns:minmax(0,1fr);}
+  .nuar-more-row {position:relative;display:flex;align-items:center;gap:9px;min-height:44px;width:100%;min-width:0;padding:7px 2px;border:0;border-bottom:1px solid var(--color-border);text-align:left;color:var(--color-text);background:transparent;font-size:13px;font-weight:500;cursor:pointer;}
+  .nuar-more-row-label {flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;}
+  .nuar-more-row>svg {flex-shrink:0;color:var(--color-text-muted);}
+  .nuar-more-row .nuar-more-chevron {width:13px;flex-shrink:0;opacity:.7;}
+  .nuar-more-row.is-active,.nuar-more-row.is-active>svg {color:var(--color-primary);}
+  .nuar-more-row:focus-visible {outline:2px solid var(--color-primary);outline-offset:-2px;border-radius:4px;}
+  .nuar-more-row-badge {flex-shrink:0;display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:999px;color:white;background:var(--color-error);font-size:10px;font-weight:700;}
+}
