@@ -632,7 +632,7 @@ const listNotificationEventsForUser = async (prisma, userId, options = {}) => {
   return selected;
 };
 
-const getNotificationCountsForUser = async (prisma, userId, {now = new Date()} = {}) => {
+const getNotificationCountsForUser = async (prisma, userId, {now = new Date(), skipAutoResolve = false} = {}) => {
   const numericUserId = Number(userId);
   if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
     const error = new Error('notification recipient is invalid');
@@ -640,7 +640,7 @@ const getNotificationCountsForUser = async (prisma, userId, {now = new Date()} =
     throw error;
   }
 
-  await autoResolveExpiredAndStaleNotificationEvents(prisma, now);
+  if (!skipAutoResolve) await autoResolveExpiredAndStaleNotificationEvents(prisma, now);
 
   const user = typeof prisma?.user?.findUnique === 'function'
     ? await prisma.user.findUnique({where: {id: numericUserId}})
@@ -657,16 +657,17 @@ const getNotificationCountsForUser = async (prisma, userId, {now = new Date()} =
 
   const events = filterEventsByRole(rawEvents, user);
 
-  if (events.length === 0) {
-    return {action: 0, attention: 0, critical: 0, information: 0, stale: 0, total: 0};
-  }
+  // A separate unread count is used for the installed app icon. Keep the
+  // operational attention and total counts unchanged for the drawer.
+  const counts = {action: 0, attention: 0, critical: 0, information: 0, stale: 0, total: 0, unread: 0,
+    badgeUserId: String(numericUserId), badgeUpdatedAt: now.toISOString()};
+  if (events.length === 0) return counts;
 
   const recipients = await prisma.notificationRecipient.findMany({
     where: {notificationEventId: {in: events.map((event) => event.id)}, userId: numericUserId},
   });
   const recipientByEventId = new Map(recipients.map((recipient) => [recipient.notificationEventId, recipient]));
   const classified = await classifyNotificationEvents(prisma, events, {now});
-  const counts = {action: 0, attention: 0, critical: 0, information: 0, stale: 0, total: 0};
 
   classified.forEach((event) => {
     const recipient = recipientByEventId.get(event.id);
@@ -676,6 +677,12 @@ const getNotificationCountsForUser = async (prisma, userId, {now = new Date()} =
       return;
     }
     counts.total += 1;
+    // A worker-side badge snapshot is read-only. Exclude TTL-expired information
+    // and waitlist matches even before the next housekeeping reconciliation.
+    const createdAt = event.createdAt ? new Date(event.createdAt).getTime() : null;
+    const expiredWaitlistMatch = event.type === 'waitlist_match' && Number.isFinite(createdAt)
+      && now.getTime() - createdAt > 24 * 3600 * 1000;
+    if (event.isCurrent && !expiredWaitlistMatch && (!recipient || recipient.status === 'new' || !recipient.lastSeenAt && recipient.status !== 'seen')) counts.unread += 1;
     if (counts[event.category] !== undefined) {
       counts[event.category] += 1;
     }

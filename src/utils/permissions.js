@@ -378,8 +378,8 @@ export function getAllowedNavigation(rawNavGroups, user) {
             };
           }
 
-          if (item.page === "operations" && !hasPermission(user, PERMISSIONS.TASKS_MANAGE)) {
-            return {...item, label:canViewPage("requests",user)?"Задачи":"Лист ожидания"};
+          if (item.page === "operations" && !canViewPage("requests",user)) {
+            return {...item,label:"Лист ожидания"};
           }
 
           // If staff, settings tab is "Профиль"
@@ -393,7 +393,7 @@ export function getAllowedNavigation(rawNavGroups, user) {
 
           return item;
         })
-        .filter((item) => canViewPage(item.page, user) && !(item.page==="operations" && canViewPage("requests",user) && !hasPermission(user, PERMISSIONS.TASKS_MANAGE)));
+        .filter((item) => canViewPage(item.page, user) && !(item.page==="operations" && canViewPage("requests",user)));
 
       return {
         ...group,

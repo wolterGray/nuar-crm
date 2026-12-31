@@ -32,6 +32,7 @@ export const fetchWaitlist = async () => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/waitlist`, {
     method: "GET",
+    cache: "no-store",
     headers: {"Content-Type": "application/json", ...headers},
   });
 

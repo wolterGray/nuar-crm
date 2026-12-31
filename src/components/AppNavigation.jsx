@@ -104,13 +104,13 @@ export default function AppNavigation({
   const quickPages = ["requests","inventory","notes",...(hiddenMobileItems.some(item=>item.page==="operations"&&item.label==="Лист ожидания")?["operations"]:[])];
   const quickItems = quickPages.map(page=>hiddenMobileItems.find(item=>item.page===page)).filter(Boolean);
   const managementItems = hiddenMobileItems.filter(item=>!quickPages.includes(item.page)&&item.page!=="operations");
-  const taskItems = hiddenMobileItems.filter(item=>item.page==="operations"&&!quickPages.includes(item.page));
-  const moreActive = hiddenMobileItems.some(item=>item.page===activePage);
+  const moreActive = hiddenMobileItems.some(item=>item.page===activePage)||activePage==="operations";
   const getBadge = (page) => {
     const value = Number(navBadges?.[page]) || 0;
     if (value <= 0) return "";
     return value > 99 ? "99+" : String(value);
   };
+  const moreBadge = getBadge("requests")||getBadge("operations");
   const renderLabel = (item) => {
     const badge = getBadge(item.page);
 
@@ -223,7 +223,7 @@ export default function AppNavigation({
             />
           </div>
           <nav className="nuar-more-groups" aria-label="Дополнительные разделы">
-            {[{label:"На каждый день",items:quickItems},{label:"Управление студией",items:managementItems},{label:"Дополнительно",items:taskItems}].filter(group=>group.items.length).map(group=><section className="nuar-more-group" key={group.label}>
+            {[{label:"На каждый день",items:quickItems},{label:"Управление студией",items:managementItems}].filter(group=>group.items.length).map(group=><section className="nuar-more-group" key={group.label}>
               <h3>{group.label}</h3>
               <div className="nuar-more-group-items">
                 {group.items.map(item=>{
@@ -267,13 +267,14 @@ export default function AppNavigation({
           <Button
             className={sidebarVisible || moreActive ? "active" : ""}
             aria-expanded={sidebarVisible}
-            aria-label="Ещё"
+            aria-label={moreBadge?`Ещё, заявок: ${moreBadge}`:"Ещё"}
             leftIcon="more"
             size="sm"
             variant="ghost"
             onClick={() => onSidebarVisibleChange(!sidebarVisible)}
           >
             <span className="nuar-nav-label">Ещё</span>
+            {moreBadge?<span className="nuar-nav-badge" aria-hidden="true">{moreBadge}</span>:null}
           </Button>
         )}
       </nav>

@@ -27,7 +27,7 @@ const routeLoaders = {
   requests: () => import("./WaitlistPanel.jsx"),
   "task-editor": () => import("./pages/TaskEditorPage.jsx"),
   import: () => import("./pages/ImportPage.jsx"),
-  payments: () => import("./pages/PaymentsPage.jsx"),
+  payments: () => import("./pages/PaymentsClientProfileRoute.jsx"),
   "my-earnings": () => import("./pages/MyEarningsPage.jsx"),
   statistics: () => import("./pages/StatisticsPage.jsx"),
   site: () => import("./pages/SitePage.jsx"),
@@ -209,6 +209,21 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onFilterChange={props.onPaymentFilterChange}
             onOpenCalendarIssue={props.openCalendarIssue}
             onOpenClient={hasPermission(user, PERMISSIONS.CLIENTS_VIEW) ? props.openClientFromJournal : undefined}
+            profileProps={{
+              clients: props.clientProfiles,
+              visits: props.visits,
+              calendarEntries: privateCalendarEntries,
+              clientPackages: props.clientPackages,
+              certificates: props.certificates,
+              communicationLog: props.communicationLog,
+              employees: props.employees,
+              inactiveClientDays: props.inactiveClientDays,
+              appSettings: props.appSettings,
+              onAddVisit: props.openCreateCalendarEntry,
+              onMessageClient: props.openClientMessageTemplates,
+              onEditClient: canPerform("manage", "client", null, user) ? props.openEditClient : null,
+              onUpdateClientNote: canPerform("manage", "client", null, user) ? props.updateClientNote : null,
+            }}
             onResetFilters={props.onPaymentFiltersReset}
             onToggleActionMenu={props.setOpenPaymentActionMenuId}
           />

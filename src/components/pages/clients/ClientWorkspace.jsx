@@ -34,6 +34,7 @@ const formatInstagram = (raw) => {
 function ClientWorkspace({
   client,
   isMobile,
+  backLabel,
   onClose,
   onAddVisit,
   onEditClient,
@@ -105,6 +106,7 @@ function ClientWorkspace({
     formatMoney={formatMoney}
     formatAppointmentSummary={formatAppointmentSummary}
     onClose={onClose}
+    backLabel={backLabel}
     onAddVisit={onAddVisit}
     onEditClient={onEditClient}
     onMessageClient={onMessageClient}

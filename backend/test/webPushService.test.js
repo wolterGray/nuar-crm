@@ -97,3 +97,33 @@ test('deactivates an expired subscription without retrying', async () => {
   assert.equal(prisma.calls.subscriptions[0].data.isActive, false);
   assert.deepEqual(prisma.calls.subscriptions[0].data.failureCount, {increment: 1});
 });
+
+test('push sends authoritative recipient unread count rather than incrementing a local badge', async () => {
+  const prisma = createPrismaMock();
+  const now=new Date();
+  const events=[{id:1,type:'visit_created',entityType:'calendar_entry',status:'new',createdAt:now,payload:{employeeId:10}},
+    {id:2,type:'visit_created',entityType:'calendar_entry',status:'new',createdAt:now,payload:{employeeId:20}}];
+  prisma.user={findUnique:async()=>({id:7,role:'staff',employeeId:10,isActive:true})};
+  prisma.notificationEvent={findMany:async ({where})=>where.type?.in?.includes('booking_request') ? events : []};
+  prisma.notificationRecipient={findMany:async()=>[]};
+  let outgoing;
+  const result=await sendPushToSubscription(prisma,{...subscription,userId:7},payload,{
+    sendNotification:async (_sub,data)=>{outgoing=JSON.parse(data); return {};},retryDelays:[0,0],
+  });
+  assert.equal(result.ok,true);
+  assert.equal(outgoing.badgeCount,1);
+  assert.equal(outgoing.badgeUserId,'7');
+  assert.ok(Number.isFinite(Date.parse(outgoing.badgeUpdatedAt)));
+});
+
+test('push remains visible when unread count service fails', async () => {
+  const prisma=createPrismaMock();
+  prisma.user={findUnique:async()=>{throw new Error('test failure');}};
+  let outgoing;
+  const result=await sendPushToSubscription(prisma,{...subscription,userId:7},payload,{
+    sendNotification:async (_sub,data)=>{outgoing=JSON.parse(data);return {};},retryDelays:[0,0],
+  });
+  assert.equal(result.ok,true);
+  assert.equal(outgoing.badgeCount,undefined);
+  assert.equal(outgoing.body,payload.body);
+});

@@ -90,7 +90,9 @@ import {
 } from "./utils/importDocuments.js";
 import {useBooksyGmailSync} from "./hooks/useBooksyGmailSync.js";
 import {useWaitlistHandlers} from "./hooks/useWaitlistHandlers.js";
-import {isWaitlistEntryActive} from "./utils/waitlist.js";
+import {pendingRequestCount,reconcileWaitlistSnapshot} from "./utils/waitlistLiveSync.js";
+import {isWaitlistEntryBookable} from "./utils/waitlist.js";
+import {useWaitlistLiveSync} from "./hooks/useWaitlistLiveSync.js";
 import {useDayCloseHandlers} from "./hooks/useDayCloseHandlers.js";
 import {usePayrollHandlers} from "./hooks/usePayrollHandlers.js";
 import {useDailyPayrollHandlers} from "./hooks/useDailyPayrollHandlers.js";
@@ -563,6 +565,8 @@ function App() {
     };
   }, [authSession, pushNotification]);
 
+  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user)});
+
   useEffect(() => {
     if (!authSession || !canViewPage("operations", authSession.user)) {
       return undefined;
@@ -571,6 +575,7 @@ function App() {
     let active = true;
 
     const loadBackendOperations = async () => {
+      const atStart=waitlistEntriesRef.current;
       try {
         const response = await fetchOperationsState();
         if (!active) {
@@ -579,9 +584,7 @@ function App() {
 
         const data = response?.data ?? {};
         setTasks(Array.isArray(data.tasks) ? data.tasks : []);
-        setWaitlistEntries(
-          Array.isArray(data.waitlistEntries) ? data.waitlistEntries : [],
-        );
+        if(Array.isArray(data.waitlistEntries))setWaitlistEntries(current=>reconcileWaitlistSnapshot(current,data.waitlistEntries,atStart));
         setSupplies(Array.isArray(data.supplies) ? data.supplies : []);
         setMessageTemplates(
           Array.isArray(data.messageTemplates) ? data.messageTemplates : [],
@@ -607,7 +610,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [authSession, pushNotification]);
+  }, [authSession, pushNotification, waitlistEntriesRef]);
 
   useEffect(() => {
     if (!authSession) {
@@ -1027,6 +1030,7 @@ function App() {
     openClientMessageTemplates,
     quietHoursActive,
     restoreAlertSnooze,
+    refreshServerEvents,
     serverConnected,
     serverCounts,
     snoozeAlertDays,
@@ -1053,6 +1057,7 @@ function App() {
     pushNotification,
     pruneVisitReminders,
     reminderUserId: authSession?.user?.id,
+    notificationAuthReady: authReady,
     setActiveClientAlertId,
     setActivePage,
     setAlertSnoozes,
@@ -1065,6 +1070,19 @@ function App() {
     supplies,
     tasks,
   });
+
+  // Refresh the authoritative unread count after the pending request set changes.
+  const pendingNotificationSignature = useMemo(()=>JSON.stringify(
+    waitlistEntries.filter(isWaitlistEntryBookable)
+      .map(entry=>[String(entry.id),String(entry.status||"active")])
+      .sort((a,b)=>a[0].localeCompare(b[0]))
+  ),[waitlistEntries]);
+  const previousPendingNotificationSignature = useRef(null);
+  useEffect(()=>{
+    const previous=previousPendingNotificationSignature.current;
+    previousPendingNotificationSignature.current=pendingNotificationSignature;
+    if(authReady&&authSession?.user?.id&&previous!==null&&previous!==pendingNotificationSignature)void refreshServerEvents();
+  },[authReady,authSession?.user?.id,pendingNotificationSignature,refreshServerEvents]);
 
   const serviceNames = useMemo(
     () => serviceCatalog.map((service) => service.name),
@@ -2210,7 +2228,7 @@ function App() {
     [employees],
   );
   const activeWaitlistCount = useMemo(
-    () => waitlistEntries.filter(isWaitlistEntryActive).length,
+    () => pendingRequestCount(waitlistEntries),
     [waitlistEntries],
   );
   const navigationBadges = useMemo(

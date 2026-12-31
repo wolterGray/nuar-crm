@@ -144,6 +144,7 @@ function PaymentsPage({
   onFilterChange,
   onOpenCalendarIssue,
   onOpenClient,
+  profileOpen = false,
   onResetFilters,
   onToggleActionMenu,
 }) {
@@ -201,6 +202,7 @@ function PaymentsPage({
       className={`payments-page nuar-payments flex flex-col h-full w-full min-h-0 overflow-hidden ${
         isMobile ? "payments-page-mobile" : ""
       }`}
+      inert={profileOpen || undefined}
     >
       {/* 1. Top Title Bar */}
       {isMobile ? <MobileHeaderContent title={<>Визиты и оплаты <HintIcon>{canManageDayClose || canViewSalonStats
