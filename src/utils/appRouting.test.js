@@ -12,7 +12,7 @@ describe("appRouting", () => {
     expect(getPathFromPage("today")).toBe("/today");
     expect(getPageFromPath("/clients")).toBe("clients");
     expect(getPageFromPath("/unknown")).toBe(null);
-    for (const page of ["inventory","notes","operations","requests"]) {
+    for (const page of ["more","inventory","notes","operations","requests"]) {
       expect(getPageFromPath(getPathFromPage(page))).toBe(page);
       expect(isSupportedAppPath(getPathFromPage(page))).toBe(true);
     }

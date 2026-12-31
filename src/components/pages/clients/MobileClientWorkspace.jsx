@@ -1,3 +1,4 @@
+import {appointmentCalendarTarget} from "../../../utils/calendarDeepLink.js";
 import AppIcon from "../../ui/AppIcon.jsx";
 import Button from "../../ui/Button.jsx";
 import IconButton from "../../ui/IconButton.jsx";
@@ -16,10 +17,11 @@ function ProfileRow({label, children, className = ""}) {
   return <div className={`nuar-cp-row ${className}`}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function Appointments({appointments, client, formatMoney, handleRepeatVisit}) {
+function Appointments({appointments, client, formatMoney, handleRepeatVisit,onOpenAppointment}) {
   return <div className="nuar-cp-list">
     {appointments.map(appointment => (
-      <article className="nuar-cp-appointment" key={appointment.id}>
+      <article className="nuar-cp-appointment relative" key={appointment.id}>
+        {onOpenAppointment&&appointmentCalendarTarget(appointment)&&<button type="button" className="calendar-appointment-link" aria-label={`Открыть визит в календаре: ${appointment.date} ${appointment.time}`} onClick={()=>onOpenAppointment(appointment)}/>}
         <div className="nuar-cp-appointment-date">
           <strong>{appointment.date}</strong>
           {appointment.time !== "—" && <small>{appointment.time}</small>}
@@ -37,7 +39,7 @@ function Appointments({appointments, client, formatMoney, handleRepeatVisit}) {
           </div>
         </div>
         <IconButton
-          className="nuar-cp-repeat-icon"
+          className="nuar-cp-repeat-icon relative z-10"
           icon="rotateCcw"
           variant="ghost"
           label={`Повторить визит ${appointment.date} ${appointment.time}`}
@@ -54,7 +56,7 @@ export default function MobileClientWorkspace({
   filteredAppointments, clientCommunications, copiedField, copyToClipboard,
   noteSavedFeedback, handleNoteBlur, formatInstagram, formatMoney,
   formatAppointmentSummary, onClose, backLabel = "Вернуться к клиентам", onAddVisit, onEditClient, onMessageClient,
-  onUpdateClientNote, handleRepeatVisit,
+  onUpdateClientNote, handleRepeatVisit,onOpenAppointment,
 }) {
   const tabs = [
     {id:"overview",label:"Обзор"},
@@ -153,7 +155,7 @@ export default function MobileClientWorkspace({
               </button>
             ))}
           </div>
-          <Appointments appointments={filteredAppointments} client={client} formatMoney={formatMoney} handleRepeatVisit={handleRepeatVisit}/>
+          <Appointments appointments={filteredAppointments} client={client} formatMoney={formatMoney} handleRepeatVisit={handleRepeatVisit} onOpenAppointment={onOpenAppointment}/>
         </>}
 
         {activeTab === "payments" && <>

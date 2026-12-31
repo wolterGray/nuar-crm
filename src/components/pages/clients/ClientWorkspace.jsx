@@ -1,3 +1,4 @@
+import {appointmentCalendarTarget} from "../../../utils/calendarDeepLink.js";
 import { memo, useState, useCallback } from "react";
 import AppIcon from "../../ui/AppIcon.jsx";
 import Button from "../../ui/Button.jsx";
@@ -37,6 +38,7 @@ function ClientWorkspace({
   backLabel,
   onClose,
   onAddVisit,
+  onOpenAppointment,
   onEditClient,
   onDeleteClient,
   onUpdateClientNote,
@@ -108,6 +110,7 @@ function ClientWorkspace({
     onClose={onClose}
     backLabel={backLabel}
     onAddVisit={onAddVisit}
+    onOpenAppointment={onOpenAppointment}
     onEditClient={onEditClient}
     onMessageClient={onMessageClient}
     onUpdateClientNote={onUpdateClientNote}
@@ -596,7 +599,8 @@ function ClientWorkspace({
               {filteredAppointments.map((appointment) => (
                 <div
                   key={appointment.id}
-                  className="p-3 text-xs flex flex-col gap-1.5 hover:bg-field/50 transition-colors">
+                  className="p-3 text-xs flex flex-col gap-1.5 hover:bg-field/50 transition-colors relative">
+                  {onOpenAppointment&&appointmentCalendarTarget(appointment)&&<button type="button" className="calendar-appointment-link" aria-label={`Открыть визит в календаре: ${appointment.date} ${appointment.time}`} onClick={()=>onOpenAppointment(appointment)}/>}
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-textPrimary">
                       {appointment.date} {appointment.time !== "—" ? `· ${appointment.time}` : ""}
@@ -623,6 +627,7 @@ function ClientWorkspace({
                         {appointment.total === null ? "После визита" : formatMoney(appointment.total)}
                       </strong>
                       <Button
+                        className="relative z-10"
                         leftIcon="rotateCcw"
                         size="sm"
                         variant="ghost"

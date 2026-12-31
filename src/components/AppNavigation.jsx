@@ -1,9 +1,8 @@
 import {useEffect} from "react";
 import {MOBILE_MAX_WIDTH} from "../constants/breakpoints.js";
 import {navGroups} from "../constants/navigation.js";
-import {getAllowedMobileNav, getAllowedNavigation} from "../utils/permissions.js";
+import {getAllowedMobileNav, getAllowedNavigation, getMoreNavigationItems} from "../utils/permissions.js";
 import {AppIcon, Button, IconButton} from "./ui/index.js";
-import "./MoreNavigation.css";
 
 const ROLE_LABELS = {
   owner: "Владелец",
@@ -19,7 +18,6 @@ export default function AppNavigation({
   authUser = null,
   navBadges = {},
   onOpenClientSearch,
-  sidebarVisible,
   onPageChange,
   onSidebarVisibleChange,
   onLogout,
@@ -96,15 +94,9 @@ export default function AppNavigation({
   };
 
   const allowedGroups = getAllowedNavigation(navGroups, authUser);
-  const allowedItems = allowedGroups.flatMap((group) => group.items);
   const currentMobileNavItems = getAllowedMobileNav(authUser);
-  const hiddenMobileItems = allowedItems.filter(
-    (item) => !currentMobileNavItems.some((mobileItem) => mobileItem.page === item.page),
-  );
-  const quickPages = ["requests","inventory","notes",...(hiddenMobileItems.some(item=>item.page==="operations"&&item.label==="Лист ожидания")?["operations"]:[])];
-  const quickItems = quickPages.map(page=>hiddenMobileItems.find(item=>item.page===page)).filter(Boolean);
-  const managementItems = hiddenMobileItems.filter(item=>!quickPages.includes(item.page)&&item.page!=="operations");
-  const moreActive = hiddenMobileItems.some(item=>item.page===activePage)||activePage==="operations";
+  const hiddenMobileItems=getMoreNavigationItems(authUser);
+  const moreActive=activePage==="more" || hiddenMobileItems.some(item=>item.page===activePage)||activePage==="operations";
   const getBadge = (page) => {
     const value = Number(navBadges?.[page]) || 0;
     if (value <= 0) return "";
@@ -198,51 +190,6 @@ export default function AppNavigation({
         </div>
       </aside>
 
-      {/* Mobile Backdrop */}
-      {sidebarVisible && (
-        <button
-          aria-label="Закрыть меню"
-          className="mobile-sidebar-backdrop fixed inset-0 z-40 block md:hidden"
-          type="button"
-          onClick={closeSidebar}
-        />
-      )}
-
-      {/* Mobile More Sheet */}
-      {sidebarVisible && (
-        <section className="mobile-more-sheet fixed right-0 bottom-16 left-0 z-40 block md:hidden" aria-label="Все разделы">
-          <div className="mobile-more-sheet-head">
-            <span className="mobile-more-sheet-title">Ещё</span>
-            <IconButton
-              className="mobile-more-sheet-close"
-              icon="x"
-              label="Закрыть разделы"
-              size="sm"
-              variant="ghost"
-              onClick={closeSidebar}
-            />
-          </div>
-          <nav className="nuar-more-groups" aria-label="Дополнительные разделы">
-            {[{label:"На каждый день",items:quickItems},{label:"Управление студией",items:managementItems}].filter(group=>group.items.length).map(group=><section className="nuar-more-group" key={group.label}>
-              <h3>{group.label}</h3>
-              <div className="nuar-more-group-items">
-                {group.items.map(item=>{
-                  const isActive=activePage===item.page;
-                  const badge=getBadge(item.page);
-                  return <button type="button" className={`nuar-more-row${isActive?" is-active":""}`} key={item.page}
-                    aria-current={isActive?"page":undefined} aria-label={badge?`${item.label}: ${badge}`:item.label}
-                    onClick={()=>handleSheetPageChange(item.page)}>
-                    <AppIcon name={item.icon} size="md"/><span className="nuar-more-row-label">{item.label}</span>
-                    {badge?<span className="nuar-more-row-badge">{badge}</span>:null}
-                    <AppIcon name="chevronRight" size="sm" className="nuar-more-chevron"/>
-                  </button>;
-                })}
-              </div>
-            </section>)}
-          </nav>
-        </section>
-      )}
-
       {/* Mobile Bottom Navigation Bar */}
       <nav className="mobile-bottom-nav fixed bottom-0 left-0 right-0 z-45 flex select-none md:hidden" aria-label="Мобильная навигация">
         {currentMobileNavItems.map((item) => {
@@ -265,13 +212,13 @@ export default function AppNavigation({
         })}
         {hiddenMobileItems.length > 0 && (
           <Button
-            className={sidebarVisible || moreActive ? "active" : ""}
-            aria-expanded={sidebarVisible}
+            className={moreActive ? "active" : ""}
+            aria-current={activePage==="more"?"page":undefined}
             aria-label={moreBadge?`Ещё, заявок: ${moreBadge}`:"Ещё"}
             leftIcon="more"
             size="sm"
             variant="ghost"
-            onClick={() => onSidebarVisibleChange(!sidebarVisible)}
+            onClick={() => handleSheetPageChange("more")}
           >
             <span className="nuar-nav-label">Ещё</span>
             {moreBadge?<span className="nuar-nav-badge" aria-hidden="true">{moreBadge}</span>:null}

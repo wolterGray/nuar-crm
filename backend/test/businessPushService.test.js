@@ -44,7 +44,7 @@ test('visit Push reads client and service labels from nested CRM payloads', () =
   assert.equal(payload.url, '/calendar?entry=84&date=2026-11-06');
 });
 
-test('site booking Push opens the exact queue entry and shows name, service, date and time', () => {
+test('site booking Push opens the exact calendar request and shows name, service, date and time', () => {
   const payload = buildBusinessPushPayload({
     entityId: 'booking-42',
     fingerprint: 'site-booking:booking-42',
@@ -62,7 +62,7 @@ test('site booking Push opens the exact queue entry and shows name, service, dat
     type: 'site_booking_request',
   });
 
-  assert.equal(payload.url, '/operations?waitlist=77');
+  assert.equal(payload.url, '/calendar?request=77');
   assert.match(payload.body, /^Sensitive Name · Massage · 17 октября, 14:30 · 60 мин$/);
   assert.doesNotMatch(JSON.stringify(payload), /48123456789|private@example|Private note/);
 });

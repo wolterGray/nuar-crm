@@ -1,6 +1,7 @@
 import {navItems} from "../constants/navigation.js";
 
 export const APP_PAGE_PATHS = {
+  more: "/more",
   today: "/today",
   calendar: "/calendar",
   clients: "/clients",
@@ -28,6 +29,7 @@ const PATH_TO_PAGE = Object.fromEntries(
 export const KNOWN_APP_PAGES = new Set([
   ...navItems.map((item) => item.page),
   "site",
+  "more",
   "my-earnings",
 ]);
 

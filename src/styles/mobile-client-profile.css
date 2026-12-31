@@ -141,3 +141,16 @@
   }
   .journal-client-profile-loading > button {min-width: 44px;min-height: 44px;}
 }
+
+.calendar-appointment-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.calendar-appointment-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

@@ -57,8 +57,48 @@ function ClientList({
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const listRef = useRef(null);
 
+  const mobileSegment = segmentFilter !== "all" && segmentFilter !== "reactivate"
+    ? segmentFilter
+    : ["vip", "note", "debt"].includes(quickFilter) ? quickFilter : "all";
+  const mobileStatus = quickFilter === "active" && statusFilter === "all" ? "Активный" : statusFilter;
   const hasActiveCustomFilters =
-    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter);
+    mobileStatus !== "all" || mobileSegment !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter)
+    || quickFilter === "active";
+
+  const changeMobileSegment = (event) => {
+    // When resizing from desktop the retention scope can be stored in the
+    // old segment dropdown. Move it to the quick tab before refining it.
+    if (segmentFilter === "reactivate") {
+      onQuickFilterChange("reactivate");
+      onStatusFilterChange({target:{value:statusFilter}});
+      onSegmentFilterChange(event);
+      onLastMasterFilterChange?.(lastMasterFilter);
+      return;
+    }
+    if (["vip", "note", "debt"].includes(quickFilter)) onQuickFilterChange(null);
+    onSegmentFilterChange(event);
+  };
+
+  const changeMobileStatus = (event) => {
+    if (quickFilter === "active") onQuickFilterChange(null);
+    onStatusFilterChange(event);
+  };
+
+  const selectAllMobile = () => {
+    onQuickFilterChange(null);
+    onStatusFilterChange({target:{value:"all"}});
+    onSegmentFilterChange({target:{value:"all"}});
+    onLastMasterFilterChange?.("");
+  };
+
+  const resetMobileFilters = () => {
+    if (isReactivation) onQuickFilterChange("reactivate");
+    else onQuickFilterChange(null);
+    onStatusFilterChange({target:{value:"all"}});
+    onSegmentFilterChange({target:{value:"all"}});
+    onLastMasterFilterChange?.("");
+    onSortOrderChange({target:{value:"recent"}});
+  };
 
   return (
     <div className="clients-list-pane flex flex-col h-full w-full min-h-0 bg-surface border border-border rounded-card overflow-hidden">
@@ -89,6 +129,8 @@ function ClientList({
           <button
             type="button"
             aria-label="Фильтры и сортировка"
+            aria-haspopup="dialog"
+            aria-expanded={isFilterSheetOpen}
             className={`clients-mobile-filter-btn ${hasActiveCustomFilters ? "is-active" : ""}`}
             onClick={() => setIsFilterSheetOpen(true)}>
             <AppIcon name="sliders" size="sm" />
@@ -151,6 +193,8 @@ function ClientList({
               onChange={onSegmentFilterChange}>
               <option value="all">Все сегменты</option>
               <option value="vip">VIP клиенты</option>
+              {segmentFilter === "note" && <option value="note">С заметкой</option>}
+              {segmentFilter === "debt" && <option value="debt">С долгом</option>}
               <option value="packages">С пакетами</option>
               <option value="certificates">С сертифик.</option>
               <option value="reactivate">Кого вернуть</option>
@@ -163,11 +207,12 @@ function ClientList({
       )}
 
       {/* 2. Secondary Filter Bar: Quick Indicator Tabs Underneath */}
-      <div className="clients-toolbar-secondary flex items-center gap-1.5 px-3.5 py-2 border-b border-border/50 shrink-0 bg-transparent overflow-x-auto scrollbar-none">
+      <div className={`clients-toolbar-secondary flex items-center gap-1.5 px-3.5 py-2 border-b border-border/50 shrink-0 bg-transparent overflow-x-auto scrollbar-none ${isMobile ? "clients-mobile-scope-tabs" : ""}`}>
         <button
           type="button"
-          className={`clients-quick-pill ${!quickFilter && !isReactivation ? "is-active" : ""}`}
-          onClick={() => {onQuickFilterChange(null); if (isReactivation) onSegmentFilterChange({target: {value: "all"}});}}>
+          aria-pressed={isMobile ? !isReactivation : !quickFilter && !isReactivation}
+          className={`clients-quick-pill ${(isMobile ? !isReactivation : !quickFilter && !isReactivation) ? "is-active" : ""}`}
+          onClick={isMobile ? selectAllMobile : () => {onQuickFilterChange(null); if (isReactivation) onSegmentFilterChange({target: {value: "all"}});}}>
           <AppIcon name="users" size="xs" />
           <span>Все</span>
           <span className="pill-count">{indicatorCounts?.all ?? totalFilteredCount}</span>
@@ -179,6 +224,7 @@ function ClientList({
           className={`clients-quick-pill ${isReactivation ? "is-active" : ""}`}
           onClick={() => {
             if (isReactivation) {
+              if (isMobile) return;
               onQuickFilterChange(null);
               onSegmentFilterChange({target: {value: "all"}});
             } else onQuickFilterChange("reactivate");
@@ -188,6 +234,7 @@ function ClientList({
           <span className="pill-count">{indicatorCounts.reactivate ?? 0}</span>
         </button>
 
+        {!isMobile && <>
         <button
           type="button"
           className={`clients-quick-pill ${quickFilter === "vip" ? "is-active" : ""}`}
@@ -215,7 +262,6 @@ function ClientList({
           <span className="pill-count">{indicatorCounts.withDebt}</span>
         </button>
 
-        {!isMobile && (
           <button
             type="button"
             className={`clients-quick-pill ${quickFilter === "active" ? "is-active" : ""}`}
@@ -224,19 +270,25 @@ function ClientList({
             <span>Активные</span>
             <span className="pill-count">{indicatorCounts.active}</span>
           </button>
-        )}
+        </>}
       </div>
 
       {isReactivation && (
-        <div className="clients-reactivation-bar">
+        <div className={`clients-reactivation-bar ${isMobile ? "clients-reactivation-mobile" : ""}`}>
           <div className="clients-reactivation-copy">
-            <strong>Кого вернуть · {totalFilteredCount}</strong>
+            {!isMobile && <strong>Кого вернуть · {totalFilteredCount}</strong>}
             <span>Больше 30 дней без визита и новой записи. Спорные свежие визиты исключены.</span>
           </div>
-          <select aria-label="Последний мастер" className="clients-filter-dropdown" value={lastMasterFilter} onChange={(event) => onLastMasterFilterChange?.(event.target.value)}>
+          {isMobile ? <div className="clients-reactivation-controls">
+            <label htmlFor="clients-last-master">Последний мастер</label>
+            <select id="clients-last-master" className="clients-filter-dropdown" value={lastMasterFilter} onChange={(event) => onLastMasterFilterChange?.(event.target.value)}>
+              <option value="">Все мастера</option>
+              {lastMasterOptions.map((master) => <option key={master} value={master}>{master}</option>)}
+            </select>
+          </div> : <select aria-label="Последний мастер" className="clients-filter-dropdown" value={lastMasterFilter} onChange={(event) => onLastMasterFilterChange?.(event.target.value)}>
             <option value="">Все мастера</option>
             {lastMasterOptions.map((master) => <option key={master} value={master}>{master}</option>)}
-          </select>
+          </select>}
         </div>
       )}
 
@@ -445,19 +497,14 @@ function ClientList({
           className="clients-filter-sheet"
           isOpen={isFilterSheetOpen}
           title="Фильтры и сортировка"
+          labelledBy="client-filter-sheet-title"
           onClose={() => setIsFilterSheetOpen(false)}
           footer={
             <div className="clients-filter-sheet-actions flex items-center justify-between gap-3 w-full">
               <Button
                 variant="outline"
                 size="md"
-                onClick={() => {
-                  onStatusFilterChange({ target: { value: "all" } });
-                  onSegmentFilterChange({ target: { value: "all" } });
-                  onQuickFilterChange(null);
-                  onLastMasterFilterChange?.("");
-                  onSortOrderChange({ target: { value: "recent" } });
-                }}>
+                onClick={resetMobileFilters}>
                 Сбросить
               </Button>
               <Button
@@ -468,86 +515,34 @@ function ClientList({
               </Button>
             </div>
           }>
-          <div className="clients-filter-sheet-content">
-            {/* 1. Sorting */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-textMuted uppercase tracking-wider block">
-                Сортировка
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { value: "recent", label: "Визит ↓ (недавние)" },
-                  { value: "oldest", label: "Визит ↑ (давние)" },
-                  { value: "income", label: "По сумме" },
-                  { value: "name", label: "По имени" },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={sortOrder === opt.value}
-                    className={`clients-sheet-option-btn ${sortOrder === opt.value ? "is-active" : ""}`}
-                    onClick={() => onSortOrderChange({ target: { value: opt.value } })}>
-                    <span>{opt.label}</span>
-                    {sortOrder === opt.value && <AppIcon name="check" size="xs" />}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 2. Status */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-textMuted uppercase tracking-wider block">
-                Статус клиентов
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { value: "all", label: "Все статусы" },
-                  { value: "Активный", label: "Активные" },
-                  { value: "Новый", label: "Новые" },
-                  { value: "Редко", label: "Редко" },
-                  { value: "Давно", label: "Давно" },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={statusFilter === opt.value}
-                    className={`clients-sheet-option-btn ${statusFilter === opt.value ? "is-active" : ""}`}
-                    onClick={() => onStatusFilterChange({ target: { value: opt.value } })}>
-                    <span>{opt.label}</span>
-                    {statusFilter === opt.value && <AppIcon name="check" size="xs" />}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 3. Segment */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-textMuted uppercase tracking-wider block">
-                Сегменты клиентов
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { value: "all", label: "Все сегменты" },
-                  { value: "vip", label: "VIP клиенты" },
-                  { value: "packages", label: "С пакетами" },
-                  { value: "certificates", label: "С сертификатами" },
-                  { value: "reactivate", label: "Кого вернуть" },
-                  { value: "inactive_30", label: "> 30 дней" },
-                  { value: "inactive_90", label: "> 90 дней" },
-                  { value: "new", label: "Без визитов" },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={segmentFilter === opt.value}
-                    className={`clients-sheet-option-btn ${segmentFilter === opt.value ? "is-active" : ""}`}
-                    onClick={() => onSegmentFilterChange({ target: { value: opt.value } })}>
-                    <span>{opt.label}</span>
-                    {segmentFilter === opt.value && <AppIcon name="check" size="xs" />}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="clients-filter-sheet-content clients-filter-sheet-compact">
+            <label htmlFor="clients-mobile-sort">Сортировка</label>
+            <select id="clients-mobile-sort" value={sortOrder} onChange={onSortOrderChange}>
+              <option value="recent">Визит ↓ (недавние)</option>
+              <option value="oldest">Визит ↑ (давние)</option>
+              <option value="income">По сумме</option>
+              <option value="name">По имени</option>
+            </select>
+            <label htmlFor="clients-mobile-status">Статус</label>
+            <select id="clients-mobile-status" value={mobileStatus} onChange={changeMobileStatus}>
+              <option value="all">Все статусы</option>
+              <option value="Активный">Активные</option>
+              <option value="Новый">Новые</option>
+              <option value="Редко">Редко</option>
+              <option value="Давно">Давно</option>
+            </select>
+            <label htmlFor="clients-mobile-segment">Сегмент</label>
+            <select id="clients-mobile-segment" value={mobileSegment} onChange={changeMobileSegment}>
+              <option value="all">Все сегменты</option>
+              <option value="vip">VIP клиенты ({indicatorCounts.vip})</option>
+              <option value="note">С заметкой ({indicatorCounts.withNote})</option>
+              <option value="debt">С долгом ({indicatorCounts.withDebt})</option>
+              <option value="packages">С пакетами</option>
+              <option value="certificates">С сертификатами</option>
+              <option value="inactive_30">&gt; 30 дней</option>
+              <option value="inactive_90">&gt; 90 дней</option>
+              <option value="new">Без визитов</option>
+            </select>
           </div>
         </MobileSheet>
       )}

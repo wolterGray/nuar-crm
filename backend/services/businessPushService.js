@@ -87,7 +87,7 @@ const buildBusinessPushPayload = (event) => {
       title: config.title,
       ttl: 3600,
       type: event.type,
-      url: `/operations?waitlist=${encodeURIComponent(payload.waitlistEntryId || event.entityId || '')}`,
+      url: `/calendar?request=${encodeURIComponent(payload.waitlistEntryId || event.entityId || '')}`,
     };
   }
 

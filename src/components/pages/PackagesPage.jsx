@@ -393,8 +393,10 @@ function PackagesPage({
   onDeleteCertificate,
 }) {
   const {isMobile} = useBreakpoint();
-  const [packageTab, setPackageTab] = useState("active"); // "active" | "templates" | "archive"
-  const [subFilter, setSubFilter] = useState("all"); // "all" | "packages" | "certificates"
+  const [section, setSection] = useState("packages");
+  const [archive, setArchive] = useState(false);
+  const packageTab = section === "templates" ? "templates" : archive ? "archive" : "active";
+  const subFilter = section;
   const [search, setSearch] = useState("");
   const [openMenuId, setOpenMenuId] = useState(null);
 
@@ -556,193 +558,90 @@ function PackagesPage({
   );
 
   const filteredTemplates = useMemo(
-    () =>
-      filterByQuery(packages, ["name", "service", "status"]).filter((item) => {
-        const query = search.trim().toLowerCase();
-        if (!query) {
-          return true;
-        }
-
-        return [String(item.visitsCount), String(item.price), String(item.validityDays)]
-          .join(" ")
-          .toLowerCase()
-          .includes(query);
-      }),
-    [filterByQuery, packages, search],
+    () => filterByQuery(packages, ["name", "service", "status", "visitsCount", "price", "validityDays"]),
+    [filterByQuery, packages],
   );
 
-  const archiveCount = archivedClientPackages.length + archivedCertificates.length;
-  const activeCount = activeClientPackages.length + activeCertificates.length;
-
-  const tabDescription =
-    packageTab === "active"
-      ? `${filteredActiveClientPackages.length} пакетов · ${filteredActiveCertificates.length} сертификатов`
-      : packageTab === "templates"
-        ? `${filteredTemplates.length} из ${packages.length} шаблонов`
-        : `${filteredArchivedClientPackages.length} пакетов · ${filteredArchivedCertificates.length} сертификатов`;
-
   const tabs = [
-    {id: "active", label: "Активные", count: activeCount},
-    {id: "templates", label: "Шаблоны", count: packages.length},
-    {id: "archive", label: "Архив", count: archiveCount},
+    {id: "packages", label: "Пакеты"},
+    {id: "certificates", label: "Сертификаты"},
+    {id: "templates", label: "Шаблоны"},
   ];
-
-  const searchPlaceholder =
-    packageTab === "active"
-      ? "Поиск по клиенту, пакету или коду..."
-      : packageTab === "templates"
-        ? "Поиск по шаблонам..."
-        : "Поиск в архиве...";
-
+  const currentCount = section === "templates" ? packages.length : section === "packages"
+    ? (archive ? archivedClientPackages.length : activeClientPackages.length)
+    : (archive ? archivedCertificates.length : activeCertificates.length);
+  const searchPlaceholder = section === "packages" ? "Клиент или пакет" : section === "certificates"
+    ? "Клиент или код сертификата" : "Название шаблона";
   const showSalesActions = packageTab === "active" && canManageSales;
   const showTemplateActions = packageTab === "templates" && canManagePackages;
-  const showHeaderActions = showSalesActions || showTemplateActions;
-
-  // Top action buttons for desktop header
-  const desktopHeaderActions = showHeaderActions ? (
-    <div className="packages-desktop-header-actions">
-      {showSalesActions && (
-        <>
-          <Button leftIcon="gift" variant="secondary" size="sm" onClick={onSellCertificate}>
-            Продать сертификат
-          </Button>
-          <Button leftIcon="plus" variant="primary" size="sm" onClick={onSellPackage}>
-            Продать пакет
-          </Button>
-        </>
-      )}
-      {showTemplateActions && (
-        <Button leftIcon="plus" variant="primary" size="sm" onClick={onAdd}>
-          Добавить шаблон
-        </Button>
-      )}
-    </div>
-  ) : null;
-
-  // Mobile header action buttons
-  const mobileHeaderActions = showHeaderActions ? (
-    <div className="packages-mobile-actions-row">
-      {showSalesActions && (
-        <div className="packages-mobile-actions-grid">
-          <Button leftIcon="gift" variant="secondary" size="md" fullWidth onClick={onSellCertificate}>
-            Сертификат
-          </Button>
-          <Button leftIcon="plus" variant="primary" size="md" fullWidth onClick={onSellPackage}>
-            Пакет
-          </Button>
-        </div>
-      )}
-      {showTemplateActions && (
-        <Button leftIcon="plus" variant="primary" size="md" fullWidth onClick={onAdd}>
-          Добавить шаблон пакета
-        </Button>
-      )}
-    </div>
-  ) : null;
+  const action = showTemplateActions ? {label: "Добавить шаблон", onClick: onAdd}
+    : showSalesActions && section === "certificates" ? {label: "Продать сертификат", onClick: onSellCertificate}
+    : showSalesActions ? {label: "Продать пакет", onClick: onSellPackage} : null;
+  const reconciliationCount = certificateSalesSummary.unlinkedCards + certificateSalesSummary.unlinkedSales + undatedPackages;
 
   return (
     <div
       className={`packages-page ${isMobile ? "packages-page-mobile" : ""} nuar-packages`}
       onClick={() => setOpenMenuId(null)}>
-      {/* 1. Page Header */}
       <PageHeader
         className="packages-page-header"
-        headerActions={isMobile ? null : desktopHeaderActions}
-        actions={isMobile ? mobileHeaderActions : null}
-        description={tabDescription}
-        title={
-          <span className="packages-title-row">
-            <span>Пакеты</span>
-            <span className="packages-title-count">
-              ({packageTab === "active" ? activeCount : packageTab === "templates" ? packages.length : archiveCount})
-            </span>
-          </span>
-        }
+        title="Пакеты"
       />
-
-      {/* 2. Top Controls Bar: Tabs, View Filter & Search */}
-      <div className="packages-controls-bar">
-        <div className="packages-nav-group">
-          {/* Main Segmented Tabs */}
-          <div className="packages-page-tabs" role="tablist">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={packageTab === tab.id}
-                className={`packages-tab-btn ${packageTab === tab.id ? "is-active" : ""}`}
-                type="button"
-                onClick={() => {
-                  setPackageTab(tab.id);
-                  setSubFilter("all");
-                  setOpenMenuId(null);
-                }}>
-                <span>{tab.label}</span>
-                <span className="packages-tab-badge">{tab.count}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Sub-view Filter (For Active and Archive) */}
-          {(packageTab === "active" || packageTab === "archive") && (
-            <div className="packages-subfilter-group" role="group" aria-label="Фильтр элементов">
-              <button
-                type="button"
-                className={`packages-subfilter-btn ${subFilter === "all" ? "is-active" : ""}`}
-                onClick={() => setSubFilter("all")}>
-                Все
-              </button>
-              <button
-                type="button"
-                className={`packages-subfilter-btn ${subFilter === "packages" ? "is-active" : ""}`}
-                onClick={() => setSubFilter("packages")}>
-                Пакеты ({packageTab === "active" ? filteredActiveClientPackages.length : filteredArchivedClientPackages.length})
-              </button>
-              <button
-                type="button"
-                className={`packages-subfilter-btn ${subFilter === "certificates" ? "is-active" : ""}`}
-                onClick={() => setSubFilter("certificates")}>
-                Сертификаты ({packageTab === "active" ? filteredActiveCertificates.length : filteredArchivedCertificates.length})
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Search Control */}
-        <div className="packages-search-wrap">
-          <SearchControl
-            className="packages-page-search"
-            placeholder={searchPlaceholder}
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setOpenMenuId(null);
-            }}
-            onClear={() => setSearch("")}
-          />
-        </div>
+      <div className="packages-section-tabs" role="tablist" aria-label="Разделы пакетов">
+        {tabs.map((tab) => (
+          <button key={tab.id} role="tab" aria-selected={section === tab.id}
+            type="button" className={section === tab.id ? "is-active" : ""}
+            onClick={() => {setSection(tab.id); setArchive(false); setOpenMenuId(null); setSearch("");}}>
+            {tab.label}
+          </button>
+        ))}
       </div>
-
-      {/* 3. KPI Metrics Summary Cards */}
-      <PackagesKpiGrid
-        canViewSalonStats={canViewSalonStats}
-        clientPackagesCount={clientPackages.length}
-        packageSalesIncome={packageSalesIncome}
-        certificatesCount={certificates.length}
-        certificateSalesSummary={certificateSalesSummary}
-        activeCertificateBalance={activeCertificateBalance}
-        remainingVisits={remainingVisits}
-        isMobile={isMobile}
+      <div className="packages-action-line">
+        {section !== "templates" ? (
+          <label className="packages-status-select">
+            <span className="sr-only">Статус</span>
+            <select aria-label="Статус" value={archive ? "archive" : "active"} onChange={(event) => {
+              setArchive(event.target.value === "archive");
+              setOpenMenuId(null);
+            }}>
+              <option value="active">Активные</option>
+              <option value="archive">Архив</option>
+            </select>
+          </label>
+        ) : <span className="packages-visible-count">{currentCount} шабл.</span>}
+        {action ? <Button leftIcon="plus" variant="primary" size={isMobile ? "md" : "sm"} onClick={action.onClick}>{action.label}</Button> : null}
+      </div>
+      <SearchControl
+        className="packages-page-search"
+        placeholder={searchPlaceholder}
+        value={search}
+        onChange={(event) => {setSearch(event.target.value); setOpenMenuId(null);}}
+        onClear={() => setSearch("")}
       />
-
-      {canViewSalonStats && (certificateSalesSummary.unlinkedCards > 0 || certificateSalesSummary.unlinkedSales > 0 || undatedPackages > 0) ? (
-        <aside className="asset-reconciliation-note" aria-label="Проверка учёта">
-          <strong>Требует сверки</strong>
-          {certificateSalesSummary.unlinkedCards > 0 ? <span>Карточек без операции продажи: {certificateSalesSummary.unlinkedCards}. Номинал не включён в выручку.</span> : null}
-          {certificateSalesSummary.unlinkedSales > 0 ? <span>Продаж сертификатов без карточки: {certificateSalesSummary.unlinkedSales}.</span> : null}
-          {undatedPackages > 0 ? <span>Пакетов без корректной даты продажи: {undatedPackages}. Проверьте отчёты по периодам.</span> : null}
-        </aside>
-      ) : null}
+      <details className="packages-accounting-summary">
+        <summary>
+          <span>Сводка и учёт</span>
+          {canViewSalonStats && reconciliationCount > 0 ? <span className="packages-check-indicator">Сверить: {reconciliationCount}</span> : null}
+        </summary>
+        <PackagesKpiGrid
+          canViewSalonStats={canViewSalonStats}
+          clientPackagesCount={clientPackages.length}
+          packageSalesIncome={packageSalesIncome}
+          certificatesCount={certificates.length}
+          certificateSalesSummary={certificateSalesSummary}
+          activeCertificateBalance={activeCertificateBalance}
+          remainingVisits={remainingVisits}
+          isMobile={isMobile}
+        />
+        {canViewSalonStats && reconciliationCount > 0 ? (
+          <aside className="asset-reconciliation-note" aria-label="Проверка учёта">
+            <strong>Требует сверки</strong>
+            {certificateSalesSummary.unlinkedCards > 0 ? <span>Карточек без операции продажи: {certificateSalesSummary.unlinkedCards}. Номинал не включён в выручку.</span> : null}
+            {certificateSalesSummary.unlinkedSales > 0 ? <span>Продаж сертификатов без карточки: {certificateSalesSummary.unlinkedSales}.</span> : null}
+            {undatedPackages > 0 ? <span>Пакетов без корректной даты продажи: {undatedPackages}. Проверьте отчёты по периодам.</span> : null}
+          </aside>
+        ) : null}
+      </details>
 
       {/* 4. Main Board Content */}
       <div className="packages-board">
@@ -779,8 +678,8 @@ function PackagesPage({
                       icon="package"
                       title={search.trim() ? "Пакеты не найдены" : "Активных пакетов нет"}
                       description={search.trim() ? "Попробуйте изменить поисковый запрос" : "Клиенты пока не приобрели абонементы"}
-                      actionLabel={search.trim() ? "Очистить поиск" : canManageSales ? "Продать пакет" : undefined}
-                      onAction={search.trim() ? () => setSearch("") : canManageSales ? onSellPackage : undefined}
+                      actionLabel={search.trim() ? "Очистить поиск" : undefined}
+                      onAction={search.trim() ? () => setSearch("") : undefined}
                     />
                   )}
                 </div>
@@ -816,8 +715,8 @@ function PackagesPage({
                       icon="gift"
                       title={search.trim() ? "Сертификаты не найдены" : "Активных сертификатов нет"}
                       description={search.trim() ? "Попробуйте изменить поисковый запрос" : "Оформите подарочный сертификат для клиента"}
-                      actionLabel={search.trim() ? "Очистить поиск" : canManageSales ? "Продать сертификат" : undefined}
-                      onAction={search.trim() ? () => setSearch("") : canManageSales ? onSellCertificate : undefined}
+                      actionLabel={search.trim() ? "Очистить поиск" : undefined}
+                      onAction={search.trim() ? () => setSearch("") : undefined}
                     />
                   )}
                 </div>
@@ -854,8 +753,8 @@ function PackagesPage({
                   icon="package"
                   title={search.trim() ? "Шаблоны не найдены" : "Шаблонов ещё нет"}
                   description={search.trim() ? "Попробуйте изменить поисковый запрос" : "Создайте шаблон пакета услуг для быстрой продажи в CRM"}
-                  actionLabel={search.trim() ? "Очистить поиск" : canManagePackages ? "Создать шаблон" : undefined}
-                  onAction={search.trim() ? () => setSearch("") : canManagePackages ? onAdd : undefined}
+                  actionLabel={search.trim() ? "Очистить поиск" : undefined}
+                  onAction={search.trim() ? () => setSearch("") : undefined}
                 />
               )}
             </div>

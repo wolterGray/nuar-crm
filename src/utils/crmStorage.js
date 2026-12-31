@@ -225,7 +225,7 @@ export const loadStoredVisits = (user = null) => {
 export const loadStoredActivePage = () => {
   try {
     const storedPage = window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
-    const pageExists = navItems.some((item) => item.page === storedPage);
+    const pageExists = storedPage === "more" || navItems.some((item) => item.page === storedPage);
     const defaultPage = isMobileViewport() ? "today" : "calendar";
 
     return pageExists && storedPage !== "home" ? storedPage : defaultPage;

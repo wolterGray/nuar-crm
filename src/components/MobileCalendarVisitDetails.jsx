@@ -9,7 +9,7 @@ import {getVisitDebt, getVisitTransactionTotal} from "../utils/visits.jsx";
 import "../styles/mobile-visit-details.css";
 
 const statusLabels = {
-  scheduled: "Запланирован", confirmed: "Подтверждён", completed: "Завершён",
+  scheduled: "Записан", confirmed: "Записан", completed: "Завершён",
   in_progress: "Идёт сейчас", needs_closing: "Не закрыт",
   cancelled: "Отменён", no_show: "Не пришёл",
 };
@@ -20,7 +20,7 @@ function DetailRow({label, children, className = ""}) {
 
 export default function MobileCalendarVisitDetails({
   clientName, clientContact, entry, serviceName, endTime, employeeEarnings = [],
-  now, canMessage = true, onAdd, onClose, onEdit, onCancel, onDelete, onRemind, onConfirm,
+  now, canMessage = true, onAdd, onClose, onEdit, onCancel, onDelete, onRemind,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -73,8 +73,7 @@ export default function MobileCalendarVisitDetails({
       }>
       <section className="nuar-vd-overview" aria-label="Основное">
         <div className="nuar-vd-status-line">
-          <span className={`nuar-vd-status is-${displayStatus.replaceAll("_", "-")}`}>{statusLabels[displayStatus] || statusLabels.scheduled}</span>
-          {onConfirm && <Button className="nuar-vd-confirm" variant="ghost" leftIcon="check" onClick={onConfirm}>Подтвердить</Button>}
+          <span className={`nuar-vd-status is-${(displayStatus==="confirmed"?"scheduled":displayStatus).replaceAll("_", "-")}`}>{statusLabels[displayStatus] || statusLabels.scheduled}</span>
         </div>
         <h3>{serviceName}</h3>
         <div className="nuar-vd-overview-line">

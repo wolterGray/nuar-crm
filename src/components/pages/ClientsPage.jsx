@@ -76,6 +76,7 @@ function ClientsPage({
   visits = [],
   onAddClient,
   onAddVisit,
+  onOpenAppointment,
   onAlertFocusHandled,
   onDeleteClient,
   onEditClient,
@@ -243,6 +244,8 @@ function ClientsPage({
           const journalVisit = record.journal;
           return {
             id: record.id,
+            calendarEntryId: record.calendar?.id ?? journalVisit?.calendarEntryId ?? null,
+            visitId: journalVisit?.id ?? record.calendar?.visitId ?? null,
             date: toDisplayDate(record.date) || "—",
             inputDate: record.date,
             time: record.time || "—",
@@ -456,6 +459,8 @@ function ClientsPage({
 
     // Segment dropdown filter
     if (segmentFilter === "vip" && !client.isVip) return false;
+    if (segmentFilter === "note" && !client.hasNote) return false;
+    if (segmentFilter === "debt" && !client.hasDebt) return false;
     if (segmentFilter === "packages" && client.packagesCount <= 0) return false;
     if (segmentFilter === "certificates" && client.activeCertificates.length <= 0) return false;
     if (segmentFilter === "inactive_30" && (client.daysAbsent === null || client.daysAbsent <= 30)) return false;
@@ -549,6 +554,7 @@ function ClientsPage({
       }}
       isMobile={isMobile || profileOnly}
       backLabel={profileOnly ? "Вернуться к визитам" : undefined}
+      onOpenAppointment={onOpenAppointment?(appointment)=>handleDrawerAction(()=>onOpenAppointment(appointment)):undefined}
       onAddVisit={(visitDefaults) => {
         handleDrawerAction(() => onAddVisit?.(visitDefaults));
       }}
@@ -672,7 +678,7 @@ function ClientsPage({
           onSearchChange={handleSearchChange}
           onSegmentFilterChange={(e) => {
             setSegmentFilter(e.target.value);
-            setLastMasterFilter("");
+            if (quickFilter !== "reactivate" || e.target.value === "reactivate") setLastMasterFilter("");
             if (e.target.value === "reactivate") {setQuickFilter(null); setStatusFilter("all");}
             setPage(1);
           }}

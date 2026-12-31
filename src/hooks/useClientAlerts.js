@@ -582,7 +582,7 @@ export function useClientAlerts({
           const difference = entry.differenceMinutes;
           pushNotification({
             title: difference === 0 ? "Визит начинается сейчас" : `Визит через ${difference} мин.`,
-            message: `${entry.client || "Клиент"} · ${entry.service || "Визит"} · ${entry.master || "Мастер"} · ${entry.status === "confirmed" ? "Подтверждён" : "Не подтверждён"}`,
+            message: `${entry.client || "Клиент"} · ${entry.service || "Визит"} · ${entry.master || "Мастер"}`,
             tone: "urgent", persist:false,
             actions: [
               {label: "Календарь", action: "calendar", entityId: entry.id},

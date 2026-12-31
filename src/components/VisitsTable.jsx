@@ -34,7 +34,7 @@ const getPaymentIcon = (method) => {
 };
 
 const JOURNAL_STATUS = {
-  scheduled: "Запланирован", confirmed: "Подтверждён", in_progress: "Идёт сейчас",
+  scheduled: "Записан", confirmed: "Записан", in_progress: "Идёт сейчас",
   needs_closing: "Не закрыт", completed: "Завершён", cancelled: "Отменён", no_show: "Не пришёл",
 };
 
@@ -461,7 +461,7 @@ function VisitsTable({
                           <span><AppIcon name={getPaymentIcon(visit.payment)} size="xs" /> {visit.payment || "Не указано"}</span>
                         </span>
                         <span className="payments-ledger-status">
-                          {JOURNAL_STATUS[status] ? <span className={`payments-ledger-state is-${status}`}>{JOURNAL_STATUS[status]}</span> : null}
+                          {JOURNAL_STATUS[status] ? <span className={`payments-ledger-state is-${status==="confirmed"?"scheduled":status}`}>{JOURNAL_STATUS[status]}</span> : null}
                           {debt > 0 ? <span className="payments-ledger-debt">Долг: {formatMoney(debt)}</span> : null}
                         </span>
                         <AppIcon name="chevronDown" size="xs" className="payments-ledger-chevron" />
@@ -542,7 +542,7 @@ function VisitsTable({
                         <span className="payments-service-name">{visit.service || "Услуга"}</span>
                         {visit.isPlanned ? (
                           <Badge className="payments-planned-badge" variant="success">
-                            Запланирован
+                            Записан
                           </Badge>
                         ) : null}
                       </div>

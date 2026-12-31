@@ -7,6 +7,7 @@ import {
   canViewPage,
   getAllowedMobileNav,
   getAllowedNavigation,
+  getMoreNavigationItems,
   getDefaultPageForUser,
   hasPermission,
 } from "./permissions.js";
@@ -256,6 +257,21 @@ describe("Frontend RBAC: permissions.js", () => {
     });
   });
 
+  describe("full-screen More menu", ()=>{
+    it("keeps all important owner screens directly reachable without primary duplicates or hidden tasks",()=>{
+      expect(getMoreNavigationItems(ownerUser).map(item=>item.page)).toEqual([
+        "requests","inventory","notes","masters","club","packages","services","templates","import","statistics","site","settings",
+      ]);
+      expect(canViewPage("more",ownerUser)).toBe(true);
+    });
+    it("does not give staff hidden owner pages",()=>{
+      const pages=getMoreNavigationItems(staffUser).map(item=>item.page);
+      expect(pages).toContain("operations");
+      expect(pages).toContain("inventory");
+      expect(pages).not.toContain("site");
+      expect(pages).not.toContain("templates");
+    });
+  });
   describe("getAllowedMobileNav", () => {
     it("owner receives full mobile bottom bar with 'Визиты'", () => {
       const mobile = getAllowedMobileNav(ownerUser);

@@ -1,3 +1,5 @@
+import {calendarTargetFromAlert, appointmentCalendarTarget, isCalendarRequestAlert} from "./utils/calendarDeepLink.js";
+import {fetchWaitlist} from "./api/waitlist.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import AppGate from "./components/AppGate.jsx";
@@ -207,7 +209,7 @@ function App() {
     {
       deserialize: (value) => {
         const pageExists =
-          navItems.some((item) => item.page === value) || value === "site";
+          navItems.some((item) => item.page === value) || value === "site" || value === "more";
         return pageExists && value !== "home"
           ? value
           : isMobileViewport()
@@ -268,6 +270,7 @@ function App() {
   const [clientAlertsOpen, setClientAlertsOpen] = useState(false);
   const [alertFilter, setAlertFilter] = useState(loadStoredAlertFilter);
   const [alertFocus, setAlertFocus] = useState(null);
+  const [calendarFocusLoad,setCalendarFocusLoad]=useState(null);
   const [notificationSlot, setNotificationSlot] = useState(null);
   const [, setActiveClientAlertId] = useState(null);
   const [preferredMessageClientId, setPreferredMessageClientId] = useState("");
@@ -1755,7 +1758,32 @@ function App() {
     tasks,
   });
 
+  useEffect(()=>{
+    if(activePage!=="calendar"||alertFocus?.type!=="calendar"||!canViewPage("calendar",authSession?.user))return;
+    if(!alertFocus.entityId&&!alertFocus.visitId&&!alertFocus.requestId)return;
+    let active=true;
+    const load=async()=>{
+      let ok=false;
+      try{
+        if(alertFocus.requestId){
+          if(!canViewPage("requests",authSession?.user))return;
+          const atStart=waitlistEntriesRef.current;
+          const response=await fetchWaitlist();
+          if(active&&Array.isArray(response?.data)){
+            setWaitlistEntries(current=>reconcileWaitlistSnapshot(current,response.data,atStart));
+            ok=true;
+          }
+        }else ok=await refreshBackendVisits({isCurrent:()=>active});
+      }finally{
+        if(active)setCalendarFocusLoad({target:alertFocus,ok});
+      }
+    };
+    void load().catch(()=>{});
+    return ()=>{active=false;};
+  },[activePage,alertFocus,authSession?.user,refreshBackendVisits,waitlistEntriesRef]);
+
   useEffect(() => {
+    if(!authReady||!authSession?.user)return;
     const params = new URLSearchParams(window.location.search);
     const openNotificationId = params.get("openNotificationId") || params.get("notificationId");
     if (openNotificationId) {
@@ -1772,31 +1800,22 @@ function App() {
     const calendarEntryId = params.get("entry");
     const visitId = params.get("visit");
     const calendarDate = params.get("date");
+    const requestId = params.get("request");
     const taskId = params.get("task");
     const bookingId = params.get("booking");
     const waitlistEntryId = params.get("waitlist");
     const supplyId = params.get("supply");
-    if ((calendarEntryId || visitId || calendarDate) && window.location.pathname === "/calendar") {
-      const linkedEntry = visitId
-        ? calendarEntries.find((entry) => String(entry.visitId) === String(visitId))
-        : null;
-      if (visitId && !linkedEntry) return;
-      params.delete("entry");
-      params.delete("visit");
-      params.delete("date");
-      const timer = window.setTimeout(() => {
+    if ((calendarEntryId || visitId || calendarDate || requestId) && window.location.pathname === "/calendar") {
+      if(!canViewPage("calendar",authSession.user))return;
+      if(requestId&&!canViewPage("requests",authSession.user))return;
+      for(const key of ["entry","visit","date","request"])params.delete(key);
+      const timer=window.setTimeout(()=>{
         setActivePage("calendar");
-        setAlertFocus({
-          date: calendarDate || linkedEntry?.date || null,
-          entityId: calendarEntryId || linkedEntry?.id || null,
-          open: false,
-          type: "calendar",
-          visitId: visitId || null,
-        });
-      }, 0);
-      const query = params.toString();
-      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-      return () => window.clearTimeout(timer);
+        setAlertFocus({date:calendarDate,entityId:calendarEntryId,type:"calendar",visitId,requestId});
+        const query=params.toString();
+        window.history.replaceState(window.history.state,"",`${window.location.pathname}${query?`?${query}`:""}`);
+      },0);
+      return ()=>window.clearTimeout(timer);
     } else if (bookingId && window.location.pathname === "/site") {
       params.delete("booking");
       const timer = window.setTimeout(() => {
@@ -1806,15 +1825,15 @@ function App() {
       const query = params.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
       return () => window.clearTimeout(timer);
-    } else if (waitlistEntryId && window.location.pathname === "/operations") {
+    } else if (waitlistEntryId && ["/operations","/requests"].includes(window.location.pathname)) {
+      if(!canViewPage("requests",authSession.user))return;
       params.delete("waitlist");
-      const timer = window.setTimeout(() => {
-        setActivePage(canViewPage("requests",authSession?.user)?"requests":"operations");
-        setAlertFocus({entityId: waitlistEntryId, section: "waitlist", type: "waitlist"});
-      }, 0);
-      const query = params.toString();
-      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-      return () => window.clearTimeout(timer);
+      const timer=window.setTimeout(()=>{
+        const calendar=canViewPage("calendar",authSession.user);
+        setActivePage(calendar?"calendar":"requests");
+        setAlertFocus(calendar?{requestId:waitlistEntryId,type:"calendar",date:calendarDate}:{type:"waitlist",entityId:waitlistEntryId});
+      },0);
+      return ()=>window.clearTimeout(timer);
     } else if (supplyId && ["/operations","/inventory"].includes(window.location.pathname)) {
       params.delete("supply");
       const timer = window.setTimeout(() => {
@@ -1839,7 +1858,7 @@ function App() {
     } else {
       return;
     }
-  }, [authSession?.user, calendarEntries, openEditTask, setActivePage, tasks]);
+  }, [authReady, authSession?.user, calendarEntries, openEditTask, setActivePage, tasks]);
 
   const {
     saveInventoryMovement,
@@ -1895,6 +1914,10 @@ function App() {
           alert.children.find((child) => child.priority === "critical") ??
           alert.children[0];
 
+        if(alert.page==="calendar"||isCalendarRequestAlert(focusChild)){
+          setActivePage("calendar");setAlertFocus(calendarTargetFromAlert(focusChild));
+          setClientAlertsOpen(false);setActiveClientAlertId(null);return;
+        }
         const serverEvent = focusChild?.meta?.serverEvent;
         setActivePage(alert.page);
         setAlertFocus({
@@ -1918,6 +1941,10 @@ function App() {
           ? resolveAlertClient(alert)
           : null;
 
+      if(alert.page==="calendar"||isCalendarRequestAlert(alert)){
+        setActivePage("calendar");setAlertFocus(calendarTargetFromAlert(alert));
+        setClientAlertsOpen(false);setActiveClientAlertId(null);return;
+      }
       const serverEvent = alert.meta?.serverEvent;
       setActivePage(alert.page);
       setAlertFocus({
@@ -1995,10 +2022,7 @@ function App() {
         }
         case "calendar":
           setActivePage("calendar");
-          setAlertFocus({
-            entityId: alert.meta?.entry?.id ?? alert.entityId,
-            type: "calendar",
-          });
+          setAlertFocus(calendarTargetFromAlert(alert));
           setClientAlertsOpen(false);
           setActiveClientAlertId(null);
           break;
@@ -2056,6 +2080,18 @@ function App() {
       undoNotificationAction,
     ],
   );
+
+  const openClientAppointment = useCallback(appointment=>{
+    if(!canViewPage("calendar",authSession?.user))return;
+    const target=appointmentCalendarTarget(appointment);
+    if(target){setActivePage("calendar");setAlertFocus(target);}
+  },[authSession?.user,setActivePage]);
+
+  const openRequestHistory=useCallback(requestId=>{
+    if(!canViewPage("requests",authSession?.user))return;
+    setActivePage("requests");
+    setAlertFocus(requestId?{type:"waitlist",entityId:requestId}:null);
+  },[authSession?.user,setActivePage]);
 
   const openCalendarIssue = useCallback(
     (issue) => {
@@ -2266,6 +2302,7 @@ function App() {
       isClubPage={isClubPage}
       isOperationsPage={isOperationsPage}
       isRequestsPage={activePage==="requests"}
+      isMorePage={activePage==="more"}
       isPaymentsPage={isPaymentsPage}
       isServicesPage={isServicesPage}
       isPackagesPage={isPackagesPage}
@@ -2504,6 +2541,9 @@ function App() {
             activePage={activePage}
             authUser={authSession?.user}
             alertFocus={alertFocus}
+            calendarFocusLoad={calendarFocusLoad}
+            openClientAppointment={openClientAppointment}
+            openRequestHistory={openRequestHistory}
             alertSummary={alertSummary}
             alerts={alerts}
             activeEmployees={activeEmployees}
