@@ -3,7 +3,7 @@ import {fetchClientById} from "../api/clients.js";
 import {fetchWaitlist} from "../api/waitlist.js";
 import {appendMissingWaitlistClients,missingWaitlistClientIds,reconcileWaitlistSnapshot} from "../utils/waitlistLiveSync.js";
 
-export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,clientProfiles=[],setClientProfiles,canReadLinkedClients=false}) {
+export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,clientProfiles=[],setClientProfiles,canReadLinkedClients=false,onSnapshotReady}) {
   const entriesRef=useRef(entries);
   const refreshRef=useRef(null);
   const clientsRef=useRef(clientProfiles);
@@ -22,6 +22,7 @@ export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,
         const response=await fetchWaitlist();
         if(active&&Array.isArray(response?.data)){
           setEntries(current=>reconcileWaitlistSnapshot(current,response.data,atStart));
+          onSnapshotReady?.();
           if(canReadLinkedClients&&setClientProfiles){
             const ids=missingWaitlistClientIds(response.data,clientsRef.current).slice(0,8);
             if(ids.length){
@@ -54,7 +55,7 @@ export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,
       navigator.serviceWorker?.removeEventListener("message",onPush);
       if(refreshRef.current===refresh)refreshRef.current=null;
     };
-  },[enabled,user,setEntries,canReadLinkedClients,setClientProfiles]);
+  },[enabled,user,setEntries,canReadLinkedClients,setClientProfiles,onSnapshotReady]);
 
   useEffect(()=>{
     if(["requests","calendar","operations"].includes(activePage))void refreshRef.current?.();
