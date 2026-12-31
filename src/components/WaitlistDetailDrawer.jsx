@@ -10,6 +10,7 @@ import {
 } from "../utils/waitlist.js";
 import {AppIcon, Badge, Button, IconButton} from "./ui/index.js";
 import {formatMoney} from "../utils/formatters.jsx";
+import {mobileWaitlistDuration} from "../utils/mobileWaitlist.js";
 
 export default function WaitlistDetailDrawer({
   clientProfiles = [],
@@ -236,7 +237,7 @@ export default function WaitlistDetailDrawer({
               </div>
               {details.bookedPrice !== null ? <div className="waitlist-card-price"><strong>{formatMoney(details.bookedPrice)}</strong><small>Цена заявки</small></div> : null}
             </div>
-            <span>{details.preferredService || "Любая услуга"} · {details.durationMinutes} мин</span>
+            <span>{details.preferredService || "Любая услуга"}{(!isMobile||mobileWaitlistDuration(details))?` · ${isMobile?mobileWaitlistDuration(details):details.durationMinutes} мин`:""}</span>
             <span>{details.preferredMaster || "Любой мастер"}</span>
             {getWaitlistUrgency(entry) ? <p className="waitlist-request-alert">{getWaitlistUrgency(entry).label}. Проверьте согласованное время перед записью.</p> : null}
             {details.isSiteBooking && details.canBook ? <small>При записи в календарь можно изменить время; исходная заявка сохранится.</small> : null}
@@ -258,14 +259,14 @@ export default function WaitlistDetailDrawer({
                       {formattedPhone}
                     </a>
                     <div className="waitlist-contact-pills">
-                      <a
+                      {!isMobile?<a
                         className="waitlist-action-pill"
                         href={`tel:${cleanPhone}`}
                         title="Позвонить"
                       >
                         <AppIcon name="phone" size="xs" />
                         <span>Звонок</span>
-                      </a>
+                      </a>:null}
                       <a
                         className="waitlist-action-pill waitlist-pill-wa"
                         href={`https://wa.me/${cleanPhone.replace("+", "")}`}
