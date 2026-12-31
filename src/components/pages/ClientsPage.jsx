@@ -83,6 +83,7 @@ function ClientsPage({
   onUpdateClientNote,
   onMessageClient,
   profileOnlyClientId = null,
+  profileBackLabel = "Вернуться к визитам",
   onCloseProfile,
   canMergeClients = false,
   appSettings,
@@ -549,15 +550,15 @@ function ClientsPage({
       handleAddToWaitlist={(client) => {
         handleDrawerAction(() => handleAddToWaitlist?.(client));
       }}
-      handleRepeatVisit={(client, appointment) => {
+      handleRepeatVisit={!profileOnly || onAddVisit ? (client, appointment) => {
         handleDrawerAction(() => handleRepeatVisit?.(client, appointment));
-      }}
+      } : undefined}
       isMobile={isMobile || profileOnly}
-      backLabel={profileOnly ? "Вернуться к визитам" : undefined}
+      backLabel={profileOnly ? profileBackLabel : undefined}
       onOpenAppointment={onOpenAppointment?(appointment)=>handleDrawerAction(()=>onOpenAppointment(appointment)):undefined}
-      onAddVisit={(visitDefaults) => {
+      onAddVisit={!profileOnly || onAddVisit ? (visitDefaults) => {
         handleDrawerAction(() => onAddVisit?.(visitDefaults));
-      }}
+      } : undefined}
       onClose={handleCloseDrawer}
       onDeleteClient={onDeleteClient ? (c) => {
         handleCloseDrawer();
@@ -566,9 +567,9 @@ function ClientsPage({
       onEditClient={onEditClient ? (client) => {
         handleDrawerAction(() => onEditClient(client));
       } : undefined}
-      onMessageClient={(client) => {
+      onMessageClient={!profileOnly || onMessageClient ? (client) => {
         handleDrawerAction(() => profileOnly ? onMessageClient?.(client) : handleMessageClient(client));
-      }}
+      } : undefined}
       onUpdateClientNote={onUpdateClientNote}
     />
   ) : null;
@@ -576,7 +577,7 @@ function ClientsPage({
   if (profileOnly) {
     return <JournalClientProfileSurface>
       {drawerWorkspace || <div className="journal-client-profile-loading">
-        <Button leftIcon="chevronLeft" variant="ghost" onClick={handleCloseDrawer}>Вернуться к визитам</Button>
+        <Button leftIcon="chevronLeft" variant="ghost" onClick={handleCloseDrawer}>{profileBackLabel}</Button>
         <p>Профиль клиента недоступен.</p>
       </div>}
     </JournalClientProfileSurface>;

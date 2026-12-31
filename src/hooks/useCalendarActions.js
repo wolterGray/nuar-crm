@@ -970,8 +970,14 @@ export function useCalendarActions({
   );
 
   const requestCalendarAction = useCallback((type, entry) => {
+    // Opening the form is not a write. Save/conflict and destructive actions
+    // retain their existing confirmation paths.
+    if (type === "edit") {
+      openEditCalendarEntry(entry);
+      return;
+    }
     setPendingCalendarAction({type, entry: withReviewedVisitVersion(entry)});
-  }, [withReviewedVisitVersion]);
+  }, [openEditCalendarEntry, withReviewedVisitVersion]);
 
   const confirmCalendarAction = useCallback(() => {
     if (!pendingCalendarAction) {

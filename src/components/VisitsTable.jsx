@@ -1,3 +1,5 @@
+import {useVisitDetails} from "./useVisitDetails.js";
+import {isVisitDetailRow} from "../utils/visitDetailModel.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {paymentMethods} from "../constants/paymentMethods.js";
 import {formatMoney, toDisplayDate} from "../utils/formatters.jsx";
@@ -118,6 +120,7 @@ function VisitsTable({
   visits = [],
 }) {
   const {isMobile} = useBreakpoint();
+  const openVisitDetails = useVisitDetails();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortField, setSortField] = useState("date");
   const [sortAsc, setSortAsc] = useState(false);
@@ -444,12 +447,15 @@ function VisitsTable({
               const status = visit.recordType === "operation" || visit.recordType === "package_sale" ? null : visit.displayStatus || (visit.isPlanned ? "scheduled" : visit.status);
               const startsGroup = index === 0 || pagedVisits[index - 1].date !== visit.date;
               const endsGroup = index === pagedVisits.length - 1 || pagedVisits[index + 1].date !== visit.date;
+              const opensVisit = Boolean(openVisitDetails && isVisitDetailRow(visit));
               return (
                 <div key={visit.id}>
                   {startsGroup ? <h2 className="payments-ledger-date">{visit.date || "Без даты"}</h2> : null}
                   <article className={`payments-ledger-row ${startsGroup ? "is-group-start" : ""} ${endsGroup ? "is-group-end" : ""} ${isExpanded ? "is-expanded" : ""}`}>
                     <div className={`payments-ledger-line ${canEdit || canDelete ? "has-actions" : ""}`}>
-                      <button className="payments-ledger-open" type="button" aria-expanded={isExpanded} aria-controls={detailId} onClick={() => toggleRowExpanded(visit.id)}>
+                      <button className="payments-ledger-open" type="button" aria-expanded={opensVisit ? undefined : isExpanded} aria-controls={opensVisit ? undefined : detailId} aria-haspopup={opensVisit ? "dialog" : undefined} onClick={(event) => {
+                        if (!opensVisit || !openVisitDetails(visit,{source:"journal",trigger:event.currentTarget,canEdit,canDelete})) toggleRowExpanded(visit.id);
+                      }}>
                         <span className="payments-ledger-heading">
                           <strong>{visit.client || (visit.recordType === "operation" ? "Операция" : "Без имени")}</strong>
                           <strong className="payments-ledger-amount">{formatMoney(getVisitTransactionTotal(visit))}</strong>
@@ -464,14 +470,14 @@ function VisitsTable({
                           {JOURNAL_STATUS[status] ? <span className={`payments-ledger-state is-${status==="confirmed"?"scheduled":status}`}>{JOURNAL_STATUS[status]}</span> : null}
                           {debt > 0 ? <span className="payments-ledger-debt">Долг: {formatMoney(debt)}</span> : null}
                         </span>
-                        <AppIcon name="chevronDown" size="xs" className="payments-ledger-chevron" />
+                        <AppIcon name={opensVisit ? "chevronRight" : "chevronDown"} size="xs" className="payments-ledger-chevron" />
                         </span>
                       </button>
                       {canEdit || canDelete ? <RowActionsMenu className="payments-ledger-menu" itemId={visit.id} openMenuId={openActionMenuId} setOpenMenuId={onToggleActionMenu} onDelete={canDelete ? () => onDeleteVisit(visit) : undefined} onEdit={canEdit ? () => onEditVisit(visit) : undefined} /> : null}
                     </div>
-                    <MobileVisitExpansion id={detailId} expanded={isExpanded} visit={visit} debt={debt}
+                    {!opensVisit && <MobileVisitExpansion id={detailId} expanded={isExpanded} visit={visit} debt={debt}
                       linkedClient={findClientById(clientProfiles, Object.hasOwn(visit, "profileClientId") ? visit.profileClientId : visit.clientId)}
-                      onOpenClient={onOpenClient}/>
+                      onOpenClient={onOpenClient}/>}
                   </article>
                 </div>
               );

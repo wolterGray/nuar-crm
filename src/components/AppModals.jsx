@@ -105,7 +105,6 @@ export default function AppModals({
   paymentRows,
   calendarEntryDefaults,
   defaultStatsDate,
-  masters,
   serviceCatalog,
   serviceCategories,
   pendingCalendarAction,
@@ -309,11 +308,11 @@ export default function AppModals({
           selectedBookingChannel={calendarEntryDefaults.bookingChannel}
           waitlistBooking={Boolean(calendarEntryDefaults.waitlistEntryId)}
           selectedDate={calendarEntryDefaults.date ?? defaultStatsDate}
-          selectedDuration={calendarEntryDefaults.duration ?? 60}
+          selectedDuration={calendarEntryDefaults.duration}
           selectedKind={calendarEntryDefaults.kind ?? "visit"}
-          selectedMaster={calendarEntryDefaults.master ?? masters[0] ?? ""}
+          selectedMaster={calendarEntryDefaults.master}
           selectedNote={calendarEntryDefaults.note ?? ""}
-          selectedPayment={calendarEntryDefaults.payment ?? "Наличные"}
+          selectedPayment={calendarEntryDefaults.payment}
           selectedServiceId={calendarEntryDefaults.serviceId ?? ""}
           selectedTime={calendarEntryDefaults.time ?? "10:00"}
           services={serviceCatalog}

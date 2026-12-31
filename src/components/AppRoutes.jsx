@@ -2,6 +2,7 @@ import {isInventorySale} from "../utils/inventory.js";
 import {lazy, Suspense, useEffect} from "react";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import PageHeader from "./PageHeader.jsx";
+import VisitDetailsProvider from "./VisitDetailsProvider.jsx";
 import "./pages/OperationsPage.css";
 import ForbiddenScreen from "./ForbiddenScreen.jsx";
 import {
@@ -90,6 +91,13 @@ function OperationsSection({title,children,alertFocus,onAlertFocusHandled}) {
 }
 
 export default function AppRoutes({activePage, authUser = null, ...props}) {
+  const user=authUser || props.authUser || null;
+  return <VisitDetailsProvider key={activePage} user={user} routeProps={props}>
+    <AppRouteContent activePage={activePage} authUser={authUser} {...props}/>
+  </VisitDetailsProvider>;
+}
+
+function AppRouteContent({activePage, authUser = null, ...props}) {
   const user = authUser || props.authUser || null;
   const privateCalendarEntries = (props.calendarEntries ?? []).filter(
     (entry) => entry.restricted !== true,
