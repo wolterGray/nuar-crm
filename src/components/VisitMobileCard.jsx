@@ -1,4 +1,4 @@
-import {findClientById,findClientByName} from "../utils/clientLinks.js";
+import {findClientById,findClientByName,resolveClientName} from "../utils/clientLinks.js";
 import { formatMoney } from "../utils/formatters.jsx";
 import { getVisitDebt, getVisitTransactionTotal } from "../utils/visits.jsx";
 import { useBreakpoint } from "../hooks/useBreakpoint.js";
@@ -130,7 +130,7 @@ function VisitMobileCard({
       <div className="visit-mobile-card-head">
         <div className="visit-mobile-card-client">
           <div className="visit-mobile-card-name-row">
-            <strong>{visit.client}</strong>
+            <strong>{resolveClientName(clientProfiles, visit)}</strong>
             {isVip && (
               <Badge className="client-vip-badge gap-1 shrink-0" size="sm" variant="premium">
                 <AppIcon name="crown" size="xs" />
@@ -180,7 +180,7 @@ function VisitMobileCard({
         <div className="visit-mobile-card-client">
           <strong className="visit-mobile-card-time">{visit.time || visit.date}</strong>
           <div className="visit-mobile-card-name-row">
-            <span>{visit.client}</span>
+            <span>{resolveClientName(clientProfiles, visit)}</span>
             {isVip && (
               <Badge className="client-vip-badge gap-1 shrink-0" size="sm" variant="premium">
                 <AppIcon name="crown" size="xs" />
