@@ -12,6 +12,7 @@ import {AppIcon, Badge, Button, IconButton, PaginationBar} from "./ui/index.js";
 import {calculateDynamicPageSize} from "../utils/pagination.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {findClientById} from "../utils/clientLinks.js";
+import "../styles/mobile-visit-expansion.css";
 
 const parseVisitDateValue = (value) => {
   const date = String(value ?? "").trim();
@@ -37,7 +38,7 @@ const JOURNAL_STATUS = {
   needs_closing: "Не закрыт", completed: "Завершён", cancelled: "Отменён", no_show: "Не пришёл",
 };
 
-function VisitDetails({visit, debt, linkedClient, onOpenClient}) {
+function VisitDetails({visit, debt, linkedClient, onOpenClient, mobile = false}) {
   return (
     <div className="payments-detail-panel">
       <div className="payments-detail-grid">
@@ -78,12 +79,27 @@ function VisitDetails({visit, debt, linkedClient, onOpenClient}) {
         </div>
       ) : null}
       {linkedClient && onOpenClient ? (
-        <Button className="payments-client-profile-link" leftIcon="user" size="sm" variant="secondary" onClick={() => onOpenClient(linkedClient)}>
+        <Button className="payments-client-profile-link" leftIcon="user" rightIcon={mobile ? "chevronRight" : undefined}
+          size="sm" variant="secondary" onClick={(event) => {
+            if (mobile) onOpenClient(linkedClient, event.currentTarget);
+            else onOpenClient(linkedClient);
+          }}>
           Профиль клиента
         </Button>
       ) : null}
     </div>
   );
+}
+
+/** Keeping the details in the row allows both opening and closing to animate.
+ * Collapsed content is inert and hidden from assistive technologies. */
+export function MobileVisitExpansion({id, expanded, visit, debt, linkedClient, onOpenClient}) {
+  return <div id={id} className={`payments-ledger-expansion ${expanded ? "is-expanded" : ""}`}
+    aria-hidden={!expanded} inert={!expanded || undefined}>
+    <div className="payments-ledger-expansion-inner">
+      <VisitDetails visit={visit} debt={debt} linkedClient={linkedClient} onOpenClient={onOpenClient} mobile/>
+    </div>
+  </div>;
 }
 
 function VisitsTable({
@@ -421,6 +437,7 @@ function VisitsTable({
           <div className="payments-mobile-ledger" aria-label="Журнал визитов и операций">
             {pagedVisits.map((visit, index) => {
               const isExpanded = expandedRowIds.has(visit.id);
+              const detailId = `payments-visit-detail-${encodeURIComponent(String(visit.id))}`;
               const debt = getVisitDebt(visit);
               const canEdit = !visit.readOnly && onEditVisit && canEditVisit(visit);
               const canDelete = !visit.readOnly && onDeleteVisit && canDeleteVisit(visit);
@@ -431,8 +448,8 @@ function VisitsTable({
                 <div key={visit.id}>
                   {startsGroup ? <h2 className="payments-ledger-date">{visit.date || "Без даты"}</h2> : null}
                   <article className={`payments-ledger-row ${startsGroup ? "is-group-start" : ""} ${endsGroup ? "is-group-end" : ""} ${isExpanded ? "is-expanded" : ""}`}>
-                    <div className="payments-ledger-line">
-                      <button className="payments-ledger-open" type="button" aria-expanded={isExpanded} onClick={() => toggleRowExpanded(visit.id)}>
+                    <div className={`payments-ledger-line ${canEdit || canDelete ? "has-actions" : ""}`}>
+                      <button className="payments-ledger-open" type="button" aria-expanded={isExpanded} aria-controls={detailId} onClick={() => toggleRowExpanded(visit.id)}>
                         <span className="payments-ledger-heading">
                           <strong>{visit.client || (visit.recordType === "operation" ? "Операция" : "Без имени")}</strong>
                           <strong className="payments-ledger-amount">{formatMoney(getVisitTransactionTotal(visit))}</strong>
@@ -447,12 +464,14 @@ function VisitsTable({
                           {JOURNAL_STATUS[status] ? <span className={`payments-ledger-state is-${status}`}>{JOURNAL_STATUS[status]}</span> : null}
                           {debt > 0 ? <span className="payments-ledger-debt">Долг: {formatMoney(debt)}</span> : null}
                         </span>
-                        <AppIcon name={isExpanded ? "chevronUp" : "chevronDown"} size="xs" className="payments-ledger-chevron" />
+                        <AppIcon name="chevronDown" size="xs" className="payments-ledger-chevron" />
                         </span>
                       </button>
                       {canEdit || canDelete ? <RowActionsMenu className="payments-ledger-menu" itemId={visit.id} openMenuId={openActionMenuId} setOpenMenuId={onToggleActionMenu} onDelete={canDelete ? () => onDeleteVisit(visit) : undefined} onEdit={canEdit ? () => onEditVisit(visit) : undefined} /> : null}
                     </div>
-                    {isExpanded ? <VisitDetails visit={visit} debt={debt} linkedClient={findClientById(clientProfiles, Object.hasOwn(visit, "profileClientId") ? visit.profileClientId : visit.clientId)} onOpenClient={onOpenClient} /> : null}
+                    <MobileVisitExpansion id={detailId} expanded={isExpanded} visit={visit} debt={debt}
+                      linkedClient={findClientById(clientProfiles, Object.hasOwn(visit, "profileClientId") ? visit.profileClientId : visit.clientId)}
+                      onOpenClient={onOpenClient}/>
                   </article>
                 </div>
               );

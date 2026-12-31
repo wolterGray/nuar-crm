@@ -25,6 +25,7 @@ import { useBreakpoint } from "../../hooks/useBreakpoint.js";
 import ClientList from "./clients/ClientList.jsx";
 import ClientWorkspace from "./clients/ClientWorkspace.jsx";
 import ClientWorkspacePortal from "./clients/ClientWorkspacePortal.jsx";
+import JournalClientProfileSurface from "./clients/JournalClientProfileSurface.jsx";
 import ClientQualityPanel from "./clients/ClientQualityPanel.jsx";
 import ClientMergePanel from "./clients/ClientMergePanel.jsx";
 
@@ -79,6 +80,9 @@ function ClientsPage({
   onDeleteClient,
   onEditClient,
   onUpdateClientNote,
+  onMessageClient,
+  profileOnlyClientId = null,
+  onCloseProfile,
   canMergeClients = false,
   appSettings,
 }) {
@@ -106,6 +110,7 @@ function ClientsPage({
   const pageSize = 20;
 
   const { isMobile } = useBreakpoint();
+  const profileOnly = profileOnlyClientId !== null;
 
   const getTemplates = useCallback((clientName, lang = "pl") => {
     const name = clientName || (lang === "pl" ? "kliencie" : lang === "en" ? "client" : "клиент");
@@ -473,11 +478,12 @@ function ClientsPage({
 
   // Keep drawer client updated if client data changes
   const activeSelectedClient = useMemo(() => {
+    if (profileOnly) return findClientById(clientsData, profileOnlyClientId);
     if (!selectedClientId) return null;
     return clientsData.find((c) => c.id === selectedClientId) ?? null;
-  }, [clientsData, selectedClientId]);
+  }, [clientsData, selectedClientId, profileOnly, profileOnlyClientId]);
 
-  const displayedDrawerClient = activeSelectedClient ?? drawerClient;
+  const displayedDrawerClient = profileOnly ? activeSelectedClient : activeSelectedClient ?? drawerClient;
 
   // Drawer Opening & Closing Logic
   const handleSelectClient = useCallback((client) => {
@@ -488,15 +494,24 @@ function ClientsPage({
   }, []);
 
   const handleCloseDrawer = useCallback(() => {
+    if (profileOnly) {
+      onCloseProfile?.();
+      return;
+    }
     setIsDrawerOpen(false);
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = setTimeout(() => {
       setSelectedClientId(null);
       setDrawerClient(null);
     }, 220);
-  }, []);
+  }, [profileOnly, onCloseProfile]);
 
   const handleDrawerAction = useCallback((action) => {
+    if (profileOnly) {
+      onCloseProfile?.(false);
+      action?.();
+      return;
+    }
     setIsDrawerOpen(false);
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = setTimeout(() => {
@@ -504,11 +519,11 @@ function ClientsPage({
       setDrawerClient(null);
       action?.();
     }, 220);
-  }, []);
+  }, [profileOnly, onCloseProfile]);
 
   // Escape key closes drawer
   useEffect(() => {
-    if (!isDrawerOpen) return undefined;
+    if (!isDrawerOpen && !profileOnly) return undefined;
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         handleCloseDrawer();
@@ -516,7 +531,50 @@ function ClientsPage({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isDrawerOpen, handleCloseDrawer]);
+  }, [isDrawerOpen, profileOnly, handleCloseDrawer]);
+
+  const drawerWorkspace = displayedDrawerClient ? (
+    <ClientWorkspace
+      client={displayedDrawerClient}
+      key={displayedDrawerClient.id}
+      communicationLog={communicationLog}
+      formatAppointmentSummary={formatAppointmentSummary}
+      formatMoney={formatMoney}
+      getClientInitials={getClientInitials}
+      handleAddToWaitlist={(client) => {
+        handleDrawerAction(() => handleAddToWaitlist?.(client));
+      }}
+      handleRepeatVisit={(client, appointment) => {
+        handleDrawerAction(() => handleRepeatVisit?.(client, appointment));
+      }}
+      isMobile={isMobile || profileOnly}
+      backLabel={profileOnly ? "Вернуться к визитам" : undefined}
+      onAddVisit={(visitDefaults) => {
+        handleDrawerAction(() => onAddVisit?.(visitDefaults));
+      }}
+      onClose={handleCloseDrawer}
+      onDeleteClient={onDeleteClient ? (c) => {
+        handleCloseDrawer();
+        onDeleteClient(c);
+      } : undefined}
+      onEditClient={onEditClient ? (client) => {
+        handleDrawerAction(() => onEditClient(client));
+      } : undefined}
+      onMessageClient={(client) => {
+        handleDrawerAction(() => profileOnly ? onMessageClient?.(client) : handleMessageClient(client));
+      }}
+      onUpdateClientNote={onUpdateClientNote}
+    />
+  ) : null;
+
+  if (profileOnly) {
+    return <JournalClientProfileSurface>
+      {drawerWorkspace || <div className="journal-client-profile-loading">
+        <Button leftIcon="chevronLeft" variant="ghost" onClick={handleCloseDrawer}>Вернуться к визитам</Button>
+        <p>Профиль клиента недоступен.</p>
+      </div>}
+    </JournalClientProfileSurface>;
+  }
 
   const headerActions = (
     <div className="clients-header-actions flex items-center gap-2">
@@ -653,36 +711,7 @@ function ClientsPage({
               className={`client-drawer-panel ${isDrawerOpen ? "is-open" : "is-closing"}`}
               role="dialog"
               onClick={(e) => e.stopPropagation()}>
-              <ClientWorkspace
-                client={displayedDrawerClient}
-                key={displayedDrawerClient.id}
-                communicationLog={communicationLog}
-                formatAppointmentSummary={formatAppointmentSummary}
-                formatMoney={formatMoney}
-                getClientInitials={getClientInitials}
-                handleAddToWaitlist={(client) => {
-                  handleDrawerAction(() => handleAddToWaitlist?.(client));
-                }}
-                handleRepeatVisit={(client, appointment) => {
-                  handleDrawerAction(() => handleRepeatVisit?.(client, appointment));
-                }}
-                isMobile={isMobile}
-                onAddVisit={(visitDefaults) => {
-                  handleDrawerAction(() => onAddVisit?.(visitDefaults));
-                }}
-                onClose={handleCloseDrawer}
-                onDeleteClient={onDeleteClient ? (c) => {
-                  handleCloseDrawer();
-                  onDeleteClient(c);
-                } : undefined}
-                onEditClient={onEditClient ? (client) => {
-                  handleDrawerAction(() => onEditClient(client));
-                } : undefined}
-                onMessageClient={(client) => {
-                  handleDrawerAction(() => handleMessageClient(client));
-                }}
-                onUpdateClientNote={onUpdateClientNote}
-              />
+              {drawerWorkspace}
             </aside>
           </div>
           </ClientWorkspacePortal>

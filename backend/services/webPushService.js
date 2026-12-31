@@ -1,4 +1,5 @@
 const webpush = require('web-push');
+const {getNotificationCountsForUser} = require('./notificationEventsService');
 
 const MAX_ATTEMPTS = 3;
 const RETRYABLE_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
@@ -68,6 +69,24 @@ const deliverPush = async (
   {sendNotification = webpush.sendNotification, retryDelays = [250, 750], maxAttemptsThisRun} = {},
 ) => {
   configureWebPush();
+  // A push carries an exact recipient-scoped unread snapshot from the same
+  // count endpoint as the foreground app, not an increment or event total.
+  // Test/legacy deliveries without a bound active user keep their original payload.
+  let outgoingPayload = payload;
+  if (Number.isInteger(subscription.userId) && subscription.userId > 0) {
+    try {
+      const user = await prisma.user.findUnique({where: {id: subscription.userId}, select: {isActive: true}});
+      if (user?.isActive) {
+        const counts = await getNotificationCountsForUser(prisma, subscription.userId, {skipAutoResolve:true});
+        if (counts.badgeUserId === String(subscription.userId) && Number.isSafeInteger(counts.unread) && counts.unread >= 0) {
+          outgoingPayload = {...payload, badgeCount: counts.unread, badgeUserId: counts.badgeUserId, badgeUpdatedAt: counts.badgeUpdatedAt};
+        }
+      }
+    } catch {
+      // A count failure must never prevent an otherwise valid visible push.
+      console.warn('[webPush] Could not calculate unread icon badge');
+    }
+  }
   let lastError = null;
   let attempts = Number(delivery.attempts) || 0;
   const maxAttempts = maxAttemptsThisRun ? Math.min(MAX_ATTEMPTS, attempts + maxAttemptsThisRun) : MAX_ATTEMPTS;
@@ -77,7 +96,7 @@ const deliverPush = async (
     try {
       const result = await sendNotification(
         serializeSubscription(subscription),
-        JSON.stringify(payload),
+        JSON.stringify(outgoingPayload),
         {TTL: Math.max(60, Number(payload.ttl) || 300)},
       );
       const now = new Date();

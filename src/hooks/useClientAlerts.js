@@ -4,6 +4,7 @@ import {
   fetchAllNotificationEvents,
   updateNotificationEvent,
 } from "../api/notificationEvents.js";
+import {getIconBadgeAccount, syncAppIconBadge} from "../utils/appIconBadge.js";
 import {buildAlertCenter} from "../utils/alertCenter.js";
 import {
   getAggregateChildIds,
@@ -138,6 +139,7 @@ export function useClientAlerts({
   pushNotification,
   pruneVisitReminders,
   reminderUserId,
+  notificationAuthReady = true,
   setActiveClientAlertId,
   setActivePage,
   setAlertSnoozes,
@@ -154,6 +156,8 @@ export function useClientAlerts({
   const [serverEvents, setServerEvents] = useState([]);
   const [serverConnected, setServerConnected] = useState(null);
   const [serverCounts, setServerCounts] = useState(null);
+  const serverRefreshId = useRef(0);
+  const badgeAccount = getIconBadgeAccount({authReady:notificationAuthReady,userId:reminderUserId,notificationsEnabled:appSettings.notificationsEnabled});
 
   useEffect(() => {
     setAlertSnoozes((current) => pruneExpiredSnoozes(current));
@@ -199,7 +203,8 @@ export function useClientAlerts({
   );
 
   const refreshServerEvents = useCallback(async () => {
-    if (!appSettings.notificationsEnabled) {
+    const requestId = ++serverRefreshId.current;
+    if (!notificationAuthReady || !reminderUserId || !appSettings.notificationsEnabled) {
       setServerEvents([]);
       setServerConnected(false);
       setServerCounts(null);
@@ -211,26 +216,51 @@ export function useClientAlerts({
         fetchAllNotificationEvents({status: "active"}),
         fetchNotificationEventCounts(),
       ]);
+      if (requestId !== serverRefreshId.current) return;
       setServerEvents(Array.isArray(events) ? events : []);
       setServerCounts(counts && typeof counts === "object" ? counts : null);
       setServerConnected(true);
+      void syncAppIconBadge(badgeAccount, counts);
     } catch {
+      if (requestId !== serverRefreshId.current) return;
       setServerEvents([]);
       setServerCounts(null);
       setServerConnected(false);
     }
-  }, [appSettings.notificationsEnabled]);
+  }, [appSettings.notificationsEnabled, notificationAuthReady, reminderUserId, badgeAccount]);
 
   useEffect(() => {
+    if (notificationAuthReady) void syncAppIconBadge(badgeAccount);
+  }, [notificationAuthReady, badgeAccount]);
+
+  useEffect(() => {
+    const onForeground = () => {
+      if (document.visibilityState === "visible") void refreshServerEvents();
+    };
+    const onWorkerChanged = () => {
+      if (notificationAuthReady) void syncAppIconBadge(badgeAccount);
+    };
+    const onPush = (event) => {
+      if (event.data?.type === "NUARR_PUSH_RECEIVED") void refreshServerEvents();
+    };
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("focus", onForeground);
+    navigator.serviceWorker?.addEventListener?.("controllerchange", onWorkerChanged);
+    navigator.serviceWorker?.addEventListener?.("message", onPush);
     const initialTimer = window.setTimeout(() => {
       void refreshServerEvents();
     }, 0);
     const intervalTimer = window.setInterval(refreshServerEvents, 5 * 60 * 1000);
     return () => {
+      serverRefreshId.current += 1;
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalTimer);
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("focus", onForeground);
+      navigator.serviceWorker?.removeEventListener?.("controllerchange", onWorkerChanged);
+      navigator.serviceWorker?.removeEventListener?.("message", onPush);
     };
-  }, [refreshServerEvents]);
+  }, [refreshServerEvents, notificationAuthReady, badgeAccount]);
 
   const serverAlerts = useMemo(
     () => serverEvents.map(mapServerEventToAlert),
@@ -262,13 +292,14 @@ export function useClientAlerts({
           action: "view",
           status: "resolved",
         });
+        await refreshServerEvents();
       } catch (err) {
         console.error("Failed to mark notification viewed:", err);
         setServerEvents(previousEvents);
         setServerCounts(previousCounts);
       }
     },
-    [serverCounts, serverEvents],
+    [serverCounts, serverEvents, refreshServerEvents],
   );
 
   const handleNotificationDismiss = useCallback(
@@ -296,13 +327,14 @@ export function useClientAlerts({
           action: "dismiss",
           status: "dismissed",
         });
+        await refreshServerEvents();
       } catch (err) {
         console.error("Failed to dismiss notification:", err);
         setServerEvents(previousEvents);
         setServerCounts(previousCounts);
       }
     },
-    [serverCounts, serverEvents],
+    [serverCounts, serverEvents, refreshServerEvents],
   );
 
   const combinedAlerts = useMemo(() => {
@@ -344,16 +376,10 @@ export function useClientAlerts({
         });
         return next;
       });
-      alertIds
-        .filter(isServerAlertId)
-        .forEach((alertId) => {
-          const eventId = getServerEventId(alertId);
-          if (!Number.isFinite(eventId)) return;
-          void updateNotificationEvent(eventId, {
-            action: "snooze",
-            snoozedUntil: until.toISOString(),
-          });
-        });
+      const serverIds = alertIds.filter(isServerAlertId).map(getServerEventId).filter(Number.isFinite);
+      if (serverIds.length) void Promise.allSettled(serverIds.map(eventId=>updateNotificationEvent(eventId,{
+        action: "snooze", snoozedUntil: until.toISOString(),
+      }))).then(refreshServerEvents);
       setServerEvents((current) =>
         current.map((event) =>
           alertIds.includes(`${SERVER_ALERT_PREFIX}${event.id}`)
@@ -363,7 +389,7 @@ export function useClientAlerts({
       );
       setActiveClientAlertId(null);
     },
-    [setActiveClientAlertId, setAlertSnoozes],
+    [setActiveClientAlertId, setAlertSnoozes, refreshServerEvents],
   );
 
   const snoozeAlertToday = useCallback(
@@ -409,17 +435,10 @@ export function useClientAlerts({
         });
         return next;
       });
-      alertIds
-        .filter(isServerAlertId)
-        .forEach((alertId) => {
-          const eventId = getServerEventId(alertId);
-          if (!Number.isFinite(eventId)) return;
-          void updateNotificationEvent(eventId, {
-            action: "seen",
-            snoozedUntil: null,
-            status: "seen",
-          });
-        });
+      const serverIds = alertIds.filter(isServerAlertId).map(getServerEventId).filter(Number.isFinite);
+      if (serverIds.length) void Promise.allSettled(serverIds.map(eventId=>updateNotificationEvent(eventId,{
+        action: "seen", snoozedUntil: null, status:"seen",
+      }))).then(refreshServerEvents);
       setServerEvents((current) =>
         current.map((event) =>
           alertIds.includes(`${SERVER_ALERT_PREFIX}${event.id}`)
@@ -429,7 +448,7 @@ export function useClientAlerts({
       );
       setActiveClientAlertId(null);
     },
-    [setActiveClientAlertId, setAlertSnoozes],
+    [setActiveClientAlertId, setAlertSnoozes, refreshServerEvents],
   );
 
   const dismissAlertPermanent = useCallback(
@@ -602,6 +621,7 @@ export function useClientAlerts({
     totalAlertsCount: drawerCounts.totalAlertsCount,
     serverCounts,
     serverConnected,
+    refreshServerEvents,
     undoNotificationAction,
     urgentAlertsCount: drawerCounts.urgentAlertsCount,
   };

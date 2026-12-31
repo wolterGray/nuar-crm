@@ -18,6 +18,7 @@ const {assertVisitIsNotCertificateSale} = require('../services/certificateSale')
 const {assertPaymentDaysOpen, assertVisitShiftOpen} = require('../services/closedShiftPayments');
 const {isOpenCalendarVisit} = require('../services/dayCloseControl');
 const {loadUpcomingCalendarReminders} = require('../domain/calendarReminders');
+const {shouldNotifyDeletedCalendarVisit,getPureCalendarReassignment} = require('../domain/calendarNotificationPolicy');
 const {assertAssetRedeemable, assertCertificateCoverage, resolveRestoredPackageStatus, resolveRestoredCertificateStatus} = require('../services/assetAvailability');
 const { requireOwner, requirePermission, hasPermission, PERMISSIONS } = require('../middleware/auth');
 const { recordAuditLog, recordErrorEvent } = require('../services/loggingService');
@@ -165,13 +166,15 @@ const handleCalendarEntryChange = async (before, after, _action, req = null) => 
       const dateChanged = before.date !== after.date;
       const timeChanged = before.time !== after.time;
 
-      if (dateChanged || timeChanged) {
+      const reassignment = !dateChanged && !timeChanged ? getPureCalendarReassignment(before,after) : null;
+      if (dateChanged || timeChanged || reassignment) {
+        const reassignmentStamp = reassignment && after.updatedAt ? new Date(after.updatedAt).toISOString() : null;
         await recordBusinessNotificationEvent(prisma, {
           clientId: clientId ? Number(clientId) : null,
           clientName,
           entityId: String(id),
           entityType: 'calendar_entry',
-          fingerprint: `visit:${id}:rescheduled:${before.date}:${before.time}:${after.date}:${after.time}`,
+          fingerprint: reassignmentStamp ? `visit:${id}:reassigned:${reassignmentStamp}` : `visit:${id}:rescheduled:${before.date}:${before.time}:${after.date}:${after.time}`,
           payload: {
             oldDate: before.date,
             oldTime: before.time,
@@ -181,12 +184,13 @@ const handleCalendarEntryChange = async (before, after, _action, req = null) => 
             employeeId,
             serviceName,
             masterName,
+            ...(reassignment ? {...reassignment,assignmentChanged:true} : {}),
           },
           priority: 'normal',
           recommendedAction: 'open_calendar',
           source: 'visit-tracker',
-          title: 'Запись перенесена',
-          message: `${clientName} · Было: ${before.date} ${before.time} · Стало: ${after.date} ${after.time}`,
+          title: reassignment ? 'Мастер изменён' : 'Запись перенесена',
+          message: reassignment ? `${clientName} · ${reassignment.oldMasterName} → ${reassignment.newMasterName}` : `${clientName} · Было: ${before.date} ${before.time} · Стало: ${after.date} ${after.time}`,
           type: 'visit_rescheduled',
           urgency: 10,
         }, upsertNotificationEvent, pushOptions);
@@ -849,6 +853,9 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
         visit: deletedVisit ? withStoredId(deletedVisit) : null,
       };
     }, {runTransaction: runSerializableTransaction});
+    if (!replayed && shouldNotifyDeletedCalendarVisit(result.calendarEntry,{linkedVisit:Boolean(result.visit)})) {
+      await handleCalendarEntryChange(result.calendarEntry,null,'delete',req);
+    }
     if (replayed) res.set('Idempotency-Replayed', 'true');
     res.json({success: true, data: protectVisitContacts(result, req.auth)});
   } catch (err) {

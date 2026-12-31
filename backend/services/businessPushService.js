@@ -94,6 +94,14 @@ const buildBusinessPushPayload = (event) => {
   if (event.type === 'visit_rescheduled') {
     const oldDateTime = formatDateTime(payload.oldDate, payload.oldTime);
     const newDateTime = formatDateTime(payload.newDate, payload.newTime);
+    if (payload.assignmentChanged === true && cleanString(payload.oldMasterName) && cleanString(payload.newMasterName)) {
+      return {
+        body: [cleanString(payload.clientName) || cleanString(event.clientName) || 'Клиент',
+          cleanString(payload.serviceName) || 'Услуга', newDateTime,
+          `Мастер: ${cleanString(payload.oldMasterName)} → ${cleanString(payload.newMasterName)}`].filter(Boolean).join(' · '),
+        tag:`nuar-${event.fingerprint}`, title:'Мастер изменён', ttl:3600, type:event.type, url:getVisitUrl(event,payload),
+      };
+    }
     return {
       body: [
         cleanString(payload.clientName) || cleanString(event.clientName) || 'Клиент',

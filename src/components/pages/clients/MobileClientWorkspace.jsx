@@ -53,7 +53,7 @@ export default function MobileClientWorkspace({
   client, activeTab, setActiveTab, visitHistoryFilter, setVisitHistoryFilter,
   filteredAppointments, clientCommunications, copiedField, copyToClipboard,
   noteSavedFeedback, handleNoteBlur, formatInstagram, formatMoney,
-  formatAppointmentSummary, onClose, onAddVisit, onEditClient, onMessageClient,
+  formatAppointmentSummary, onClose, backLabel = "Вернуться к клиентам", onAddVisit, onEditClient, onMessageClient,
   onUpdateClientNote, handleRepeatVisit,
 }) {
   const tabs = [
@@ -75,7 +75,7 @@ export default function MobileClientWorkspace({
   return (
     <div className="client-workspace-drawer nuar-client-profile">
       <header className="nuar-cp-header">
-        <IconButton label="Вернуться к клиентам" icon="chevronLeft" variant="ghost" onClick={onClose} />
+        <IconButton label={backLabel} icon="chevronLeft" variant="ghost" onClick={onClose} />
         <div className="nuar-cp-identity">
           <h2>{client.name || client.phone || "Без имени"}</h2>
           <div className="nuar-cp-meta">

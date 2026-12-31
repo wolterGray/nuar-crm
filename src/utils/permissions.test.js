@@ -206,12 +206,14 @@ describe("Frontend RBAC: permissions.js", () => {
   describe("getAllowedNavigation", () => {
     it("owner gets all navigation groups without modification", () => {
       const allowed = getAllowedNavigation(navGroups, ownerUser);
-      expect(allowed.length).toBe(navGroups.length);
+      expect(allowed.length).toBe(navGroups.length-1);
       const allPages = allowed.flatMap((g) => g.items.map((i) => i.page));
       expect(allPages).toContain("today");
       expect(allPages).toContain("payments");
       expect(allPages).toContain("services");
       expect(allPages).toContain("settings");
+      expect(allPages).not.toContain("operations");
+      expect(canViewPage("operations",ownerUser)).toBe(true);
     });
 
     it("staff receives tailored groups: no empty groups, 'Мой расчёт' replacing masters, and 'Мои клиенты'", () => {

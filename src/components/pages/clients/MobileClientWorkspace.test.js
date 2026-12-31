@@ -18,6 +18,10 @@ describe("Mobile client profile",()=>{
     for(const text of ["Обзор","Визиты","Оплаты","Пакеты","Заметки","Сообщения","Новый визит","Написать","Последний завершённый","Повторить","Будущий массаж"])expect(html).toContain(text);
     expect(html).toContain('href="tel:+48555010051"');
   });
+  it("labels the back action according to its origin without changing the default",()=>{
+    expect(render("overview",{onClose:()=>{}})).toContain("Вернуться к клиентам");
+    expect(render("overview",{onClose:()=>{},backLabel:"Вернуться к визитам"})).toContain("Вернуться к визитам");
+  });
   it("does not turn a future visit into actual payment history",()=>{
     const html=render("payments");
     expect(html).toContain("Последний завершённый");

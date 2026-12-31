@@ -57,7 +57,7 @@ export const fetchAllNotificationEvents = async (options = {}) =>
 
 export const fetchNotificationEventCounts = async () => {
   const headers = await authHeaders();
-  const res = await authenticatedFetch(`${API_URL}/api/notification-events/counts`, {headers});
+  const res = await authenticatedFetch(`${API_URL}/api/notification-events/counts`, {headers, cache:"no-store"});
   return parseResponse(res);
 };
 

@@ -154,6 +154,7 @@ function WaitlistPanel({
   );
 
   const completedEntries = useMemo(() => waitlistEntries.filter(isWaitlistEntryCompleted), [waitlistEntries]);
+  const pendingCount = useMemo(()=>waitlistEntries.filter(isWaitlistEntryBookable).length,[waitlistEntries]);
 
   // Determine current active item for detail drawer
   const selectedEntry = useMemo(
@@ -210,7 +211,7 @@ function WaitlistPanel({
       {isMobile?<div className="nuar-queue-toolbar">
         <Button className="nuar-queue-new" variant="primary" leftIcon="plus" onClick={onAdd}>Новая заявка</Button>
         <div className="nuar-queue-tabs nuar-queue-two-tabs" role="group" aria-label="Статусы заявок">
-          <button type="button" aria-pressed={mobileFilter==="active"} className={mobileFilter==="active"?"is-active":""} onClick={()=>selectMobileFilter("active")}>В работе <small>{activeEntries.length+offeredEntries.length}</small></button>
+          <button type="button" aria-pressed={mobileFilter==="active"} className={mobileFilter==="active"?"is-active":""} onClick={()=>selectMobileFilter("active")}>В работе <small className={pendingCount?"nuar-queue-pending-count":""}>{pendingCount}</small></button>
           <button type="button" aria-pressed={mobileFilter!=="active"} className={mobileFilter!=="active"?"is-active":""} onClick={()=>selectMobileFilter("completed")}>История <small>{completedEntries.length}</small></button>
         </div>
         {mobileFilter==="deleted"?<div className="nuar-queue-selected"><span>Удалённые заявки · {deletedEntries.length}</span><Button variant="link" onClick={()=>selectMobileFilter("completed")}>К истории</Button></div>:null}
@@ -225,9 +226,9 @@ function WaitlistPanel({
         <div className="waitlist-toolbar-top">
           <div className="waitlist-toolbar-title-group">
             <h2 className="waitlist-toolbar-title">Очередь заявок</h2>
-            {activeEntries.length + offeredEntries.length > 0 ? (
+            {pendingCount > 0 ? (
               <Badge size="sm" variant="danger">
-                {activeEntries.length + offeredEntries.length}
+                {pendingCount}
               </Badge>
             ) : null}
           </div>

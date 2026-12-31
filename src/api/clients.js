@@ -39,6 +39,15 @@ export const fetchClients = async () => {
   return handleResponse(response, "Clients");
 };
 
+export const fetchClientById = async (id) => {
+  const headers = await authHeaders();
+  const response = await authenticatedFetch(`${API_URL}/api/clients/${encodeURIComponent(String(id))}`, {
+    method: "GET",cache:"no-store",
+    headers: {"Content-Type": "application/json", ...headers},
+  });
+  return handleResponse(response, "Client");
+};
+
 export const createClient = async (client) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/clients`, {

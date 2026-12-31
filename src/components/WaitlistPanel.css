@@ -1077,3 +1077,7 @@
   .nuar-queue-trash-link {min-height:44px;color:var(--color-text-muted);font-size:12px;padding:0 var(--space-1);white-space:nowrap;gap:4px;}
   .nuar-queue-trash-link small {font-size:11px;color:var(--color-text-faint);margin-left:2px;}
 }
+
+@media (max-width:768px){
+  .nuar-queue-tabs small.nuar-queue-pending-count {display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:999px;padding:0 4px;color:#fff;background:var(--color-error);font-size:11px;font-weight:700;vertical-align:middle;}
+}
