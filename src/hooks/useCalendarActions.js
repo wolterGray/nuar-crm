@@ -1,5 +1,5 @@
 import {shouldConfirmRequestedSlot} from "../utils/calendarRequests.js";
-import {useCallback, useEffect, useState} from "react";
+import {useCallback, useState} from "react";
 import {attachClientLink,findClientById,findClientByName} from "../utils/clientLinks.js";
 import {
   buildCalendarEntryFromForm,
@@ -10,13 +10,8 @@ import {
   getCalendarConflicts,
   getCalendarShiftWarning,
 } from "../utils/calendarConflicts.js";
-import {toDisplayDate} from "../utils/formatters.jsx";
 import {getTodayInput} from "../utils/dateHelpers.js";
-import {
-  computeCertificateRedemptionAmount,
-} from "../utils/certificates.js";
-import {getVisitDiscountedAmount} from "../utils/finance.js";
-import {toVisitNumber} from "../utils/visits.jsx";
+import {buildCompletionVisit, canCloseVisit} from "../utils/visitCompletion.js";
 import {
   completeVisit,
   createCalendarEntry,
@@ -31,7 +26,6 @@ import {
 
 export function useCalendarActions({
   appSettings,
-  autoCompletedCalendarEntryIdsRef,
   calendarEntries,
   calendarEntryDefaults = {},
   certificates,
@@ -48,7 +42,6 @@ export function useCalendarActions({
   serviceCatalog,
   setActiveClientAlertId,
   setActivePage,
-  setAutoCompletedCalendarEntryIds,
   setCalendarEntries,
   setCalendarEntryDefaults,
   setCalendarEntryModalOpen,
@@ -142,6 +135,7 @@ export function useCalendarActions({
           String(visit.id) === String(previousEntry.visitId) ||
           String(visit.calendarEntryId) === String(entry.id),
       );
+      if(previousVisit?.packageUsageId&&previousVisit?.certificateUsageId) throw Error("Смешанное списание пакета и сертификата требует отдельной проверки. Данные не изменены.");
       const expectedVisitUpdatedAt = previousEntry.expectedVisitUpdatedAt ?? previousVisit?.updatedAt;
       const shouldReopen = shouldReopenCompletedCalendarEntry(entry, previousEntry);
       const response = shouldReopen
@@ -264,68 +258,9 @@ export function useCalendarActions({
   );
 
   const completeCalendarVisit = useCallback(
-    async (entry, {notify = true} = {}) => {
-      if (["completed", "cancelled", "no_show"].includes(entry.status)) {
-        return;
-      }
-
-      const matchedService = serviceCatalog.find(
-        (service) => String(service.id) === String(entry.serviceId),
-      );
-      const matchedVariant = matchedService?.variants?.find(
-        (variant) => Number(variant.duration) === Number(entry.duration),
-      );
-      const amount =
-        entry.amount === "" || entry.amount === null || entry.amount === undefined
-          ? toVisitNumber(matchedVariant?.price)
-          : toVisitNumber(entry.amount);
-      const certificate = certificates.find(
-        (item) => String(item.id) === String(entry.certificateUsageId),
-      );
-      const certificateAmountUsed =
-        entry.payment === "Сертификат"
-          ? entry.certificateAmountUsed ||
-            computeCertificateRedemptionAmount(
-              certificate,
-              getVisitDiscountedAmount({amount, discount: entry.discount}),
-            )
-          : 0;
-      if (entry.payment === "Сертификат" && !entry.packageUsageId &&
-          (Math.round(certificateAmountUsed * 100) !== Math.round(getVisitDiscountedAmount({amount, discount: entry.discount}) * 100) ||
-           Number(certificate?.remainingBalance ?? 0) < Number(certificateAmountUsed))) {
-        pushNotification({title: "Недостаточно средств сертификата", message: "Проверьте согласованную стоимость и остаток; частичное списание без доплаты запрещено.", persist: false});
-        return;
-      }
-      const visit = attachClientLink(clientProfiles, {
-        id: createLocalId(),
-        calendarEntryId: entry.id,
-        date: toDisplayDate(entry.date),
-        client: entry.client,
-        clientId: entry.clientId,
-        master: entry.master,
-        service: entry.service,
-        comboItems: Array.isArray(entry.comboItems) ? entry.comboItems : [],
-        duration: "",
-        amount,
-        payment: entry.payment || "Не указано",
-        packageUsageId: entry.packageUsageId || "",
-        packageName: entry.packageName || "",
-        packageSessionsUsed: entry.packageSessionsUsed || 0,
-        certificateUsageId: entry.certificateUsageId || "",
-        certificateCode: entry.certificateCode || certificate?.code || "",
-        certificateAmountUsed,
-        tip: toVisitNumber(entry.tip),
-        commission: 0,
-        commissionType: entry.commissionType || "Без комиссии",
-        bookingChannel: entry.bookingChannel,
-        externalSource: entry.externalSource,
-        extra: toVisitNumber(entry.extra),
-        debt: toVisitNumber(entry.debt),
-        discount: toVisitNumber(entry.discount),
-        paidAmount: entry.paidAmount ?? "",
-        note: entry.note || "",
-      });
-
+    async (entry, payment) => {
+      if (!canCloseVisit(entry)) return false;
+      const visit = attachClientLink(clientProfiles, buildCompletionVisit(entry,payment,createLocalId()));
       const existingVisit = visits.find((item) => item.calendarEntryId === entry.id);
       const hasExistingVisit = Boolean(existingVisit);
       let savedVisit = existingVisit ?? visit;
@@ -345,20 +280,19 @@ export function useCalendarActions({
             calendarEntryId: entry.id,
             completedAt,
             expectedCalendarUpdatedAt: entry.updatedAt,
+            manualCompletion: true,
             visit,
           });
-          savedVisit = completeResponse?.data?.visit ?? savedVisit;
-          savedEntry = completeResponse?.data?.calendarEntry ?? {
-            ...savedEntry,
-            visitId: savedVisit.id,
-          };
+          if(!completeResponse?.data?.visit?.id || completeResponse?.data?.calendarEntry?.status!=="completed") throw Error("Сервер не подтвердил завершение. Обновите визиты перед повтором.");
+          savedVisit = completeResponse.data.visit;
+          savedEntry = completeResponse.data.calendarEntry;
         } catch (error) {
           pushNotification({
             title: "Визит не завершен",
             message: error?.message || "Не удалось завершить визит в backend",
             persist: false,
           });
-          return;
+          return false;
         }
 
         const savedClientPackage = completeResponse?.data?.clientPackage;
@@ -395,22 +329,20 @@ export function useCalendarActions({
           );
         }
 
-        if (notify && !hasExistingVisit) {
+        if (!hasExistingVisit) {
           pushNotification({
             title: "Визит завершен",
             message: `${entry.client} добавлен в журнал визитов`,
           });
         }
 
-        return;
+        return true;
       }
     },
     [
-      certificates,
       clientProfiles,
       createLocalId,
       pushNotification,
-      serviceCatalog,
       setCalendarEntries,
       setClientPackages,
       setCertificates,
@@ -421,6 +353,12 @@ export function useCalendarActions({
 
   const handleCalendarEntrySubmit = useCallback(
     async (eventOrForm) => {
+      if (calendarEntryDefaults.manualCompletion) {
+        if (!eventOrForm.completionPayment || !editingCalendarEntry) return false;
+        const success=await completeCalendarVisit(editingCalendarEntry,eventOrForm.completionPayment);
+        if(success){setCalendarEntryModalOpen(false);setEditingCalendarEntry(null);setCalendarEntryDefaults({});}
+        return success;
+      }
       eventOrForm.preventDefault?.();
       const formElement = eventOrForm.currentTarget ?? eventOrForm;
       const form = new FormData(formElement);
@@ -437,6 +375,7 @@ export function useCalendarActions({
 
       if (editingJournalVisit) {
         const previousVisit = editingJournalVisit;
+        if(previousVisit.packageUsageId&&previousVisit.certificateUsageId){pushNotification({title:"Нужна проверка расчёта",message:"Этот визит оплачен пакетом и сертификатом. Обычная форма не может безопасно изменить обе операции.",persist:false});return;}
         const nextVisit = buildJournalVisitUpdateFromEntry(
           previousVisit,
           entry,
@@ -618,6 +557,7 @@ export function useCalendarActions({
       });
     },
     [
+      completeCalendarVisit,
       appSettings,
       calendarEntries,
       calendarEntryDefaults,
@@ -893,7 +833,7 @@ export function useCalendarActions({
         return;
       }
 
-      if (status === "cancelled") onCalendarSlotFreed?.(entry);
+      if (["cancelled","no_show"].includes(status)) onCalendarSlotFreed?.(entry);
       setCalendarEntries((current) =>
         current.map((item) => (item.id === entry.id ? savedEntry : item)),
       );
@@ -970,6 +910,14 @@ export function useCalendarActions({
   );
 
   const requestCalendarAction = useCallback((type, entry) => {
+    if(type === "complete") {
+      if(!canCloseVisit(entry)) return;
+      setEditingJournalVisit(null);
+      setEditingCalendarEntry(withReviewedVisitVersion(entry));
+      setCalendarEntryDefaults({manualCompletion:true});
+      setCalendarEntryModalOpen(true);
+      return;
+    }
     // Opening the form is not a write. Save/conflict and destructive actions
     // retain their existing confirmation paths.
     if (type === "edit") {
@@ -977,7 +925,7 @@ export function useCalendarActions({
       return;
     }
     setPendingCalendarAction({type, entry: withReviewedVisitVersion(entry)});
-  }, [openEditCalendarEntry, withReviewedVisitVersion]);
+  }, [openEditCalendarEntry, withReviewedVisitVersion,setEditingJournalVisit,setEditingCalendarEntry,setCalendarEntryDefaults,setCalendarEntryModalOpen]);
 
   const confirmCalendarAction = useCallback(() => {
     if (!pendingCalendarAction) {
@@ -1008,41 +956,6 @@ export function useCalendarActions({
     performUpdateCalendarEntryStatus,
   ]);
 
-  useEffect(() => {
-    const now = new Date();
-    const expiredEntries = calendarEntries.filter((entry) => {
-      if (
-        entry.kind !== "visit" ||
-        entry.visitId ||
-        ["completed", "cancelled", "no_show"].includes(entry.status) ||
-        autoCompletedCalendarEntryIdsRef.current.has(entry.id)
-      ) {
-        return false;
-      }
-
-      const end = new Date(`${entry.date}T${entry.time || "00:00"}:00`);
-      end.setMinutes(end.getMinutes() + Number(entry.duration || 0));
-
-      return end < now;
-    });
-
-    expiredEntries.forEach((entry) => {
-      const end = new Date(`${entry.date}T${entry.time || "00:00"}:00`);
-      end.setMinutes(end.getMinutes() + Number(entry.duration || 0));
-      const justCompleted = now.getTime() - end.getTime() <= 2 * 60 * 1000;
-
-      autoCompletedCalendarEntryIdsRef.current.add(entry.id);
-      completeCalendarVisit(entry, {notify: justCompleted});
-    });
-
-    if (expiredEntries.length > 0) {
-      setAutoCompletedCalendarEntryIds((current) => [
-        ...new Set([...current, ...expiredEntries.map((entry) => entry.id)]),
-      ]);
-    }
-    // Reacts to calendar changes; entry id guard prevents repeated sync.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarEntries]);
 
   return {
     cancelCalendarAction: () => setPendingCalendarAction(null),

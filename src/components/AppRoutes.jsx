@@ -1,3 +1,4 @@
+import {canCloseVisit} from "../utils/visitCompletion.js";
 import {isInventorySale} from "../utils/inventory.js";
 import {lazy, Suspense, useEffect} from "react";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
@@ -136,7 +137,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             onAddVisit={props.openCreateCalendarEntry}
             onChangeSupplyStock={props.changeSupplyStock}
             onCompleteTask={props.completeTask}
-            onEditVisit={(entry) => props.requestCalendarAction("edit", entry)}
+            onEditVisit={(entry) => props.requestCalendarAction(canCloseVisit(entry)?"complete":"edit", entry)}
             onOpenCalendar={() => props.setActivePage("calendar")}
             onOpenClients={() => props.setActivePage("clients")}
             onOpenOperations={() => props.setActivePage("operations")}
@@ -177,6 +178,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             onAdd={props.openCreateCalendarEntry}
             onAlertFocusHandled={props.clearAlertFocus}
             onEdit={(entry) => props.requestCalendarAction("edit", entry)}
+            onComplete={(entry)=>props.requestCalendarAction("complete",entry)}
             onDelete={(entry) => props.requestCalendarAction("delete", entry)}
             onMove={props.moveCalendarEntry}
             onRemind={props.remindCalendarClient}

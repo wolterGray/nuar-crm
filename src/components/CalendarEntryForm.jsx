@@ -1074,7 +1074,7 @@ function CalendarEntryForm({
               </label>
               <label className="calendar-paid-field calendar-form-field">
                 <FieldLabel hint="Фактическая сумма от клиента. Если пусто, считается автоматически по прайсу и скидке.">
-                  К оплате
+                  {initialEntry?.status === "completed" ? "Фактически получено" : "К оплате"}
                 </FieldLabel>
                 <Input
                   {...register("paidAmount")}

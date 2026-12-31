@@ -276,9 +276,6 @@ function App() {
   const [preferredMessageClientId, setPreferredMessageClientId] = useState("");
   const contentRef = useRef(null);
   const taskEditorDirtyRef = useRef(false);
-  const autoCompletedCalendarEntryIdsRef = useRef(
-    new Set(autoCompletedCalendarEntryIds),
-  );
   const onSessionLostRef = useRef(() => {});
   const systemStateSyncRef = useRef(null);
   const [systemStateSaveRevision, setSystemStateSaveRevision] = useState(0);
@@ -955,9 +952,6 @@ function App() {
     Number(appSettings.inactiveClientDays) || defaultAppSettings.inactiveClientDays,
   );
 
-  useEffect(() => {
-    autoCompletedCalendarEntryIdsRef.current = new Set(autoCompletedCalendarEntryIds);
-  }, [autoCompletedCalendarEntryIds]);
 
   const pullRefreshOnRefreshRef = useRef(async () => window.location.reload());
   useEffect(() => {
@@ -1443,7 +1437,6 @@ function App() {
     updateCalendarEntryStatus,
   } = useCalendarActions({
     appSettings,
-    autoCompletedCalendarEntryIdsRef,
     calendarEntries,
     calendarEntryDefaults,
     certificates,
@@ -1461,7 +1454,6 @@ function App() {
     serviceCatalog,
     setActiveClientAlertId,
     setActivePage,
-    setAutoCompletedCalendarEntryIds,
     setCalendarEntries,
     setCalendarEntryDefaults,
     setCalendarEntryModalOpen,
