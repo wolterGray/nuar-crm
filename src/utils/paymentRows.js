@@ -1,5 +1,6 @@
 import {toDisplayDate} from "./formatters.jsx";
 import {getCalendarVisitDisplayStatus} from "./calendarVisitStatus.js";
+import {resolveClientName} from "./clientLinks.js";
 import {toVisitNumber} from "./visits.jsx";
 
 export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = [], suppliedNow = new Date()) => {
@@ -134,11 +135,19 @@ export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = 
   ];
 };
 
-export const filterPaymentRows = (paymentRows, paymentFilters) =>
+// The journal can carry an explicit null link if calendar/journal identities conflict.
+export const getPaymentRowClientName = (row, clients = []) => {
+  if (row.restricted === true || ["operation", "package_sale"].includes(row.recordType)) {
+    return String(row.client ?? "");
+  }
+  return resolveClientName(clients, {...row, clientId: Object.hasOwn(row, "profileClientId") ? row.profileClientId : row.clientId});
+};
+
+export const filterPaymentRows = (paymentRows, paymentFilters, clients = []) =>
   paymentRows.filter(
     (visit) =>
       (!paymentFilters.master || visit.master === paymentFilters.master) &&
       (!paymentFilters.payment || visit.payment === paymentFilters.payment) &&
-      (!paymentFilters.client || visit.client === paymentFilters.client) &&
+      (!paymentFilters.client || getPaymentRowClientName(visit, clients) === paymentFilters.client) &&
       (!paymentFilters.date || visit.date === toDisplayDate(paymentFilters.date)),
   );

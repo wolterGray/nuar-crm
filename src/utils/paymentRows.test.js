@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {buildPaymentRows, filterPaymentRows} from "./paymentRows.js";
+import {buildPaymentRows, filterPaymentRows, getPaymentRowClientName} from "./paymentRows.js";
 
 describe("paymentRows", () => {
   it("merges calendar-only visits with journal visits", () => {
@@ -71,4 +71,18 @@ it("exposes a profile link only when client identities agree across linked recor
   expect(buildPaymentRows([calendar], [row])[0].profileClientId).toBeNull();
   expect(buildPaymentRows([calendar], [{...row, clientId: "a"}])[0].profileClientId).toBe("a");
   expect(buildPaymentRows([calendar], [{...row, clientId: ""}])[0].profileClientId).toBe("a");
+});
+
+it("uses the current profile label for journal previews and client filters, without rewriting receipt records", () => {
+  const profiles = [{id: 7, name: "Current name"}, {id: 8, name: "Old name"}];
+  const row = {client: "Old name", clientId: 7, amount: 270};
+  expect(getPaymentRowClientName(row, profiles)).toBe("Current name");
+  expect(filterPaymentRows([row], {client: "Current name"}, profiles)).toEqual([row]);
+  expect(filterPaymentRows([row], {client: "Old name"}, profiles)).toEqual([]);
+  const second = {client: "Old name", clientId: 8, amount: 190};
+  expect(filterPaymentRows([row, second], {client: "Old name"}, profiles)).toEqual([second]);
+  expect(getPaymentRowClientName({...row, profileClientId: null}, profiles)).toBe("Old name");
+  expect(getPaymentRowClientName({...row, recordType: "package_sale"}, profiles)).toBe("Old name");
+  expect(getPaymentRowClientName({...row, recordType: "operation"}, profiles)).toBe("Old name");
+  expect(row.client).toBe("Old name");
 });

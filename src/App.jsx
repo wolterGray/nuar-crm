@@ -1133,8 +1133,8 @@ function App() {
   );
 
   const filteredPaymentRows = useMemo(
-    () => filterPaymentRows(paymentRows, paymentFilters),
-    [paymentFilters, paymentRows],
+    () => filterPaymentRows(paymentRows, paymentFilters, clientProfiles),
+    [paymentFilters, paymentRows, clientProfiles],
   );
 
   useEffect(() => {

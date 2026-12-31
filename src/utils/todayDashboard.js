@@ -1,4 +1,5 @@
 import {getUpcomingBirthday} from "./clientAlerts.js";
+import {resolveClientName} from "./clientLinks.js";
 import {getTodayInput} from "./dateHelpers.js";
 import {getUpcomingVisitsWithinHours, isSameAppDay} from "./dateUtils.js";
 import {buildFinanceStats, isCancelledVisit} from "./finance.js";
@@ -169,11 +170,14 @@ export const buildTodayDashboard = ({
     startDate: today,
     visits,
   });
+  const withClientDisplayName = (entry) => entry.restricted === true
+    ? entry
+    : {...entry, client: resolveClientName(clientProfiles, entry)};
   const todayVisits = calendarEntries
     .filter((entry) => isTodayVisit(entry, today))
     .sort(sortByTime)
     .map((entry) => ({
-      ...entry,
+      ...withClientDisplayName(entry),
       isActive: !["completed", "cancelled", "no_show"].includes(
         String(entry.status ?? ""),
       ),
@@ -184,7 +188,8 @@ export const buildTodayDashboard = ({
     .sort((left, right) => {
       const dateDiff = String(left.date ?? "").localeCompare(String(right.date ?? ""));
       return dateDiff || sortByTime(left, right);
-    });
+    })
+    .map(withClientDisplayName);
   // Свободные окна считаются от реального «сейчас» только для сегодняшнего дня.
   // Для будущей даты окно открыто с начала смены, для прошедшей — окон нет.
   const realToday = getInputDateFromNow(new Date());
