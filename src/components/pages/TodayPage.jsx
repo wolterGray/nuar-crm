@@ -2,7 +2,6 @@ import { getEntryMasters } from "../../utils/parallelVisits.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageNotificationsSlot } from "../PageNotifications.jsx";
 import { buildTodayDashboard } from "../../utils/todayDashboard.js";
-import {canConfirmCalendarVisit} from "../../utils/calendarVisitStatus.js";
 import AppIcon from "../ui/AppIcon.jsx";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
@@ -19,8 +18,8 @@ import TodayMobile from "./TodayMobile.jsx";
 import "./TodayPage.css";
 
 const visitStatusLabels = {
-  scheduled: "Запланирован",
-  confirmed: "Подтверждён",
+  scheduled: "Записан",
+  confirmed: "Записан",
   completed: "Окончен",
   no_show: "Не пришёл",
   cancelled: "Отменён",
@@ -65,7 +64,6 @@ function TodayReferenceBoard({
   freeMinutes,
   onAddVisit,
   onEditVisit,
-  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -268,14 +266,12 @@ function TodayReferenceBoard({
                       <div className="today-visit-status">
                         <span
                           className={`today-status-pill ${
-                            entry.status === "confirmed"
-                              ? "is-confirmed"
-                              : entry.status === "completed"
+                            entry.status === "completed"
                               ? "is-completed"
                               : "is-scheduled"
                           }`}
                         >
-                          {visitStatusLabels[entry.status] || entry.status || "Запланирован"}
+                          {visitStatusLabels[entry.status] || entry.status || "Записан"}
                         </span>
                       </div>
                       <strong className="today-visit-price">
@@ -296,11 +292,6 @@ function TodayReferenceBoard({
                         />
                         {menuOpen ? (
                           <div className="today-menu-popover">
-                            {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
-                              <Button className="today-menu-item" leftIcon="check" size="sm" variant="ghost" onClick={(event)=>{event.stopPropagation();setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
-                                Подтвердить визит
-                              </Button>
-                            ) : null}
                             <Button
                               className="today-menu-item"
                               leftIcon="message"
@@ -484,7 +475,6 @@ function TodayPage({
   employees,
   onAddVisit,
   onEditVisit,
-  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -613,7 +603,6 @@ function TodayPage({
         onAddVisit={onAddVisit}
         onChangeDate={changeDate}
         onEditVisit={onEditVisit}
-        onConfirmVisit={onConfirmVisit}
         onOpenCalendar={onOpenCalendar}
         onOpenClients={onOpenClients}
         onOpenOperations={onOpenOperations}
@@ -638,7 +627,6 @@ function TodayPage({
       freeMinutes={freeMinutes}
       onAddVisit={onAddVisit}
       onEditVisit={onEditVisit}
-      onConfirmVisit={onConfirmVisit}
       onOpenCalendar={onOpenCalendar}
       onOpenClients={onOpenClients}
       onOpenOperations={onOpenOperations}

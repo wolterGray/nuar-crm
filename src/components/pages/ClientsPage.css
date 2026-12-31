@@ -2337,3 +2337,85 @@
   .client-merge-details > .client-merge-warning,
   .client-merge-details > button {grid-column:1/-1;}
 }
+
+/* Mobile Clients: two visible scopes and compact, non-overlapping retention controls. */
+@media (max-width: 768px) {
+  .clients-page-container .clients-toolbar-secondary.clients-mobile-scope-tabs {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+    gap: 6px !important;
+    padding: 0 0 8px !important;
+    overflow: visible !important;
+  }
+  .clients-mobile-scope-tabs .clients-quick-pill {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    border-radius: 8px !important;
+    padding-inline: 5px !important;
+  }
+  .clients-page-container .clients-reactivation-bar.clients-reactivation-mobile {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 8px 0 10px !important;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+  .clients-reactivation-mobile .clients-reactivation-copy {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .clients-reactivation-mobile .clients-reactivation-copy span {
+    display: block;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+  .clients-reactivation-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .clients-reactivation-controls label,
+  .clients-filter-sheet-compact label {
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+  .clients-page-container .clients-reactivation-mobile select,
+  .clients-filter-sheet-compact select {
+    box-sizing: border-box;
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font-size: 14px;
+    text-overflow: ellipsis;
+    appearance: auto !important;
+    color-scheme: dark;
+  }
+  .clients-filter-sheet .clients-filter-sheet-compact {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .clients-filter-sheet .clients-filter-sheet-compact label {
+    font-size: 13px !important;
+    letter-spacing: normal !important;
+    color: var(--color-text-muted) !important;
+  }
+  .clients-filter-sheet-compact label:not(:first-child) {
+    margin-top: 6px;
+  }
+}

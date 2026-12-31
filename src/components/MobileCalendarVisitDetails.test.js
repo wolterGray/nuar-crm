@@ -32,8 +32,9 @@ describe("Calendar mobile visit details", () => {
     expect(html).not.toContain('href="tel:');
     expect(html).toContain("Клиент не связан с карточкой");
   });
-  it("only exposes confirmation when supplied by the existing eligibility rule", () => {
-    expect(render()).not.toContain(">Подтвердить<");
-    expect(render({onConfirm: () => {}})).toContain("Подтвердить");
+  it("ordinary visits show a single booked status and no redundant confirmation action", () => {
+    expect(render()).toContain("Записан");
+    expect(render({entry:{...entry,status:"scheduled"}})).toContain("Записан");
+    expect(render({onConfirm:()=>{}})).not.toContain("Подтвердить");
   });
 });

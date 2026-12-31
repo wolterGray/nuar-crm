@@ -1,4 +1,3 @@
-import {canConfirmCalendarVisit} from "../utils/calendarVisitStatus.js";
 import {findClientById,findClientByName} from "../utils/clientLinks.js";
 import { formatMoney } from "../utils/formatters.jsx";
 import { getVisitDebt, getVisitTransactionTotal } from "../utils/visits.jsx";
@@ -8,8 +7,8 @@ import { RowActionsMenu } from "./RowActionMenuPortal.jsx";
 import {AppIcon, Badge, Button, IconButton} from "./ui/index.js";
 
 const statusLabels = {
-  scheduled: "Запланирован",
-  confirmed: "Подтверждён",
+  scheduled: "Записан",
+  confirmed: "Записан",
   completed: "Окончен",
   no_show: "Не пришёл",
   cancelled: "Отменён",
@@ -66,7 +65,6 @@ function VisitMobileCard({
   onEdit,
   onDelete,
   onMessage,
-  onConfirm,
   onCancel,
   className = "",
   enableSwipe = true,
@@ -82,7 +80,6 @@ function VisitMobileCard({
   const status = statusKey ? (statusLabels[statusKey] || statusLabels.scheduled) : null;
   const paymentTone = getPaymentBadgeTone(visit.payment, debt);
   const statusTone = getStatusBadgeTone(statusKey);
-  const canConfirm = onConfirm && canConfirmCalendarVisit(visit);
   const canCancel = onCancel && !["cancelled", "no_show", "completed"].includes(visit.status);
   const isMixedPayment = visit.payment === "Наличные + карта";
   const paymentLabel = isMixedPayment
@@ -101,7 +98,7 @@ function VisitMobileCard({
     !useCompactMenu &&
     enableSwipe &&
     isMobile &&
-    (clientPhone || onMessage || onConfirm || onCancel || onEdit || onDelete);
+    (clientPhone || onMessage || onCancel || onEdit || onDelete);
 
   const { close, offset, swipeHandlers } = useSwipeReveal({
     enabled: hasSwipeActions,
@@ -240,16 +237,6 @@ function VisitMobileCard({
               onClick={() => onMessage(visit)}
             />
           ) : null}
-          {canConfirm ? (
-            <IconButton
-              icon="check"
-              label="Подтвердить"
-              size="md"
-              type="button"
-              variant="success"
-              onClick={() => onConfirm(visit)}
-            />
-          ) : null}
           {canCancel ? (
             <IconButton
               icon="ban"
@@ -301,7 +288,7 @@ function VisitMobileCard({
       onClick={handleOpen}
     >
       {cardBody}
-      {!useCompactMenu && (onMessage || onConfirm || onCancel || onEdit || onDelete || clientPhone) ? (
+      {!useCompactMenu && (onMessage || onCancel || onEdit || onDelete || clientPhone) ? (
         <div
           className="visit-mobile-inline-actions"
           onClick={(event) => event.stopPropagation()}
@@ -324,16 +311,6 @@ function VisitMobileCard({
               type="button"
               variant="subtle"
               onClick={() => onMessage(visit)}
-            />
-          ) : null}
-          {canConfirm ? (
-            <IconButton
-              icon="check"
-              label="Подтвердить"
-              size="sm"
-              type="button"
-              variant="success"
-              onClick={() => onConfirm(visit)}
             />
           ) : null}
           {canCancel ? (

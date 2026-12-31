@@ -1,4 +1,4 @@
-import {mobileNavItems} from "../constants/navigation.js";
+import {mobileNavItems,navGroups} from "../constants/navigation.js";
 // Centralized RBAC permissions registry and helpers for NUARR CRM frontend.
 
 export const PERMISSIONS = {
@@ -155,6 +155,8 @@ export function canViewPage(page, user) {
   if (role === "owner" || user.id === "local-admin") return true;
 
   switch (page) {
+    case "more":
+      return true;
     case "today":
     case "calendar":
       return (
@@ -416,4 +418,15 @@ export function getAllowedMobileNav(user) {
   const baseItems=mobileNavItems.map(item=>item.page==="clients"&&isStaff?{...item,label:"Мои клиенты"}:item);
 
   return baseItems.filter((item) => canViewPage(item.page, user));
+}
+
+
+// All secondary destinations stay directly available. The list shares RBAC
+// and staff labels with the desktop sidebar, without extra menu categories.
+const MORE_PAGE_ORDER=["requests","operations","inventory","notes","masters","my-earnings","club","packages","services","templates","import","statistics","site","settings"];
+export function getMoreNavigationItems(user) {
+  const primary=new Set(getAllowedMobileNav(user).map(item=>item.page));
+  const secondary=getAllowedNavigation(navGroups,user).flatMap(group=>group.items).filter(item=>!primary.has(item.page));
+  const order=new Map(MORE_PAGE_ORDER.map((page,index)=>[page,index]));
+  return [...secondary].sort((a,b)=>(order.get(a.page)??100)-(order.get(b.page)??100));
 }

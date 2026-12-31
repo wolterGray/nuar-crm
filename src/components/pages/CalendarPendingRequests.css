@@ -11,3 +11,17 @@
 .nuar-calendar-request-list-row {background:var(--color-window);border:1px dashed var(--color-warning);border-radius:var(--radius-control);display:grid;gap:var(--space-1);padding:var(--space-3);color:var(--color-text);text-align:left;min-height:44px;}
 .nuar-calendar-request-list-row small {color:var(--color-text-muted);}
 .nuar-calendar-unplaced-requests {min-height:44px;white-space:normal;}
+
+.nuar-calendar-entry-block.calendar-deep-link-focus {
+  outline: 2px solid #d5ad63;
+  outline-offset: -2px;
+  z-index: 8;
+}
+.calendar-deep-link-message {
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  padding:.5rem .75rem;
+  font-size:.8rem;
+}
+.calendar-deep-link-message > span { flex:1; }

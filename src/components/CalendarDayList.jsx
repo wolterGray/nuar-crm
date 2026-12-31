@@ -62,7 +62,6 @@ function CalendarDayList({
           showStatus
           visit={entry}
           onCancel={entry.restricted ? null : (item) => onStatus?.(item, "cancelled")}
-          onConfirm={entry.restricted ? null : (item) => onStatus?.(item, "confirmed")}
           onEdit={entry.restricted ? null : onEdit}
           onDelete={entry.restricted ? null : onDelete}
           onMessage={entry.restricted ? null : onRemind}

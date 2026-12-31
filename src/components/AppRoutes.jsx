@@ -13,6 +13,7 @@ import {
 } from "../utils/permissions.js";
 
 const routeLoaders = {
+  more: () => import("./pages/MorePage.jsx"),
   today: () => import("./pages/TodayPage.jsx"),
   calendar: () => import("./pages/CalendarPage.jsx"),
   clients: () => import("./pages/ClientsPage.jsx"),
@@ -41,6 +42,7 @@ export function preloadAppRoute(activePage) {
 }
 
 const TodayPage = lazy(routeLoaders.today);
+const MorePage = lazy(routeLoaders.more);
 const CalendarPage = lazy(routeLoaders.calendar);
 const ClientsPage = lazy(routeLoaders.clients);
 const ClubPage = lazy(routeLoaders.club);
@@ -104,6 +106,8 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
   }
 
   switch (activePage) {
+    case "more":
+      return <PageSuspense><MorePage user={user} waitlistEntries={props.waitlistEntries} onNavigate={props.setActivePage}/></PageSuspense>;
     case "today":
       return (
         <PageSuspense>
@@ -125,7 +129,6 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onChangeSupplyStock={props.changeSupplyStock}
             onCompleteTask={props.completeTask}
             onEditVisit={(entry) => props.requestCalendarAction("edit", entry)}
-            onConfirmVisit={(hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL) || hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED)) ? (entry)=>props.updateCalendarEntryStatus(entry,"confirmed") : undefined}
             onOpenCalendar={() => props.setActivePage("calendar")}
             onOpenClients={() => props.setActivePage("clients")}
             onOpenOperations={() => props.setActivePage("operations")}
@@ -155,7 +158,8 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onBookRequest={props.bookWaitlistEntryFromPanel}
             onRejectRequest={props.rejectWaitlistRequest}
             onMessageRequest={props.messageWaitlistEntryFromPanel}
-            onOpenRequests={()=>props.setActivePage("requests")}
+            onOpenRequests={props.openRequestHistory}
+            focusLoad={props.calendarFocusLoad}
             visits={props.visits}
             clients={props.clientProfiles}
             clientPackages={props.clientPackages}
@@ -220,6 +224,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
               inactiveClientDays: props.inactiveClientDays,
               appSettings: props.appSettings,
               onAddVisit: props.openCreateCalendarEntry,
+              onOpenAppointment: canViewPage("calendar",user)?props.openClientAppointment:undefined,
               onMessageClient: props.openClientMessageTemplates,
               onEditClient: canPerform("manage", "client", null, user) ? props.openEditClient : null,
               onUpdateClientNote: canPerform("manage", "client", null, user) ? props.updateClientNote : null,
@@ -261,6 +266,7 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             inactiveClientDays={props.inactiveClientDays}
             onAddClient={canManageClients ? props.openCreateClient : null}
             onAddVisit={props.openCreateCalendarEntry}
+            onOpenAppointment={canViewPage("calendar",user)?props.openClientAppointment:undefined}
             onAlertFocusHandled={props.clearAlertFocus}
             appSettings={props.appSettings}
             onMessageClient={props.openClientMessageTemplates}

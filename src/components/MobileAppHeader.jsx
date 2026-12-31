@@ -6,7 +6,7 @@ import "./MobileAppHeader.css";
 const HeaderTarget = createContext(null);
 
 const pageTitles = {
-  today: "Сегодня", calendar: "Календарь", payments: "Визиты и оплаты",
+  more: "Ещё", today: "Сегодня", calendar: "Календарь", payments: "Визиты и оплаты",
   clients: "Клиенты", operations: "Работа", requests: "Заявки", club: "NUARR Club",
   services: "Услуги", packages: "Пакеты", employees: "Сотрудники",
   templates: "Шаблоны", import: "Импорт из Gmail", statistics: "Статистика",

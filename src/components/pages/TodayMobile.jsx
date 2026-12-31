@@ -1,5 +1,5 @@
 import {getEntryMasters} from "../../utils/parallelVisits.js";
-import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
+import {getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {useMemo, useState} from "react";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import AppIcon from "../ui/AppIcon.jsx";
@@ -46,11 +46,11 @@ const formatTitle = (value, realToday) => {
 };
 
 const STATUS_LABELS = {
-  confirmed: "Подтверждён",
+  confirmed: "Записан",
   completed: "Завершён",
   in_progress: "Идёт сейчас",
   needs_closing: "Не закрыт",
-  scheduled: "Запланирован",
+  scheduled: "Записан",
   cancelled: "Отменён",
   no_show: "Не явился",
 };
@@ -169,7 +169,6 @@ function TodayMobile({
   onAddVisit,
   onChangeDate,
   onEditVisit,
-  onConfirmVisit,
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
@@ -439,7 +438,7 @@ function TodayMobile({
                         </span>
                         <span className="tm-visit-side">
                           {detailsLine ? <small className="tm-visit-details" title={detailsLine}>{detailsLine}</small> : null}
-                          <span className={`tm-status-pill is-${status}`}><i aria-hidden="true" />{STATUS_LABELS[status]}</span>
+                          <span className={`tm-status-pill is-${status==="confirmed"?"scheduled":status}`}><i aria-hidden="true" />{STATUS_LABELS[status]}</span>
                           {isNextOrCurrent && status !== "in_progress" && <span className="tm-next-label">Следующий</span>}
                         </span>
                       </span>
@@ -458,11 +457,6 @@ function TodayMobile({
                             />
                             {menuOpen ? (
                               <div className="tm-menu">
-                                {onConfirmVisit && canConfirmCalendarVisit(entry) ? (
-                                  <button type="button" onClick={()=>{setOpenVisitMenuId(null);onConfirmVisit(entry);}}>
-                                    <AppIcon name="check" size="sm" /> Подтвердить визит
-                                  </button>
-                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() => {

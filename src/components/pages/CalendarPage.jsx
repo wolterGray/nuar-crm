@@ -1,8 +1,9 @@
+import {resolveCalendarTarget} from "../../utils/calendarDeepLink.js";
 import WaitlistDetailDrawer from "../WaitlistDetailDrawer.jsx";
 import {getCalendarPendingRequests} from "../../utils/calendarRequests.js";
 import {isWaitlistEntryBookable} from "../../utils/waitlist.js";
 import "./CalendarPendingRequests.css";
-import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
+import {getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
 import PageHeader from "../PageHeader.jsx";
@@ -129,8 +130,8 @@ const isEntryActive = (entry, selectedDate, now) =>
   entry.kind === "visit" && !isEntryEnded(entry, selectedDate, now);
 
 const statusLabels = {
-  scheduled: "Запланирован",
-  confirmed: "Подтверждён",
+  scheduled: "Записан",
+  confirmed: "Записан",
   completed: "Окончен",
   no_show: "Не пришёл",
   cancelled: "Отменён",
@@ -225,6 +226,8 @@ function DraggableScheduleEntry({children, className, disabled = false, domId, e
     <article
       className={`${className} ${isDragging ? "schedule-entry-dragging" : ""}`}
       id={domId}
+      data-calendar-focus-id={String(entry.id)}
+      data-calendar-focus-master={entry.__displayMaster}
       ref={setNodeRef}
       style={{
         ...style,
@@ -245,6 +248,7 @@ function DraggableScheduleEntry({children, className, disabled = false, domId, e
 
 function CalendarPage({
   alertFocus,
+  focusLoad,
   canManageAll = false,
   entries,
   clients,
@@ -291,7 +295,10 @@ function CalendarPage({
   const [calendarContentAnimation, setCalendarContentAnimation] = useState(null);
   const [scheduleViewportWidth, setScheduleViewportWidth] = useState(0);
   const schedulePanelRef = useRef(null);
-  const onEditRef = useRef(onEdit);
+  const [focusedTarget,setFocusedTarget]=useState(null);
+  const [focusMessage,setFocusMessage]=useState("");
+  const focusHandledRef=useRef(null);
+  const focusScrollRef=useRef(null);
   const weekCarouselRef = useRef(null);
   const longPressRef = useRef(null);
   const mobileWeekSwipeRef = useRef(null);
@@ -307,55 +314,37 @@ function CalendarPage({
       activationConstraint: {delay: 320, tolerance: 8},
     }),
   );
-  useEffect(() => {
-    onEditRef.current = onEdit;
-  }, [onEdit]);
-  const isFocusedEntry = (entryId) =>
-    alertFocus?.type === "calendar" &&
-    String(alertFocus.entityId) === String(entryId);
+  const isFocusedEntry = entryId => focusedTarget?.kind==="entry"&&String(focusedTarget.entry.id)===String(entryId);
+  const isFocusedRequest = entryId => focusedTarget?.kind==="request"&&String(focusedTarget.request.id)===String(entryId);
 
-  useEffect(() => {
-    if ((!alertFocus?.entityId && !alertFocus?.visitId && !alertFocus?.date) || alertFocus.type !== "calendar") {
-      return undefined;
-    }
-
-    const entry = entries.find(
-      (item) => String(item.id) === String(alertFocus.entityId)
-        || (alertFocus.visitId && String(item.visitId) === String(alertFocus.visitId)),
-    );
-
-    const setupTimer = window.setTimeout(() => {
-      if (entry?.date || alertFocus.date) {
-        setSelectedDate(normalizeCalendarEntryDate(entry?.date || alertFocus.date));
-      }
-
-      if (entry && alertFocus.open) {
-        onEditRef.current?.(entry);
-      }
-
-      if (alertFocus.entityId) window.setTimeout(() => {
-        document
-          .getElementById(`alert-focus-calendar-${alertFocus.entityId}`)
-          ?.scrollIntoView({behavior: "smooth", block: "center"});
-      }, 120);
-    }, 0);
-    const clearTimer = window.setTimeout(() => {
+  useEffect(()=>{
+    if(alertFocus?.type!=="calendar"||focusHandledRef.current===alertFocus)return;
+    const needsLoad=Boolean(alertFocus.entityId||alertFocus.visitId||alertFocus.requestId);
+    if(needsLoad&&focusLoad?.target!==alertFocus)return;
+    const timer=window.setTimeout(()=>{
+      focusHandledRef.current=alertFocus;
+      const resolved=resolveCalendarTarget(alertFocus,needsLoad&&!focusLoad.ok?[]:entries,needsLoad&&!focusLoad.ok?[]:visits,needsLoad&&!focusLoad.ok?[]:waitlistEntries);
+      setFocusedTarget(resolved);
+      setFocusMessage(needsLoad&&!focusLoad.ok?"Не удалось обновить запись. Повторите переход из уведомления.":resolved.kind==="request-unavailable"?"Заявка уже обработана либо недоступна.":resolved.kind==="unavailable"?"Запись удалена, недоступна или отсутствует в календаре.":"");
+      if(resolved.date){setSelectedDate(resolved.date);setCalendarPanelMonth(resolved.date.slice(0,7));}
+      setMobileCalendarView("grid");
+      focusScrollRef.current=null;
+      // Requests with no exact time or master can still be handled in their own drawer.
+      if(resolved.kind==="request"&&!resolved.date)setRequestId(resolved.request.id);
       onAlertFocusHandled?.();
-    }, 4500);
-
-    return () => {
-      window.clearTimeout(setupTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [alertFocus, entries, onAlertFocusHandled]);
+    },0);
+    return ()=>window.clearTimeout(timer);
+  },[alertFocus,focusLoad,entries,visits,waitlistEntries,onAlertFocusHandled]);
 
   const startMinutes = toMinutes(settings.workdayStart ?? "08:00");
   const configuredEndMinutes = toMinutes(settings.workdayEnd ?? "22:00");
   const endMinutes = configuredEndMinutes > startMinutes
     ? configuredEndMinutes
     : startMinutes + 60;
-  const visualStartMinutes = startMinutes - 60;
-  const visualEndMinutes = endMinutes + 60;
+  const targetEntry=focusedTarget?.kind==="entry"&&focusedTarget.date===selectedDate?focusedTarget.entry:null;
+  const targetTime=targetEntry?toMinutes(targetEntry.time):NaN;
+  const visualStartMinutes = Math.min(startMinutes - 60,Number.isFinite(targetTime)?Math.floor(targetTime/60)*60:startMinutes-60);
+  const visualEndMinutes = Math.max(endMinutes + 60,Number.isFinite(targetTime)?Math.ceil((targetTime+Math.max(Number(targetEntry.duration)||15,15))/60)*60:endMinutes+60);
   const slotMinutes = Number(settings.calendarSlotMinutes) || 15;
   const gridSlotMinutes = 15;
   const minutesInDay = visualEndMinutes - visualStartMinutes;
@@ -381,7 +370,11 @@ function CalendarPage({
         isEmployeeAvailableOnDate(employee, selectedDate),
       );
       if (working.length > 0) {
-        return working;
+        const needed=getEntryMasters(targetEntry);
+        const missing=needed.filter(name=>!working.some(employee=>employee.name===name));
+        return [...working,...missing.map((name,index)=>employees.find(employee=>employee.name===name)??{
+          id:`focus-master-${name}`,name,color:employeeAccentPalette[index%employeeAccentPalette.length],shiftStart:settings.workdayStart,shiftEnd:settings.workdayEnd
+        })];
       }
     }
 
@@ -408,7 +401,7 @@ function CalendarPage({
         shiftEnd: settings.workdayEnd,
       },
     ];
-  }, [dayEntries, employees, selectedDate, settings.workdayEnd, settings.workdayStart]);
+  }, [dayEntries, employees, selectedDate, settings.workdayEnd, settings.workdayStart,targetEntry]);
   const pendingRequests=useMemo(()=>getCalendarPendingRequests(waitlistEntries,selectedDate,calendarMasters,visualStartMinutes,visualEndMinutes),[waitlistEntries,selectedDate,calendarMasters,visualStartMinutes,visualEndMinutes]);
   const selectedRequest=waitlistEntries.find(entry=>String(entry.id)===String(requestId)&&isWaitlistEntryBookable(entry))??null;
   const visitEntries = dayEntries.filter((entry) => entry.kind === "visit");
@@ -469,6 +462,7 @@ function CalendarPage({
   const isToday = selectedDate === getTodayInput();
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
   const selectCalendarDate = (nextDate) => {
+    setFocusedTarget(null);setFocusMessage("");
     if (nextDate !== selectedDate) {
       const direction = nextDate > selectedDate ? "next" : "previous";
       const currentWeek = getWeekDates(selectedDate);
@@ -579,7 +573,7 @@ function CalendarPage({
   }, [isMobile, showScheduleGrid]);
 
   useLayoutEffect(() => {
-    if (!showScheduleGrid || alertFocus?.entityId) return;
+    if (!showScheduleGrid || alertFocus?.type==="calendar" || focusedTarget?.kind==="entry" || focusedTarget?.kind==="request") return;
 
     const container = schedulePanelRef.current;
     const scrollTargetKey = nearestUpcomingVisit
@@ -611,7 +605,8 @@ function CalendarPage({
       container.scrollTop = Math.max(0, Math.min(targetTop, maxScrollTop));
     });
   }, [
-    alertFocus?.entityId,
+    alertFocus?.type,
+    focusedTarget,
     currentMinutes,
     gridHeight,
     isMobile,
@@ -625,6 +620,34 @@ function CalendarPage({
     startMinutes,
     visualStartMinutes,
   ]);
+
+  useLayoutEffect(()=>{
+    if(!focusedTarget||!showScheduleGrid||focusedTarget.date!==selectedDate||focusScrollRef.current===focusedTarget)return;
+    if(focusedTarget.kind!=="entry"&&focusedTarget.kind!=="request")return;
+    const container=schedulePanelRef.current;
+    if(!container)return;
+    const id=focusedTarget.kind==="request"?`request-${focusedTarget.request.id}`:String(focusedTarget.entry.id);
+    const candidates=[...container.querySelectorAll("[data-calendar-focus-id]")].filter(node=>node.dataset.calendarFocusId===id);
+    const node=candidates.find(node=>node.dataset.calendarFocusMaster===focusedTarget.entry?.master)||candidates[0];
+    if(!node){
+      if(focusedTarget.kind==="request"&&!pendingRequests.positioned.some(item=>String(item.pendingRequest.id)===String(focusedTarget.request.id))){
+        const timer=window.setTimeout(()=>{
+          focusScrollRef.current=focusedTarget;
+          setRequestId(focusedTarget.request.id);
+        },0);
+        return ()=>window.clearTimeout(timer);
+      }
+      return;
+    }
+    const frame=window.requestAnimationFrame(()=>{
+      if(!node.isConnected)return;
+      const rect=node.getBoundingClientRect(),bounds=container.getBoundingClientRect();
+      container.scrollTop+=rect.top-bounds.top-scheduleHeaderHeight-32;
+      container.scrollLeft+=rect.left-bounds.left-MOBILE_TIME_AXIS_WIDTH-8;
+      focusScrollRef.current=focusedTarget;
+    });
+    return ()=>window.cancelAnimationFrame(frame);
+  },[focusedTarget,selectedDate,showScheduleGrid,calendarMasters,pendingRequests,scheduleHeaderHeight,scheduleViewportWidth]);
 
   const getDragPosition = ({active, delta, over}) => {
     const entry = active.data.current?.entry;
@@ -966,7 +989,12 @@ return (
         </Button>
       )}
 
-      {pendingRequests.unplaced.length>0?<Button className="nuar-calendar-unplaced-requests" variant="secondary" leftIcon="info" onClick={onOpenRequests}>{pendingRequests.unplaced.length} заявок требуют выбора мастера или времени</Button>:null}
+      {focusMessage&&<div role="status" className="calendar-deep-link-message">
+        <span>{focusMessage}</span>
+        {focusedTarget?.kind==="request-unavailable"&&focusedTarget.request&&<Button size="sm" variant="link" onClick={()=>onOpenRequests?.(focusedTarget.request.id)}>История заявки</Button>}
+        <IconButton icon="x" label="Закрыть сообщение" variant="ghost" onClick={()=>setFocusMessage("")}/>
+      </div>}
+      {pendingRequests.unplaced.length>0?<Button className="nuar-calendar-unplaced-requests" variant="secondary" leftIcon="info" onClick={()=>onOpenRequests?.()}>{pendingRequests.unplaced.length} заявок требуют выбора мастера или времени</Button>:null}
       <div
         className={`nuar-calendar-layout gap-3 flex-1 items-stretch min-h-0 ${
           calendarContentAnimation ? `is-changing-date-${calendarContentAnimation}` : ""
@@ -1215,7 +1243,8 @@ return (
 
                         if(entry.kind==="pending-request")return <button
                           key={entry.id} type="button" aria-label={`Заявка: ${entry.client}, ${entry.time}, ожидает подтверждения`}
-                          className="nuar-calendar-entry-block nuar-calendar-pending-request"
+                          className={`nuar-calendar-entry-block nuar-calendar-pending-request ${isFocusedRequest(entry.pendingRequest.id)?"calendar-deep-link-focus":""}`}
+                          data-calendar-focus-id={entry.id}
                           onPointerDown={event=>event.stopPropagation()}
                           onClick={event=>{event.stopPropagation();setRequestId(entry.pendingRequest.id);}}
                           style={{left:`calc((100% / ${entry.overlapCount||1}) * ${entry.overlapColumn||0} + 4px)`,width:`calc(100% / ${entry.overlapCount||1} - 8px)`,height,top}}>
@@ -1228,7 +1257,7 @@ return (
                             className={`nuar-calendar-entry-block ${
                               entry.kind === "task" ? "border-dashed" : "border-solid"
                             } ${ended ? "opacity-80" : ""} ${
-                              isFocusedEntry(entry.id) ? "animate-pulse" : ""
+                              isFocusedEntry(entry.id) ? "calendar-deep-link-focus" : ""
                             } ${height <= 44 ? "is-compact" : ""}`}
                             disabled={entry.restricted === true || entry.__displayMaster !== entry.master}
                             domId={`alert-focus-calendar-${entry.id}-${entry.__displayMaster}`}
@@ -1293,7 +1322,7 @@ return (
                                 ) : null;
                               })()}
                               {entry.kind === "visit" && (
-                                <b className={`nuar-calendar-status-pill is-${displayStatus.replaceAll("_", "-")}`}>
+                                <b className={`nuar-calendar-status-pill is-${(displayStatus==="confirmed"?"scheduled":displayStatus).replaceAll("_", "-")}`}>
                                   {statusLabels[displayStatus] || statusLabels.scheduled}
                                 </b>
                               )}
@@ -1314,11 +1343,6 @@ return (
                               />
                               {openEntryMenuId === entry.id && (
                                 <div className="nuar-calendar-entry-popover">
-                                  {activeVisit && canConfirmCalendarVisit(entry, now) && (
-                                    <Button className="nuar-calendar-entry-action" leftIcon="check" size="sm" variant="ghost" onClick={(event)=>{event.stopPropagation();setOpenEntryMenuId(null);onStatus(entry,"confirmed");}}>
-                                      Подтвердить визит
-                                    </Button>
-                                  )}
                                   {entry.kind === "visit" && activeVisit && (
                                     <Button
                                       className="nuar-calendar-entry-action"
@@ -1588,11 +1612,6 @@ return (
                       />
                       {openReminderMenuId === entry.id && (
                         <div className="nuar-calendar-reminder-popover">
-                          {activeVisit && canConfirmCalendarVisit(entry, now) && (
-                            <Button leftIcon="check" size="sm" variant="ghost" onClick={()=>{setOpenReminderMenuId(null);onStatus(entry,"confirmed");}}>
-                              Подтвердить визит
-                            </Button>
-                          )}
                           {activeVisit && (
                             <Button
                               leftIcon="message"
@@ -1741,10 +1760,6 @@ return (
           }}
           onRemind={() => onRemind(viewedClientEntry)}
           now={now}
-          onConfirm={isMobile && canConfirmCalendarVisit(viewedClientEntry, now) ? () => {
-            onStatus(viewedClientEntry, "confirmed");
-            setViewedClientEntry(null);
-          } : undefined}
         />
       )}
       {viewedReservedEntry && (
@@ -1786,7 +1801,6 @@ function ClientCalendarCard({
   onCancel,
   onDelete,
   onRemind,
-  onConfirm,
   now,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1843,7 +1857,6 @@ function ClientCalendarCard({
       onCancel={onCancel}
       onDelete={onDelete}
       onRemind={onRemind}
-      onConfirm={onConfirm}
     />
   );
   const visitMeta = [
