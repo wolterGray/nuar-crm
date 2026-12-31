@@ -8,7 +8,7 @@ const { isOwnerAuth, requireOwner, requirePermission, hasPermission, PERMISSIONS
 const { maskEmail, maskPhoneNumber } = require('../constants/permissions');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const {reconcileSiteBookingWaitlistClients} = require('../services/siteBookingClientService');
-const {syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
+const {rejectWaitlistEntry, syncSiteBookingFromWaitlistStatus} = require('../services/siteBookingLifecycleService');
 const {canAccessWaitlistEntry, getWaitlistEmployeeId, isOpenWaitlistStatus} = require('../domain/waitlistAccess');
 const {executeIdempotentMutation, findMutationReceipt, getIdempotencyKey} = require('../services/idempotencyService');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
@@ -1330,6 +1330,24 @@ router.put('/waitlist/:id', async (req, res) => {
   } catch (error) {
     const response = getHttpErrorResponse(error);
     res.status(response.status).json({success: false, error: response.message});
+  }
+});
+
+router.post('/waitlist/:id/reject', async (req,res) => {
+  const id = getRouteId(req,res);
+  if(id===null)return;
+  if(!hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ALL) && !hasPermission(req.auth, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED))return denyAccess(res);
+  try{
+    const {replayed,result}=await executeIdempotentMutation(prisma,req,'reject-waitlist-entry',async tx=>{
+      const {before,after}=await rejectWaitlistEntry(tx,id,{auth:req.auth,expectedUpdatedAt:getRequestVersion(req)});
+      await recordAuditLog(tx,req,{action:'reject waitlist entry',before:withStoredId(before),after:withStoredId(after),entity:'WaitlistEntry',entityId:id});
+      return after;
+    },{runTransaction:runSerializableTransaction});
+    if(replayed)res.set('Idempotency-Replayed','true');
+    res.json({success:true,data:sanitizeWaitlist(result,hasPermission(req.auth,PERMISSIONS.CLIENTS_VIEW_CONTACTS))});
+  }catch(error){
+    const response=getHttpErrorResponse(error);
+    res.status(response.status).json({success:false,error:response.message});
   }
 });
 

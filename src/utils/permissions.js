@@ -183,6 +183,8 @@ export function canViewPage(page, user) {
       // Personal earnings for staff/masters
       return hasPermission(user, PERMISSIONS.PAYOUTS_VIEW_OWN);
 
+    case "requests":
+      return canViewPage("operations",user) && hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ALL) && hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL);
     case "operations":
       return role === "staff" || role === "manager" || (
         hasPermission(user, PERMISSIONS.TASKS_MANAGE) ||

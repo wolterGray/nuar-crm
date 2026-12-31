@@ -1152,6 +1152,8 @@ function TaskDetailsDialog({
 
 function OperationsPage({
   alertFocus,
+  separateRequests = false,
+  onOpenRequests,
   canManageTasks = true,
   canAdjustInventory = canManageTasks,
   canManageProductSales = false,
@@ -1193,7 +1195,7 @@ function OperationsPage({
   const {isMobile} = useBreakpoint();
   const storedView = readStoredJson(VIEW_STORAGE_KEY, {});
   const [activeTab, setActiveTab] = useState(() => {
-    const storedTab = storedView.activeTab ?? "plan";
+    const storedTab = separateRequests && storedView.activeTab === "waitlist" ? "plan" : storedView.activeTab ?? "plan";
     return !canManageTasks && ["plan", "history"].includes(storedTab) ? "notes" : storedTab;
   });
   const [planMode, setPlanMode] = useState(storedView.planMode === "templates" ? "templates" : "week");
@@ -1252,13 +1254,17 @@ function OperationsPage({
         : alertFocus.section === "tasks" || alertFocus.type === "task"
           ? "plan"
           : null;
+    if (nextTab === "waitlist" && separateRequests) {
+      const timer=window.setTimeout(()=>onOpenRequests?.(),0);
+      return ()=>window.clearTimeout(timer);
+    }
     const focusTimer = nextTab ? window.setTimeout(() => setActiveTab(nextTab), 0) : null;
     const clearTimer = window.setTimeout(() => onAlertFocusHandled?.(), 4500);
     return () => {
       if (focusTimer) window.clearTimeout(focusTimer);
       window.clearTimeout(clearTimer);
     };
-  }, [alertFocus, onAlertFocusHandled]);
+  }, [alertFocus, onAlertFocusHandled, onOpenRequests, separateRequests]);
 
   const notes = tasks.filter((task) => task.type === "note");
   const legacyAcquisitionRecord = tasks.find((task) => {
@@ -1756,13 +1762,13 @@ function OperationsPage({
               <SegmentButton active={activeTab === "supplies"} onClick={() => setActiveTab("supplies")}>
                 Склад
               </SegmentButton>
-              <SegmentButton
+              {!separateRequests?<SegmentButton
                 active={activeTab === "waitlist"}
                 badge={activeWaitlistCount > 0 ? activeWaitlistCount : null}
                 onClick={() => setActiveTab("waitlist")}
               >
                 {isMobile ? "Очередь" : "Лист ожидания"}
-              </SegmentButton>
+              </SegmentButton>:null}
             </nav>
             {activeTab === "plan" && !isMobile ? <div className="operations-tabs-right">
               <Button

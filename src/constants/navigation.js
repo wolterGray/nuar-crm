@@ -9,6 +9,7 @@ export const navGroups = [
       {label: "Club", page: "club", icon: "crown"},
       {label: "Оплаты", page: "payments", icon: "receipt"},
       {label: "Работа", page: "operations", icon: "clipboardList"},
+      {label: "Заявки", page: "requests", icon: "calendarClock"},
     ],
   },
   {

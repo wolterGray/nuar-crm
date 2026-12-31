@@ -12,6 +12,7 @@ export default function AppShell({
   isEmployeesPage,
   isImportPage,
   isOperationsPage,
+  isRequestsPage,
   isPackagesPage,
   isPaymentsPage,
   isServicesPage,
@@ -36,6 +37,7 @@ export default function AppShell({
     (isClientsPage && "clients") ||
     (isClubPage && "club") ||
     (isOperationsPage && "operations") ||
+    (isRequestsPage && "requests") ||
     (isPaymentsPage && "payments") ||
     (isServicesPage && "services") ||
     (isPackagesPage && "packages") ||
@@ -61,7 +63,7 @@ export default function AppShell({
     isCalendarPage ? "calendar-content" : "",
     isClientsPage ? "clients-content" : "",
     isClubPage ? "club-content" : "",
-    isOperationsPage ? "operations-content" : "",
+    (isOperationsPage || isRequestsPage) ? "operations-content" : "",
     isPaymentsPage ? "visits-content payments-content" : "",
     isServicesPage ? "services-content" : "",
     isPackagesPage ? "packages-content" : "",

@@ -1,3 +1,4 @@
+import {shouldConfirmRequestedSlot} from "../utils/calendarRequests.js";
 import {useCallback, useEffect, useState} from "react";
 import {attachClientLink,findClientById,findClientByName} from "../utils/clientLinks.js";
 import {
@@ -580,12 +581,18 @@ export function useCalendarActions({
       }
 
       const isEditing = Boolean(editingCalendarEntry);
+      if(!isEditing&&shouldConfirmRequestedSlot(entry,calendarEntryDefaults))entry.status="confirmed";
       const conflicts = getCalendarConflicts(
         entry,
         calendarEntries,
         editingCalendarEntry?.id,
       );
       const shiftWarning = getCalendarShiftWarning(entry, {appSettings, employees});
+
+      if (calendarEntryDefaults?.waitlistEntryId && (conflicts.length || shiftWarning)) {
+        pushNotification({title:"Нельзя подтвердить заявку на это время",message:"Выберите свободное время в рабочей смене мастера.",persist:false});
+        return;
+      }
 
       if (
         appSettings.calendarConflictWarnings &&
@@ -607,7 +614,7 @@ export function useCalendarActions({
       }
 
       await saveCalendarEntry(entry, isEditing, {
-        allowConflict: !appSettings.calendarConflictWarnings,
+        allowConflict: !calendarEntryDefaults?.waitlistEntryId && !appSettings.calendarConflictWarnings,
       });
     },
     [

@@ -1,3 +1,7 @@
+import WaitlistDetailDrawer from "../WaitlistDetailDrawer.jsx";
+import {getCalendarPendingRequests} from "../../utils/calendarRequests.js";
+import {isWaitlistEntryBookable} from "../../utils/waitlist.js";
+import "./CalendarPendingRequests.css";
 import {canConfirmCalendarVisit, getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
 import {normalizeCalendarEntryDate} from "../../utils/dateUtils.js";
@@ -179,7 +183,7 @@ const layoutOverlappingEntries = (entries) => {
     });
     const overlapCount = Math.max(columnEnds.length, 1);
 
-    return positionedEntries.map((entry) => ({...entry, overlapCount}));
+    return positionedEntries.map((entry) => ({...entry, overlapCount, pendingOverlap:group.entries.some(item=>item.kind==="pending-request")}));
   });
 };
 
@@ -248,6 +252,11 @@ function CalendarPage({
   employees,
   ownEmployeeId = null,
   visits = [],
+  waitlistEntries = [],
+  onBookRequest,
+  onRejectRequest,
+  onMessageRequest,
+  onOpenRequests,
   settings,
   onAdd,
   onAlertFocusHandled,
@@ -275,6 +284,7 @@ function CalendarPage({
   const [openCalendarPickerMenu, setOpenCalendarPickerMenu] = useState(null);
   const [viewedClientEntry, setViewedClientEntry] = useState(null);
   const [viewedReservedEntry, setViewedReservedEntry] = useState(null);
+  const [requestId,setRequestId]=useState(null);
   const [dragPreview, setDragPreview] = useState(null);
   const [pendingSlot, setPendingSlot] = useState(null);
   const [mobileWeekTransition, setMobileWeekTransition] = useState(null);
@@ -399,6 +409,8 @@ function CalendarPage({
       },
     ];
   }, [dayEntries, employees, selectedDate, settings.workdayEnd, settings.workdayStart]);
+  const pendingRequests=useMemo(()=>getCalendarPendingRequests(waitlistEntries,selectedDate,calendarMasters,visualStartMinutes,visualEndMinutes),[waitlistEntries,selectedDate,calendarMasters,visualStartMinutes,visualEndMinutes]);
+  const selectedRequest=waitlistEntries.find(entry=>String(entry.id)===String(requestId)&&isWaitlistEntryBookable(entry))??null;
   const visitEntries = dayEntries.filter((entry) => entry.kind === "visit");
   const activeVisitEntries = visitEntries.filter(
     (entry) => isEntryActive(entry, selectedDate, now),
@@ -954,6 +966,7 @@ return (
         </Button>
       )}
 
+      {pendingRequests.unplaced.length>0?<Button className="nuar-calendar-unplaced-requests" variant="secondary" leftIcon="info" onClick={onOpenRequests}>{pendingRequests.unplaced.length} заявок требуют выбора мастера или времени</Button>:null}
       <div
         className={`nuar-calendar-layout gap-3 flex-1 items-stretch min-h-0 ${
           calendarContentAnimation ? `is-changing-date-${calendarContentAnimation}` : ""
@@ -968,6 +981,8 @@ return (
             <CalendarDayList
               clients={clients}
               entries={dayEntries}
+              pendingRequests={pendingRequests.positioned}
+              onOpenRequest={entry=>setRequestId(entry.id)}
               nextVisitId={nextVisitId}
               onAdd={() => onAdd({date: selectedDate})}
               onDelete={onDelete}
@@ -1009,7 +1024,7 @@ return (
               className="nuar-calendar-schedule min-w-0 min-h-0 max-h-full overflow-auto p-0 overscroll-contain scrollbar-thin"
               ref={schedulePanelRef}
             >
-              {isMobile && dayEntries.length === 0 && (
+              {isMobile && dayEntries.length === 0 && pendingRequests.positioned.length===0 && (
                 <div className="nuar-calendar-empty-day" aria-live="polite">
                   <AppIcon name="calendar" size="lg" />
                   <strong>На выбранный день визитов пока нет</strong>
@@ -1179,7 +1194,7 @@ return (
                         )}
                       </div>
                       {layoutOverlappingEntries(
-                        dayEntries
+                        [...dayEntries,...pendingRequests.positioned]
                           .filter((entry) => isEntryForMaster(entry, employee.name))
                           .map((entry) => ({...entry, __displayMaster: employee.name})),
                       ).map((entry) => {
@@ -1198,6 +1213,16 @@ return (
                           slotHeight,
                         );
 
+                        if(entry.kind==="pending-request")return <button
+                          key={entry.id} type="button" aria-label={`Заявка: ${entry.client}, ${entry.time}, ожидает подтверждения`}
+                          className="nuar-calendar-entry-block nuar-calendar-pending-request"
+                          onPointerDown={event=>event.stopPropagation()}
+                          onClick={event=>{event.stopPropagation();setRequestId(entry.pendingRequest.id);}}
+                          style={{left:`calc((100% / ${entry.overlapCount||1}) * ${entry.overlapColumn||0} + 4px)`,width:`calc(100% / ${entry.overlapCount||1} - 8px)`,height,top}}>
+                          <span className="nuar-calendar-request-label"><b aria-hidden="true">!</b> Заявка</span>
+                          <strong>{entry.client}</strong><span>{entry.time}–{getEntryEndTime(entry)}</span>
+                          <small>{entry.service}</small>
+                        </button>;
                         return (
                           <DraggableScheduleEntry
                             className={`nuar-calendar-entry-block ${
@@ -1223,6 +1248,7 @@ return (
                               borderLeftColor: entry.color,
                               backgroundColor: `${entry.color}26`,
                               left: `calc((100% / ${entry.overlapCount || 1}) * ${entry.overlapColumn || 0} + 4px)`,
+                              ...(entry.pendingOverlap?{"--overlap-count":entry.overlapCount}:{}),
                               height,
                               top,
                             }}
@@ -1678,6 +1704,9 @@ return (
           </section>
         </div>
       )}
+      <WaitlistDetailDrawer key={requestId??"closed-request"} isOpen={Boolean(selectedRequest)} entry={selectedRequest} clientProfiles={clients}
+        fromCalendar onBook={entry=>onBookRequest?.(entry,null,true)??false}
+        onReject={onRejectRequest} onMessage={onMessageRequest} onClose={()=>setRequestId(null)}/>
       {viewedClientEntry && (
         <ClientCalendarCard
           client={isMobile

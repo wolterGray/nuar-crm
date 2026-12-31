@@ -1024,6 +1024,7 @@
   .nuar-queue-status.is-info {color:var(--color-info);}
   .nuar-queue-status.is-warning,.nuar-queue-urgency.is-warning {color:var(--color-warning);}
   .nuar-queue-status.is-success {color:var(--color-success);}
+  .nuar-queue-status.is-danger {color:var(--color-error);}
   .nuar-queue-urgency.is-danger {color:var(--color-error);}
   .nuar-queue-price {display:grid;justify-items:end;align-content:space-between;gap:var(--space-1);color:var(--color-text-muted);}
   .nuar-queue-price strong {color:var(--color-text);font-size:16px;font-weight:650;line-height:1.25;font-variant-numeric:tabular-nums;}

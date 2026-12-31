@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {useModalScrollLock} from "../hooks/useModalScrollLock.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
@@ -22,6 +22,8 @@ export default function WaitlistDetailDrawer({
   onMessage,
   onMarkOffered,
   onRemove,
+  onReject,
+  fromCalendar = false,
   onRestore,
 }) {
   useModalScrollLock(isOpen);
@@ -29,6 +31,9 @@ export default function WaitlistDetailDrawer({
   const [copiedId, setCopiedId] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [rejectConfirm,setRejectConfirm]=useState(false);
+  const [rejecting,setRejecting]=useState(false);
+  const rejectInFlight=useRef(false);
   const [marking, setMarking] = useState(false);
 
   const details = useMemo(
@@ -98,7 +103,8 @@ export default function WaitlistDetailDrawer({
     if (!isOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
-        if (confirmDelete) {
+        if(rejectConfirm){setRejectConfirm(false);}
+        else if (confirmDelete) {
           setConfirmDelete(false);
         } else if (menuOpen) {
           setMenuOpen(false);
@@ -109,7 +115,7 @@ export default function WaitlistDetailDrawer({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, menuOpen, confirmDelete, onClose]);
+  }, [isOpen, menuOpen, confirmDelete, rejectConfirm, onClose]);
 
   if (!isOpen || !details) return null;
 
@@ -167,12 +173,13 @@ export default function WaitlistDetailDrawer({
                   <div className="waitlist-menu-dropdown" role="menu">
                     {!details.isDeleted ? (
                       <>
-                        {details.canBook && !details.isSiteBooking ? <button className="waitlist-menu-item" type="button" onClick={handleEditClick}><AppIcon name="edit" size="sm" /><span>Редактировать пожелания</span></button> : null}
+                        {details.canBook && !details.isSiteBooking && onEdit ? <button className="waitlist-menu-item" type="button" onClick={handleEditClick}><AppIcon name="edit" size="sm" /><span>Редактировать пожелания</span></button> : null}
                         {details.canBook && details.isActive && onMarkOffered ? <button className="waitlist-menu-item" disabled={marking} type="button" onClick={async () => {
                           setMarking(true);
                           try { await onMarkOffered(entry); } finally {setMarking(false); setMenuOpen(false);}
                         }}><AppIcon name="check" size="sm" /><span>Отметить: предложение отправлено</span></button> : null}
-                        <button
+                        {details.canBook&&onReject?<button type="button" className="waitlist-menu-item text-danger" onClick={()=>{setMenuOpen(false);setRejectConfirm(true);}}><AppIcon name="ban" size="sm"/><span>Отклонить заявку</span></button>:null}
+                        {onRemove?<button
                           className="waitlist-menu-item text-danger"
                           type="button"
                           onClick={() => {
@@ -182,7 +189,7 @@ export default function WaitlistDetailDrawer({
                         >
                           <AppIcon name="trash" size="sm" />
                           <span>Удалить заявку</span>
-                        </button>
+                        </button>:null}
                       </>
                     ) : (
                       <button
@@ -228,6 +235,13 @@ export default function WaitlistDetailDrawer({
           </div>
         ) : null}
 
+        {rejectConfirm?<div className="waitlist-delete-confirm-banner">
+          <div className="waitlist-delete-confirm-text"><strong>Отклонить заявку?</strong><p>Запись не создаётся. Заявка останется в истории со статусом «Отклонена».</p></div>
+          <div className="waitlist-delete-confirm-actions">
+            <Button disabled={rejecting} variant="ghost" onClick={()=>setRejectConfirm(false)}>Отмена</Button>
+            <Button loading={rejecting} variant="danger" onClick={async()=>{if(rejectInFlight.current)return;rejectInFlight.current=true;setRejecting(true);try{if(await onReject?.(entry)){setRejectConfirm(false);onClose?.();}}finally{rejectInFlight.current=false;setRejecting(false);}}}>Отклонить</Button>
+          </div>
+        </div>:null}
         {/* Scrollable Body */}
         <div className="waitlist-drawer-body">
           <section className="waitlist-drawer-section waitlist-request-summary">
@@ -350,7 +364,7 @@ export default function WaitlistDetailDrawer({
             </Button>
           ) : details.canBook ? (
             <div className="waitlist-footer-buttons">
-              <Button
+              {fromCalendar&&onReject?<Button className="waitlist-footer-btn-secondary" leftIcon="ban" variant="secondary" disabled={rejectConfirm||rejecting} onClick={()=>setRejectConfirm(true)}>Отклонить</Button>:<Button
                 className="waitlist-footer-btn-secondary"
                 leftIcon="message"
                 size="md"
@@ -359,15 +373,16 @@ export default function WaitlistDetailDrawer({
                 onClick={handleContact}
               >
                 Связаться
-              </Button>
+              </Button>}
               <Button
                 className="waitlist-footer-btn-primary"
                 leftIcon="calendarPlus"
                 size="md"
                 variant="primary"
+                disabled={rejectConfirm||rejecting}
                 onClick={handleBookClick}
               >
-                {getWaitlistUrgency(entry)?.rank === 0 ? "Подобрать время" : "Записать"}
+                {getWaitlistUrgency(entry)?.rank === 0 ? "Подобрать время" : fromCalendar?"Подтвердить":"Записать"}
               </Button>
             </div>
           ) : <Button fullWidth size="md" variant="secondary" onClick={onClose}>Закрыть</Button>}

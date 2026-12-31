@@ -11,7 +11,8 @@ const syncSiteBookingFromWaitlistStatus = async (
   if (!id) return;
 
   const booked = status === 'booked';
-  const requestStatus = booked ? 'applied' : deleted ? 'rejected' : 'pending';
+  const rejected = status === 'rejected';
+  const requestStatus = booked ? 'applied' : deleted || rejected ? 'rejected' : 'pending';
   const calendarEntryId = String(linkedCalendarEntryId ?? '').trim() || null;
   const updated = await tx.$executeRaw`
     update site_booking_requests
@@ -35,8 +36,8 @@ const syncSiteBookingFromWaitlistStatus = async (
   const eventIds = events.map((event) => event.id);
   if (!eventIds.length) return;
 
-  const action = booked ? 'waitlist_booked' : deleted ? 'waitlist_deleted' : 'waitlist_restored';
-  const eventState = deleted || booked
+  const action = booked ? 'waitlist_booked' : rejected ? 'waitlist_rejected' : deleted ? 'waitlist_deleted' : 'waitlist_restored';
+  const eventState = deleted || rejected || booked
     ? {actionHistory: [{action, at: now.toISOString()}], resolvedAt: now, status: 'resolved'}
     : {actionHistory: [{action, at: now.toISOString()}], resolvedAt: null, status: 'new'};
 
@@ -96,4 +97,21 @@ const bookWaitlistEntry = async (tx, waitlistEntryId, calendarEntryId, {auth, ca
   return {after, before};
 };
 
-module.exports = {bookWaitlistEntry, syncSiteBookingFromWaitlistStatus};
+const rejectWaitlistEntry = async (tx, id, {auth, expectedUpdatedAt, now = new Date()} = {}) => {
+  const before = await tx.waitlistEntry.findUnique({where:{id}});
+  if (!before) throw Object.assign(new Error('Заявка не найдена'),{status:404});
+  if (auth && !canAccessWaitlistEntry(auth,before)) throw Object.assign(new Error('Доступ запрещён'),{status:403});
+  if (!expectedUpdatedAt) throw conflictError("Обновите заявку перед отклонением");
+  assertRecordVersion(before,expectedUpdatedAt);
+  const payload = before.payload && typeof before.payload === 'object' ? before.payload : {};
+  if (!isOpenWaitlistStatus(before.status) || payload.deletedAt || payload.linkedCalendarEntryId) throw conflictError('Заявка уже обработана');
+  const updated=await tx.waitlistEntry.updateMany({
+    where:{id,updatedAt:before.updatedAt},
+    data:{status:'closed',payload:{...payload,rejectedAt:now.toISOString()},updatedAt:new Date(Math.max(now.getTime(),before.updatedAt.getTime()+1))},
+  });
+  if(updated.count!==1)throw conflictError('Заявка изменилась. Обновите календарь.');
+  await syncSiteBookingFromWaitlistStatus(tx,payload.siteBookingRequestId,{status:'rejected',now});
+  return {before,after:await tx.waitlistEntry.findUnique({where:{id}})};
+};
+
+module.exports = {bookWaitlistEntry, rejectWaitlistEntry, syncSiteBookingFromWaitlistStatus};

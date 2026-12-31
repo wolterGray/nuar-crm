@@ -1791,7 +1791,7 @@ function App() {
     } else if (waitlistEntryId && window.location.pathname === "/operations") {
       params.delete("waitlist");
       const timer = window.setTimeout(() => {
-        setActivePage("operations");
+        setActivePage(canViewPage("requests",authSession?.user)?"requests":"operations");
         setAlertFocus({entityId: waitlistEntryId, section: "waitlist", type: "waitlist"});
       }, 0);
       const query = params.toString();
@@ -1821,7 +1821,7 @@ function App() {
     } else {
       return;
     }
-  }, [calendarEntries, openEditTask, setActivePage, tasks]);
+  }, [authSession?.user, calendarEntries, openEditTask, setActivePage, tasks]);
 
   const {
     saveInventoryMovement,
@@ -2215,9 +2215,10 @@ function App() {
   );
   const navigationBadges = useMemo(
     () => ({
-      operations: activeWaitlistCount,
+      operations: canViewPage("requests",authSession?.user)?0:activeWaitlistCount,
+      requests: activeWaitlistCount,
     }),
-    [activeWaitlistCount],
+    [activeWaitlistCount,authSession],
   );
 
   return (
@@ -2246,6 +2247,7 @@ function App() {
       isClientsPage={isClientsPage}
       isClubPage={isClubPage}
       isOperationsPage={isOperationsPage}
+      isRequestsPage={activePage==="requests"}
       isPaymentsPage={isPaymentsPage}
       isServicesPage={isServicesPage}
       isPackagesPage={isPackagesPage}
@@ -2552,6 +2554,7 @@ function App() {
             messageWaitlistEntryFromPanel={waitlist.messageWaitlistEntryFromPanel}
             markWaitlistOffered={waitlist.markWaitlistOffered}
             removeWaitlistEntry={waitlist.removeWaitlistEntry}
+            rejectWaitlistRequest={waitlist.rejectWaitlistRequest}
             restoreWaitlistEntry={waitlist.restoreWaitlistEntry}
             waitlistEntries={waitlistEntries}
             closeDay={handleCloseDayRequest}
