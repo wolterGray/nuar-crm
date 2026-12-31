@@ -16,7 +16,7 @@ import {
 } from "../utils/waitlist.js";
 import {formatMoney} from "../utils/formatters.jsx";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
-import {filterMobileWaitlist, mobileWaitlistDuration} from "../utils/mobileWaitlist.js";
+import {filterMobileWaitlist, mobileWaitlistDuration, getMobileWaitlistView} from "../utils/mobileWaitlist.js";
 
 const WaitlistCard = memo(function WaitlistCard({
   clientProfiles,
@@ -131,7 +131,6 @@ function WaitlistPanel({
 }) {
   const {isMobile}=useBreakpoint();
   const [search, setSearch]=useState("");
-  const [extraFiltersOpen,setExtraFiltersOpen]=useState(false);
   const [filter, setFilter] = useState("active");
   const [selectedEntryId, setSelectedEntryId] = useState(null);
 
@@ -192,8 +191,11 @@ function WaitlistPanel({
     }
   }, [filter, activeEntries, offeredEntries, deletedEntries, allNonDeletedEntries, completedEntries]);
 
-  const shownEntries=isMobile?filterMobileWaitlist(visibleEntries,clientProfiles,search):visibleEntries;
-  const selectMobileFilter=(value)=>{setFilter(value);setExtraFiltersOpen(false);};
+  const mobileFilter=filter==="deleted"?"deleted":filter==="completed"?"completed":"active";
+  const mobileView=useMemo(()=>getMobileWaitlistView(mobileFilter,{active:activeEntries,offered:offeredEntries,completed:completedEntries,deleted:deletedEntries}),[mobileFilter,activeEntries,offeredEntries,completedEntries,deletedEntries]);
+  const showSearch=mobileFilter!=="active"||mobileView.length>5;
+  const shownEntries=isMobile?filterMobileWaitlist(mobileView,clientProfiles,showSearch?search:""):visibleEntries;
+  const selectMobileFilter=(value)=>{setFilter(value);setSearch("");};
   const handleOpenDetails = useCallback((entry) => {
     setSelectedEntryId(entry.id);
   }, []);
@@ -205,21 +207,17 @@ function WaitlistPanel({
   return (
     <div className={`waitlist-panel-container${isMobile?" nuar-mobile-queue":""}`}>
       {isMobile?<div className="nuar-queue-toolbar">
-        <div className="nuar-queue-add-row">
-          <Button variant="primary" leftIcon="plus" onClick={onAdd}>Новая заявка</Button>
-          <IconButton label="Все заявки и удалённые" icon="more" aria-expanded={extraFiltersOpen} onClick={()=>setExtraFiltersOpen(value=>!value)}/>
+        <Button className="nuar-queue-new" variant="primary" leftIcon="plus" onClick={onAdd}>Новая заявка</Button>
+        <div className="nuar-queue-tabs nuar-queue-two-tabs" role="group" aria-label="Статусы заявок">
+          <button type="button" aria-pressed={mobileFilter==="active"} className={mobileFilter==="active"?"is-active":""} onClick={()=>selectMobileFilter("active")}>В работе <small>{activeEntries.length+offeredEntries.length}</small></button>
+          <button type="button" aria-pressed={mobileFilter!=="active"} className={mobileFilter!=="active"?"is-active":""} onClick={()=>selectMobileFilter("completed")}>История <small>{completedEntries.length}</small></button>
         </div>
-        {extraFiltersOpen?<div className="nuar-queue-extra">
-          <Button variant="ghost" leftIcon="list" aria-pressed={filter==="all"} onClick={()=>selectMobileFilter("all")}>Все ({allNonDeletedEntries.length})</Button>
-          <Button variant="ghost" leftIcon="trash" aria-pressed={filter==="deleted"} onClick={()=>selectMobileFilter("deleted")}>Удалённые ({deletedEntries.length})</Button>
+        {mobileFilter==="deleted"?<div className="nuar-queue-selected"><span>Удалённые заявки · {deletedEntries.length}</span><Button variant="link" onClick={()=>selectMobileFilter("completed")}>К истории</Button></div>:null}
+        {showSearch?<div className={`nuar-queue-search-row${mobileFilter==="completed"&&deletedEntries.length?" has-trash":""}`}>
+          <div className="nuar-queue-search"><AppIcon name="search" size="sm"/><Input type="search" aria-label="Поиск заявок" placeholder="Поиск" value={search} onChange={(event)=>setSearch(event.target.value)}/>
+            {search?<IconButton icon="close" label="Очистить поиск" onClick={()=>setSearch("")}/>:null}</div>
+          {mobileFilter==="completed"&&deletedEntries.length?<Button className="nuar-queue-trash-link" variant="link" leftIcon="trash" onClick={()=>selectMobileFilter("deleted")}>Корзина <small>{deletedEntries.length}</small></Button>:null}
         </div>:null}
-        <div className="nuar-queue-tabs" role="group" aria-label="Статусы заявок">
-          {[["active","Новые",activeEntries.length],["offered","Ждём ответ",offeredEntries.length],["completed","Готово",completedEntries.length]].map(([key,label,count])=>
-            <button type="button" aria-pressed={filter===key} key={key} className={filter===key?"is-active":""} onClick={()=>selectMobileFilter(key)}>{label} <small>{count}</small></button>)}
-        </div>
-        {["all","deleted"].includes(filter)?<div className="nuar-queue-selected"><span>{filter==="all"?"Все заявки":"Удалённые заявки"} · {visibleEntries.length}</span><Button variant="link" onClick={()=>selectMobileFilter("active")}>К новым</Button></div>:null}
-        <div className="nuar-queue-search"><AppIcon name="search" size="sm"/><Input type="search" aria-label="Поиск заявок" placeholder="Поиск по заявкам" value={search} onChange={(event)=>setSearch(event.target.value)}/>
-          {search?<IconButton icon="close" label="Очистить поиск" onClick={()=>setSearch("")}/>:null}</div>
       </div>:<>
       {/* 1. Header Toolbar with Title, Badge, and Add Action */}
       <div className="waitlist-toolbar">
@@ -295,7 +293,7 @@ function WaitlistPanel({
           className="waitlist-empty-state"
           icon={filter === "deleted" ? "trash" : "clock"}
           title={
-            isMobile&&search.trim()?"Ничего не найдено":filter === "active"
+            isMobile&&showSearch&&search.trim()?"Ничего не найдено":isMobile&&mobileFilter==="active"?"Нет заявок в работе":filter === "active"
               ? "Нет новых заявок"
               : filter === "offered"
               ? "Нет заявок со статусом «Предложено»"
@@ -304,7 +302,7 @@ function WaitlistPanel({
               : "Заявок не найдено"
           }
           description={
-            isMobile&&search.trim()?"Попробуйте изменить поисковый запрос.":filter === "active"
+            isMobile&&showSearch&&search.trim()?"Попробуйте изменить поисковый запрос.":isMobile&&mobileFilter==="active"?"Новые заявки и те, по которым ждём ответ, появятся здесь.":filter === "active"
               ? "Новые онлайн-заявки с сайта и клиенты из листа ожидания появятся здесь."
               : undefined
           }
