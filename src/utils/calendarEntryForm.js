@@ -206,5 +206,7 @@ export const buildJournalVisitUpdateFromEntry = (
     debt: entry.debt,
     discount: entry.discount,
     paidAmount: entry.paidAmount ?? "",
+    cashAmount: entry.cashAmount ?? "",
+    cardAmount: entry.cardAmount ?? "",
     note: entry.note || "",
   });

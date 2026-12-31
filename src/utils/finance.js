@@ -359,6 +359,9 @@ export const isCompletedVisit = (visit, now = new Date()) => {
     return true;
   }
 
+  // Calendar projections are never receipts; preserve legacy journal rows.
+  if (visit?.isPlanned === true) return false;
+
   if (visit?.status === "completed" || visit?.isPlanned === false) {
     return true;
   }

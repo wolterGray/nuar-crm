@@ -2,6 +2,7 @@ import {lazy,Suspense,useCallback,useEffect,useRef,useState} from "react";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {canPerform,canViewPage,hasPermission,PERMISSIONS} from "../utils/permissions.js";
 import {hasUnknownVisitPayment,resolveVisitDetail} from "../utils/visitDetailModel.js";
+import {canCloseVisit} from "../utils/visitCompletion.js";
 import {VisitDetailsContext} from "./useVisitDetails.js";
 import MobileCalendarVisitDetails from "./MobileCalendarVisitDetails.jsx";
 import JournalClientProfileSurface from "./pages/clients/JournalClientProfileSurface.jsx";
@@ -97,6 +98,8 @@ export default function VisitDetailsProvider({children,user,routeProps}) {
       onClose={close}
       onEdit={canEdit ? run(()=>journalSource ? routeProps.editPaymentRow(currentRecord) : routeProps.requestCalendarAction("edit",model.calendar)):undefined}
       onDelete={canDelete ? run(()=>journalSource ? routeProps.deletePaymentRow(currentRecord) : routeProps.requestCalendarAction("delete",model.calendar)):undefined}
+      onComplete={canEdit && canCloseVisit(model.calendar) ? run(()=>routeProps.requestCalendarAction("complete",model.calendar)):undefined}
+      onNoShow={canCancel && canCloseVisit(model.calendar) ? run(()=>routeProps.updateCalendarEntryStatus(model.calendar,"no_show")):undefined}
       onCancel={canCancel ? run(()=>routeProps.updateCalendarEntryStatus(model.calendar,"cancelled")):undefined}
       onAdd={canAdd ? run(()=>routeProps.openCreateCalendarEntry({kind:"visit",client:model.client.name,clientId:model.client.id})):undefined}
       onRemind={canMessage ? run(()=>routeProps.openClientMessageTemplates(model.client)):undefined}

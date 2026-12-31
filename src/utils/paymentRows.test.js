@@ -56,12 +56,13 @@ describe("paymentRows", () => {
   });
 });
 
-it("labels elapsed and cancelled calendar rows without changing the historical financial status", () => {
+it("labels elapsed and cancelled calendar rows without inventing a financial status", () => {
   const now = new Date("2026-12-30T15:00:00");
   const base = {kind: "visit", date: "2026-12-30", time: "12:00", duration: 60, amount: 200, clientId: "client-a"};
   const rows = buildPaymentRows([{...base, id: "a", status: "scheduled"}, {...base, id: "b", status: "cancelled"}, {...base, id: "c", status: "completed", time: "14:00"}], [], now);
   expect(rows.map(row => row.displayStatus)).toEqual(["needs_closing", "cancelled", "completed"]);
-  expect(rows[0].status).toBe("completed");
+  expect(rows[0].status).toBe("scheduled");
+  expect(rows[0].isPlanned).toBe(true);
 });
 
 it("exposes a profile link only when client identities agree across linked records", () => {

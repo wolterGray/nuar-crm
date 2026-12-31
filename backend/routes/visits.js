@@ -1,3 +1,4 @@
+const {validateManualCompletion,getCompletionCalendarFields}=require('../domain/manualVisitCompletion');
 const {assertLiveClientReference} = require('../services/clientMergeService');
 const {assertNoForgedProductSale} = require('../domain/inventory');
 const express = require('express');
@@ -1409,9 +1410,12 @@ router.post('/visits/complete', async (req, res) => {
         };
       }
 
+      // A linked financial record with an open calendar status is an integrity issue, not permission to overwrite it.
+      if (existingVisit) throw Object.assign(new Error("В журнале уже есть запись этого визита. Проверьте связь перед завершением."),{status:409});
       assertRecordVersion(
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
+      validateManualCompletion(body,calendarEntry,visitPayload);
       if (usesPackage || usesCertificate) await syncVisitPaymentClient(tx, calendarEntry, visitPayload);
       useCalendarPaymentDate(visitPayload, calendarEntry.date ?? calendarEntry.payload?.date);
       await assertVisitShiftOpen(tx, existingVisit, buildVisitData(visitPayload));
@@ -1596,6 +1600,8 @@ router.post('/visits/complete', async (req, res) => {
         where: { id: calendarEntryId },
         data: buildCalendarEntryData({
           ...calendarPayload,
+          ...getCompletionCalendarFields(visitPayload),
+          manualCompletion: true,
           completedAt,
           status: 'completed',
           visitId: persistedVisit.id,

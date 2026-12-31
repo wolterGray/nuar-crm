@@ -1,3 +1,4 @@
+import {canCloseVisit} from "../../utils/visitCompletion.js";
 import {useVisitDetails} from "../useVisitDetails.js";
 import {resolveCalendarTarget} from "../../utils/calendarDeepLink.js";
 import WaitlistDetailDrawer from "../WaitlistDetailDrawer.jsx";
@@ -266,6 +267,7 @@ function CalendarPage({
   onAdd,
   onAlertFocusHandled,
   onEdit,
+  onComplete,
   onDelete,
   onMove,
   onRemind,
@@ -1755,6 +1757,8 @@ return (
             onEdit(viewedClientEntry);
             setViewedClientEntry(null);
           }}
+          onComplete={onComplete&&canCloseVisit(viewedClientEntry,now)?()=>{onComplete(viewedClientEntry);setViewedClientEntry(null);}:undefined}
+          onNoShow={canCloseVisit(viewedClientEntry,now)?()=>{onStatus(viewedClientEntry,"no_show");setViewedClientEntry(null);}:undefined}
           onCancel={() => {
             onStatus(viewedClientEntry, "cancelled");
             setViewedClientEntry(null);
@@ -1803,6 +1807,8 @@ function ClientCalendarCard({
   onAdd,
   onClose,
   onEdit,
+  onComplete,
+  onNoShow,
   onCancel,
   onDelete,
   onRemind,
@@ -1859,6 +1865,8 @@ function ClientCalendarCard({
       onAdd={onAdd}
       onClose={onClose}
       onEdit={onEdit}
+      onComplete={onComplete}
+      onNoShow={onNoShow}
       onCancel={onCancel}
       onDelete={onDelete}
       onRemind={onRemind}
@@ -1903,8 +1911,8 @@ function ClientCalendarCard({
         </div>
       </section>
       <div className="calendar-client-card-actions">
-        <Button leftIcon="edit" size="sm" type="button" variant="primary" onClick={onEdit}>
-          Редактировать
+        <Button leftIcon={onComplete?"wallet":"edit"} size="sm" type="button" variant="primary" onClick={onComplete||onEdit}>
+          {onComplete?"Завершить визит":"Редактировать"}
         </Button>
         <Button leftIcon="message" size="sm" type="button" variant="secondary" onClick={onRemind}>
           Написать
@@ -1920,6 +1928,8 @@ function ClientCalendarCard({
           />
           {menuOpen && (
             <div className="calendar-sheet-popover" role="menu">
+              {onComplete&&<button type="button" onClick={onEdit}>Редактировать</button>}
+              {onNoShow&&<button type="button" onClick={onNoShow}>Не пришёл</button>}
               <button
                 type="button"
                 onClick={() => {

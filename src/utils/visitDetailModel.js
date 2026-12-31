@@ -58,7 +58,9 @@ export function resolveVisitDetail({record, source, calendarEntries = [], visits
   return {entry,calendar:linkedCalendar,journal:linkedJournal,client,displayStatus,serviceName,endTime,employeeEarnings,conflicting};
 }
 
+export const isExplicitUnpaidVisit = entry => entry?.manualCompletion===true && Number(entry.debt)>0 && entry.paidAmount!=='' && entry.paidAmount!=null && Number(entry.paidAmount)===0;
 export const hasUnknownVisitPayment = entry => {
+  if(isExplicitUnpaidVisit(entry))return false;
   const name = String(entry?.payment ?? "").trim().toLowerCase();
   return !name || ["не указано","не указана","не определено","unknown","—"].includes(name);
 };

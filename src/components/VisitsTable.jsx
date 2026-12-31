@@ -548,7 +548,7 @@ function VisitsTable({
                         <span className="payments-service-name">{visit.service || "Услуга"}</span>
                         {visit.isPlanned ? (
                           <Badge className="payments-planned-badge" variant="success">
-                            Записан
+                            {JOURNAL_STATUS[visit.displayStatus]||"Записан"}
                           </Badge>
                         ) : null}
                       </div>

@@ -1,5 +1,5 @@
 import {toDisplayDate} from "./formatters.jsx";
-import {getCalendarVisitDisplayStatus, isCalendarVisitPlanned} from "./calendarVisitStatus.js";
+import {getCalendarVisitDisplayStatus} from "./calendarVisitStatus.js";
 import {toVisitNumber} from "./visits.jsx";
 
 export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = [], suppliedNow = new Date()) => {
@@ -15,14 +15,14 @@ export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = 
   );
 
   const normalizeCalendarEntryRow = (entry) => {
-    const isPlanned = isCalendarVisitPlanned(entry, now);
+    const isPlanned = !["completed","cancelled","no_show"].includes(entry.status);
 
     return {
       ...entry,
       id: `calendar-${entry.id}`,
       calendarEntryId: entry.id,
       date: toDisplayDate(entry.date),
-      status: isPlanned ? entry.status : "completed",
+      status: entry.status || "scheduled",
       displayStatus: getCalendarVisitDisplayStatus(entry, now),
       extra: toVisitNumber(entry.extra),
       tip: toVisitNumber(entry.tip),
@@ -46,6 +46,7 @@ export const buildPaymentRows = (calendarEntries, visits, clientPackagesOrNow = 
       return visit;
     }
 
+    if (visit.manualCompletion === true) return {...visit, date:toDisplayDate(entry.date), displayStatus:getCalendarVisitDisplayStatus(entry,now), profileClientId:hasValue(entry.clientId)&&hasValue(visit.clientId)&&String(entry.clientId)!==String(visit.clientId)?null:(entry.clientId||visit.clientId)};
     return {
       ...visit,
       date: toDisplayDate(entry.date),

@@ -10,6 +10,7 @@ import ClientPackageForm from "./ClientPackageForm.jsx";
 import CertificateForm from "./CertificateForm.jsx";
 import MessageTemplateForm from "./MessageTemplateForm.jsx";
 import CalendarEntryForm from "./CalendarEntryForm.jsx";
+import VisitCompletionForm from "./VisitCompletionForm.jsx";
 import WaitlistForm from "./WaitlistForm.jsx";
 import TaskForm from "./TaskForm.jsx";
 import SupplyForm from "./SupplyForm.jsx";
@@ -288,14 +289,14 @@ export default function AppModals({
         isOpen={calendarEntryModalOpen}
         labelledBy="calendar-entry-modal-title"
         title={
-          editingJournalVisit
+          calendarEntryDefaults.manualCompletion ? "Расчёт визита" : editingJournalVisit
             ? "Редактировать визит"
             : editingCalendarEntry
               ? "Редактировать запись"
               : "Добавить в календарь"
         }
         onClose={onCloseCalendarEntryModal}>
-        <CalendarEntryForm
+        {calendarEntryDefaults.manualCompletion && editingCalendarEntry ? <VisitCompletionForm entry={editingCalendarEntry} clients={clientProfiles} clientPackages={clientPackages} certificates={certificates} onSubmit={onCalendarEntrySubmit}/> : <CalendarEntryForm
           calendarEntries={calendarEntries}
           certificates={calendarEntryDefaults.waitlistEntryId ? certificates.filter((item) => [item.clientId, item.recipientId].some((id) => id != null && String(id) === String(calendarEntryDefaults.clientId))) : certificates}
           clientPackages={calendarEntryDefaults.waitlistEntryId ? clientPackages.filter((item) => item.clientId != null && String(item.clientId) === String(calendarEntryDefaults.clientId)) : clientPackages}
@@ -319,7 +320,7 @@ export default function AppModals({
           visits={paymentRows}
           onCreateClient={onCreateCalendarClient}
           onSubmit={onCalendarEntrySubmit}
-        />
+        />}
       </FormModalShell>
 
       <FormModalShell
@@ -372,7 +373,7 @@ export default function AppModals({
             : pendingCalendarAction?.type === "move"
               ? "Перенести"
               : pendingCalendarAction?.type === "cancel_status"
-                ? "Отменить визит"
+                ? pendingCalendarAction.status==="no_show"?"Не пришёл":"Отменить визит"
                 : "Редактировать"
         }
         message={
@@ -381,7 +382,7 @@ export default function AppModals({
             : pendingCalendarAction?.type === "move"
               ? `Вы действительно хотите перенести запись клиента ${pendingCalendarAction.entry?.client} к мастеру ${pendingCalendarAction.nextPosition?.masterName || pendingCalendarAction.nextPosition?.master} на ${pendingCalendarAction.nextPosition?.time}?`
               : pendingCalendarAction?.type === "cancel_status"
-                ? `Вы уверены, что хотите отменить визит клиента ${pendingCalendarAction.entry?.client}? Мастер получит уведомление в Telegram.`
+                ? pendingCalendarAction.status==="no_show"?"Отметить неявку без проведения оплаты и начислений?":`Вы уверены, что хотите отменить визит клиента ${pendingCalendarAction.entry?.client}?`
                 : "Открыть форму и изменить данные записи?"
         }
         open={Boolean(pendingCalendarAction)}
@@ -391,7 +392,7 @@ export default function AppModals({
             : pendingCalendarAction?.type === "move"
               ? "Перенести запись?"
               : pendingCalendarAction?.type === "cancel_status"
-                ? "Отменить визит?"
+                ? pendingCalendarAction.status==="no_show"?"Клиент не пришёл?":"Отменить визит?"
                 : "Редактировать запись?"
         }
         onCancel={onCancelCalendarAction}

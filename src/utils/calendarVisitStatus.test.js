@@ -23,7 +23,7 @@ describe("calendarVisitStatus", () => {
     ).toBe(true);
   });
 
-  it("treats past same-day visit as completed", () => {
+  it("does not treat past same-day visit as completed", () => {
     const now = new Date("2026-06-11T15:00:00");
 
     expect(
@@ -31,7 +31,7 @@ describe("calendarVisitStatus", () => {
         {kind: "visit", status: "scheduled", date: "2026-06-11", time: "12:00", duration: 60},
         now,
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
