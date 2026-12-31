@@ -38,13 +38,13 @@ function Appointments({appointments, client, formatMoney, handleRepeatVisit,onOp
             <span className={`nuar-cp-status is-${statusTone(appointment.status)}`}>{shownStatus(appointment.status)}</span>
           </div>
         </div>
-        <IconButton
+        {handleRepeatVisit && <IconButton
           className="nuar-cp-repeat-icon relative z-10"
           icon="rotateCcw"
           variant="ghost"
           label={`Повторить визит ${appointment.date} ${appointment.time}`}
           onClick={() => handleRepeatVisit?.(client, appointment)}
-        />
+        />}
       </article>
     ))}
     {!appointments.length && <p className="nuar-cp-empty">Визитов в этой категории не найдено.</p>}
@@ -115,7 +115,7 @@ export default function MobileClientWorkspace({
             <h3>Последний визит</h3>
             <div className="nuar-cp-repeat">
               <div className="nuar-cp-overview-item"><strong>{latest.service}</strong><small>{latest.date} · {latest.master}</small></div>
-              <Button className="nuar-cp-text-action" leftIcon="rotateCcw" variant="ghost" onClick={() => handleRepeatVisit?.(client, latest)}>Повторить</Button>
+              {handleRepeatVisit && <Button className="nuar-cp-text-action" leftIcon="rotateCcw" variant="ghost" onClick={() => handleRepeatVisit?.(client, latest)}>Повторить</Button>}
             </div>
           </section>}
           <section className="nuar-cp-section">
@@ -204,10 +204,10 @@ export default function MobileClientWorkspace({
         </section>}
       </div>
 
-      <footer className="nuar-cp-footer">
-        <Button className="nuar-cp-add" leftIcon="calendarPlus" variant="primary" onClick={addVisit}>Новый визит</Button>
-        <Button className="nuar-cp-message" leftIcon="message" variant="ghost" onClick={() => onMessageClient?.(client)}>Написать</Button>
-      </footer>
+      {(onAddVisit || onMessageClient) && <footer className="nuar-cp-footer" style={!onAddVisit||!onMessageClient?{gridTemplateColumns:"minmax(0,1fr)"}:undefined}>
+        {onAddVisit && <Button className="nuar-cp-add" leftIcon="calendarPlus" variant="primary" onClick={addVisit}>Новый визит</Button>}
+        {onMessageClient && <Button className="nuar-cp-message" leftIcon="message" variant="ghost" onClick={() => onMessageClient(client)}>Написать</Button>}
+      </footer>}
     </div>
   );
 }

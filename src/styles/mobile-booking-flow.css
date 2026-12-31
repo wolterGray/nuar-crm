@@ -158,3 +158,122 @@
 @media (prefers-reduced-motion: reduce) {
   .calendar-mobile-disclosure > summary svg { transition: none; }
 }
+
+/* One booking flow on both layouts: client → service/master → slot, then
+   optional payment/notes. Details remain mounted for the form submission. */
+.employee-modal.calendar-entry-modal .fast-booking-form .calendar-service-field {
+  grid-column: 1 / -1;
+}
+.employee-modal.calendar-entry-modal .fast-booking-form .calendar-field-error.is-empty { display: none; }
+.employee-modal.calendar-entry-modal .fast-booking-form .calendar-repeat-template {
+  align-self: flex-start;
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  justify-content: flex-start;
+  text-align: left;
+}
+.fast-booking-form .calendar-mobile-disclosure {
+  flex: 0 0 auto;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-soft);
+  border-radius: 0;
+  background: transparent;
+}
+.fast-booking-form .calendar-mobile-disclosure > summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height: 46px;
+  gap: 12px;
+  padding: 8px 0;
+  cursor:pointer;
+  list-style:none;
+}
+.fast-booking-form .calendar-mobile-disclosure > summary::-webkit-details-marker {display:none;}
+.fast-booking-form .calendar-mobile-disclosure > summary > span { display:grid; gap:2px; min-width:0; }
+.fast-booking-form .calendar-mobile-disclosure > summary strong { color:var(--color-text); font-size:14px; font-weight:650; }
+.fast-booking-form .calendar-mobile-disclosure > summary small { color:var(--color-text-muted); font-size:12px; }
+.fast-booking-form .calendar-mobile-disclosure > summary svg { color:var(--color-text-muted); flex-shrink:0; }
+.fast-booking-form .calendar-mobile-disclosure[open] > summary svg { transform:rotate(180deg); }
+.fast-booking-form .calendar-mobile-disclosure-body { padding:0 0 10px; }
+.fast-booking-form .calendar-mobile-disclosure-body fieldset { border:0; background:transparent; padding:4px 0 0; }
+.fast-booking-form .calendar-mobile-disclosure-body legend { display:none; }
+.fast-booking-form .calendar-mobile-disclosure-body .calendar-note-field { min-width:0; }
+.fast-booking-form .calendar-mobile-total {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:12px; color:var(--color-text-muted); font-size:13px;
+}
+.fast-booking-form .calendar-mobile-total strong { color:var(--color-text); font-size:16px; font-weight:700; }
+
+@media (min-width:769px) {
+  .employee-modal.calendar-entry-modal .fast-booking-form {
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    gap:10px;
+  }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-form-section {
+    border:0;
+    border-bottom:1px solid var(--color-border-soft);
+    border-radius:0;
+    background:transparent;
+    padding:4px 0 12px;
+    min-width:0;
+  }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-form-section legend {
+    color:var(--color-text);
+    font-size:13px;
+    text-transform:none;
+    letter-spacing:0;
+    padding:0;
+    background:transparent;
+  }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-mobile-disclosure-body .calendar-form-section {border:0; padding:4px 0 0;}
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-time-grid {grid-template-columns:repeat(4,minmax(0,1fr));}
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-time-grid .calendar-service-field {grid-column:1/-1;}
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-form-actions {align-items:center;justify-content:space-between;}
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-form-actions .calendar-submit-button {margin-left:auto;}
+}
+@media (max-width:768px) {
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-mobile-fields { gap:8px; }
+  .mobile-sheet.calendar-entry-modal .fast-booking-form fieldset { padding:4px 0 10px; }
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-kind-switch { height:46px; min-height:46px; max-height:46px; }
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-kind-switch button { height:40px; min-height:40px; max-height:40px; }
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-mobile-disclosure-body fieldset {padding:4px 0 0;}
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-mobile-disclosure-body .calendar-extra-grid {gap:8px;}
+  .mobile-sheet.calendar-entry-modal .fast-booking-form .calendar-form-actions {padding-top:8px;}
+}
+.fast-booking-form .calendar-client-section > .grid:empty { display:none; }
+@media (min-width:769px) {
+  .employee-modal.calendar-entry-modal .fast-booking-form :is(.calendar-date-display-value,.calendar-time-display-value) { display:none; }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-client-field-label {
+    position:absolute;
+    width:1px;
+    height:1px;
+    clip-path:inset(50%);
+    overflow:hidden;
+    white-space:nowrap;
+  }
+}
+@media (min-width:769px) {
+  .employee-modal.calendar-entry-modal .fast-booking-form {
+    min-height:0;
+    overflow:hidden;
+    flex:1 1 auto;
+  }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-mobile-fields {
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    min-height:0;
+    flex:1 1 auto;
+    gap:10px;
+    overflow:auto;
+    padding:0 2px 6px;
+  }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-mobile-fields > * { flex-shrink:0; }
+  .employee-modal.calendar-entry-modal .fast-booking-form .calendar-form-actions { flex:0 0 auto; }
+}

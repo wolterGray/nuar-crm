@@ -1,3 +1,4 @@
+import {findBookingService, storedBookingServiceValue} from "./calendarBookingSelection.js";
 import {attachClientLink,findClientById,normalizeClientName} from "./clientLinks.js";
 import {computeCertificateRedemptionAmount} from "./certificates.js";
 import {toDisplayDate} from "./formatters.jsx";
@@ -34,9 +35,9 @@ export const buildCalendarEntryFromForm = (
   },
 ) => {
   const kind = form.get("kind");
-  const service = serviceCatalog.find(
-    (item) => String(item.id) === String(form.get("serviceId")),
-  );
+  const formServiceId=form.get("serviceId");
+  const sameService=kind==="visit"&&editingCalendarEntry&&String(formServiceId)===storedBookingServiceValue(editingCalendarEntry);
+  const service=findBookingService(serviceCatalog,formServiceId,editingCalendarEntry);
   const packageUsageId = Number(form.get("packageUsageId")) || "";
   const certificateUsageId = form.get("certificateUsageId") || "";
   const selectedCertificate = certificates.find(
@@ -59,14 +60,18 @@ export const buildCalendarEntryFromForm = (
   const isMixedPayment = payment === "Наличные + карта";
   const master = String(form.get("master") ?? "").trim();
   const secondaryMaster = String(form.get("secondaryMaster") ?? "").trim();
-  const isParallel = kind === "visit" && isParallelService(service);
-  const comboItems = kind === "visit" ? getServiceComboItems(service) : [];
-  const parallelParticipants = isParallel ? getParallelParticipantCount(service) : 1;
+  const unchangedSelection=Boolean(sameService&&master===editingCalendarEntry.master&&duration===Number(editingCalendarEntry.duration)&&secondaryMaster===String(editingCalendarEntry.secondaryMaster??editingCalendarEntry.parallelEmployees?.[1]?.name??""));
+  const retainedParallel=unchangedSelection&&(Boolean(editingCalendarEntry.secondaryMaster)||Number(editingCalendarEntry.parallelParticipants)>1||editingCalendarEntry.parallelEmployees?.length>1);
+  const isParallel = kind === "visit" && (retainedParallel||isParallelService(service));
+  const comboItems = kind === "visit" ? unchangedSelection&&Array.isArray(editingCalendarEntry.comboItems)?editingCalendarEntry.comboItems:getServiceComboItems(service) : [];
+  const parallelParticipants = isParallel ? retainedParallel?Math.max(2,Number(editingCalendarEntry.parallelParticipants)||editingCalendarEntry.parallelEmployees?.length||2):getParallelParticipantCount(service) : 1;
   const parallelParticipantPrices = isParallel
     ? getParallelParticipantPrices(service, duration)
     : [];
   const parallelEmployees =
-    isParallel
+    retainedParallel&&Array.isArray(editingCalendarEntry.parallelEmployees)
+      ? editingCalendarEntry.parallelEmployees
+      : isParallel
       ? [master, secondaryMaster]
           .filter(Boolean)
           .slice(0, parallelParticipants)
@@ -98,13 +103,13 @@ export const buildCalendarEntryFromForm = (
     title: kind === "visit" ? "" : String(form.get("title") ?? "").trim(),
     client: kind === "visit" ? form.get("client") : "",
     ...(kind === "visit" && clientId ? {clientId} : {}),
-    serviceId: kind === "visit" ? Number(form.get("serviceId")) : "",
-    service: kind === "visit" ? service?.name ?? "" : "",
+    serviceId: kind === "visit" ? sameService?editingCalendarEntry.serviceId??"":Number(formServiceId) : "",
+    service: kind === "visit" ? sameService?editingCalendarEntry.service??service?.name??"":service?.name??"" : "",
     comboItems,
     amount:
       kind === "visit"
         ? rawAmount === ""
-          ? toVisitNumber(serviceVariant?.price)
+          ? unchangedSelection&&String(editingCalendarEntry.amount??"").trim()==="" ? editingCalendarEntry.amount??"" : toVisitNumber(serviceVariant?.price)
           : toVisitNumber(rawAmount)
         : 0,
     payment,
@@ -156,7 +161,7 @@ export const buildCalendarEntryFromForm = (
         ? getCalendarServiceColor({
             kind,
             serviceId: form.get("serviceId"),
-            service: service?.name,
+            service: sameService?editingCalendarEntry.service??service?.name:service?.name,
             color: form.get("color"),
           })
         : form.get("color") || "#748091",

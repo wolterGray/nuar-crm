@@ -1,3 +1,4 @@
+import {bookingInitialMaster, bookingInitialPayment, chooseBookingDuration, getBookingDurationOptions, getEligibleBookingMasters, findBookingService, storedBookingServiceValue} from "../utils/calendarBookingSelection.js";
 import {getWaitlistUrgency} from "../utils/waitlist.js";
 import {BOOKING_CHANNELS, getBookingChannel, getSourceOptions} from "../utils/acquisitionSources.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
@@ -18,7 +19,6 @@ import {FieldLabel} from "./HintIcon.jsx";
 import {toVisitNumber} from "../utils/visits.jsx";
 import {formatMoney, getDaysSinceDisplayDate, toDisplayDate} from "../utils/formatters.jsx";
 import {Button, Input, Select, Textarea, AppIcon} from "./ui/index.js";
-import {useBreakpoint} from "../hooks/useBreakpoint.js";
 
 const DEFAULT_ENTRY_COLOR = "#748091";
 const fallbackColors = ["#4f8edc", "#8b6fd6", "#45a873", "#d78a42", "#c75b78"];
@@ -193,10 +193,7 @@ function CalendarEntryForm({
   onCreateClient,
   onSubmit,
 }) {
-  const {isMobile} = useBreakpoint();
-  const [clientTemplateApplied, setClientTemplateApplied] = useState(
-    Boolean(initialEntry),
-  );
+  const [clientTemplateApplied, setClientTemplateApplied] = useState(Boolean(initialEntry));
   const [creatingClient, setCreatingClient] = useState(false);
   const [pickedClientId,setPickedClientId] = useState(initialEntry?.clientId ?? selectedClientId ?? null);
   const [insightsNow] = useState(() => new Date());
@@ -220,7 +217,9 @@ function CalendarEntryForm({
     pricingTouchedRef.current = true;
   }, []);
   const defaultTime = initialEntry?.time ?? selectedTime ?? "10:00";
-  const defaultDuration = initialEntry?.duration ?? selectedDuration ?? 60;
+  const initialServiceValue=initialEntry?storedBookingServiceValue(initialEntry):selectedServiceId??"";
+  const defaultService=findBookingService(services,initialServiceValue,initialEntry);
+  const defaultDuration = initialEntry?.duration ?? selectedDuration ?? (defaultService?chooseBookingDuration(defaultService,60):60);
   const {
     control,
     formState: {errors},
@@ -236,12 +235,12 @@ function CalendarEntryForm({
       time: defaultTime,
       endTime: toTime(toMinutes(defaultTime) + Number(defaultDuration)),
       duration: String(defaultDuration),
-      master: initialEntry?.master ?? selectedMaster ?? employees[0]?.name ?? "",
+      master: bookingInitialMaster(employees, defaultService, initialEntry?.master ?? selectedMaster),
       secondaryMaster: initialEntry?.secondaryMaster ?? initialEntry?.parallelEmployees?.[1]?.name ?? "",
       title: initialEntry?.title ?? "",
-      serviceId: initialEntry?.serviceId ?? selectedServiceId ?? "",
+      serviceId: initialServiceValue,
       amount: initialEntry?.amount ?? selectedAmount ?? "",
-      payment: initialEntry?.payment ?? selectedPayment ?? "Наличные",
+      payment: bookingInitialPayment(initialEntry, selectedPayment),
       packageUsageId: initialEntry?.packageUsageId ?? "",
       certificateUsageId: initialEntry?.certificateUsageId ?? "",
       cashAmount: initialEntry?.cashAmount ?? "",
@@ -316,36 +315,27 @@ function CalendarEntryForm({
       "note",
     ],
   });
-  const service = services.find((item) => String(item.id) === String(serviceId));
+  const service = useMemo(()=>findBookingService(services,serviceId,initialEntry),[services,serviceId,initialEntry]);
   const selectedEmployee = useMemo(
     () => employees.find((employee) => employee.name === master) ?? null,
     [employees, master],
   );
   const availableServices = useMemo(() => {
-    if (kind !== "visit" || !selectedEmployee) {
-      return services;
-    }
-
-    const filtered = services.filter((item) =>
-      isServiceAssignedToEmployee(item, selectedEmployee),
-    );
-
-    const shouldKeepExistingEntryService =
-      initialEntry &&
-      String(service?.id) === String(initialEntry.serviceId) &&
-      master === initialEntry.master;
-
-    if (
-      shouldKeepExistingEntryService &&
-      service &&
-      !filtered.some((item) => String(item.id) === String(service.id))
-    ) {
-      return [...filtered, service];
-    }
-
-    return filtered;
-  }, [initialEntry, kind, master, selectedEmployee, service, services]);
-  const isParallelVisit = kind === "visit" && isParallelService(service);
+    const filtered=kind==="visit"&&selectedEmployee
+      ? services.filter(item=>isServiceAssignedToEmployee(item,selectedEmployee)) : services;
+    const keep=initialEntry&&String(service?.id)===storedBookingServiceValue(initialEntry)&&master===initialEntry.master;
+    return keep&&service&&!filtered.some(item=>String(item.id)===String(service.id))
+      ? [...filtered,service] : filtered;
+  }, [initialEntry,kind,master,selectedEmployee,service,services]);
+  const eligibleMasters = useMemo(()=>getEligibleBookingMasters(employees,kind==="visit"?service:null),[employees,kind,service]);
+  const keepLegacyDuration = Boolean(initialEntry && initialEntry.kind==="visit" && String(initialEntry.serviceId)===String(serviceId) && initialEntry.master===master);
+  const durationOptions = useMemo(()=>{
+    const valid=getBookingDurationOptions(service);
+    return keepLegacyDuration&&Number(initialEntry.duration)>=15&&!valid.includes(Number(initialEntry.duration))
+      ? [...valid,Number(initialEntry.duration)].sort((a,b)=>a-b) : valid;
+  },[service,keepLegacyDuration,initialEntry]);
+  const savedPair=Boolean(keepLegacyDuration&&Number(duration)===Number(initialEntry?.duration)&&(initialEntry?.secondaryMaster||initialEntry?.parallelEmployees?.length>1||Number(initialEntry?.parallelParticipants)>1));
+  const isParallelVisit = kind === "visit" && (savedPair||isParallelService(service));
   const serviceVariant = useMemo(
     () =>
       service?.variants?.find(
@@ -354,7 +344,7 @@ function CalendarEntryForm({
     [duration, service],
   );
   const visitPricing = useMemo(() => {
-    if (kind !== "visit" || !master || !date || !time || !serviceVariant?.price) {
+    if (kind !== "visit" || !selectedEmployee || !date || !time || serviceVariant?.price == null || !Number.isFinite(Number(serviceVariant.price))) {
       return null;
     }
 
@@ -365,39 +355,21 @@ function CalendarEntryForm({
       employee: selectedEmployee,
       time,
     });
-  }, [date, duration, kind, master, selectedEmployee, serviceVariant, time]);
-  useEffect(() => {
-    if (kind !== "visit" || !serviceId) {
-      return;
-    }
-
-    const isStillAvailable = availableServices.some(
-      (item) => String(item.id) === String(serviceId),
-    );
-
-    if (!isStillAvailable) {
-      allowAutoPricing();
-      setFormValue("serviceId", "", {shouldValidate: false});
-      setFormValue("amount", "", {shouldValidate: false});
-      setFormValue("paidAmount", "", {shouldValidate: false});
-    }
-  }, [allowAutoPricing, availableServices, kind, serviceId, setFormValue]);
+  }, [date, duration, kind, selectedEmployee, serviceVariant, time]);
+  // The chosen service and master are explicit. Do not clear an already
+  // prefilled request or historical record just because the catalogue changed.
   useEffect(() => {
     if (!isParallelVisit) {
-      if (secondaryMaster) {
-        setFormValue("secondaryMaster", "", {shouldValidate: false});
-      }
+      if (secondaryMaster) setFormValue("secondaryMaster","",{shouldValidate:false});
       return;
     }
-
-    if (!secondaryMaster || secondaryMaster === master) {
-      const fallbackMaster =
-        employees.find((employee) => employee.name !== master)?.name ?? "";
-      if (fallbackMaster && fallbackMaster !== secondaryMaster) {
-        setFormValue("secondaryMaster", fallbackMaster, {shouldValidate: false});
-      }
+    // Require two distinct eligible masters; a sole second candidate can be prefilled.
+    if(master&&(!secondaryMaster||secondaryMaster===master)){
+      const remaining=eligibleMasters.filter(employee=>employee.name!==master);
+      const next=!initialEntry&&remaining.length===1?remaining[0].name:"";
+      if(next!==secondaryMaster)setFormValue("secondaryMaster",next,{shouldValidate:false});
     }
-  }, [employees, isParallelVisit, master, secondaryMaster, setFormValue]);
+  }, [eligibleMasters,initialEntry,isParallelVisit,master,secondaryMaster,setFormValue]);
 
   useEffect(() => {
     if (kind !== "visit" || !visitPricing || pricingTouchedRef.current) {
@@ -423,9 +395,7 @@ function CalendarEntryForm({
     setFormValue("discount", nextDiscount, {shouldValidate: false});
   }, [amount, discount, kind, setFormValue, visitPricing]);
   const subtotalAmount = useMemo(() => {
-    const manualAmount = toVisitNumber(amount);
-
-    return manualAmount || visitPricing?.subtotal || 0;
+    return String(amount??"").trim()!=="" ? Math.max(0,toVisitNumber(amount)) : visitPricing?.subtotal ?? 0;
   }, [amount, visitPricing]);
   const discountPercent = useMemo(
     () => Math.max(0, Math.min(100, toVisitNumber(discount))),
@@ -508,73 +478,36 @@ function CalendarEntryForm({
   };
   const findPreviousVisit = (clientName) =>
     [...visits, ...calendarEntries]
-      .filter(
-        (visit) =>
-          visit.kind !== "reserved" &&
-          matchesClientRecord(visit, clients, clientName) &&
-          (!initialEntry || visit.id !== initialEntry.id),
-      )
-      .sort((first, second) => getVisitTimestamp(second) - getVisitTimestamp(first))[0];
-  const getAvailablePackagesForClient = (clientName) =>
-    clientPackages.filter(
-      (item) =>
-        matchesClientRecord(item, clients, clientName) &&
-        isRedeemableClientPackage(item, date),
-    );
-  const applyClientTemplate = (clientName) => {
-    const previousVisit = findPreviousVisit(clientName);
-
-    if (!previousVisit) {
-      setClientTemplateApplied(true);
-      return;
+      .filter(visit => visit.kind!=="reserved" && visit.recordType!=="operation" &&
+        matchesClientRecord(visit, clients, clientName) &&
+        ["completed",undefined,""].includes(visit.status) &&
+        getVisitTimestamp(visit)<insightsNow.getTime() &&
+        (!initialEntry || visit.id !== initialEntry.id))
+      .sort((first,second)=>getVisitTimestamp(second)-getVisitTimestamp(first))[0];
+  const getAvailablePackagesForClient = clientName =>
+    clientPackages.filter(item=>matchesClientRecord(item,clients,clientName)&&isRedeemableClientPackage(item,date));
+  const repeatVisit = !initialEntry&&!waitlistBooking&&currentProfile?findPreviousVisit(clientRef):null;
+  const repeatService = repeatVisit?findServiceByVisit(repeatVisit):null;
+  const repeatDuration = repeatVisit?getVisitDuration(repeatVisit):null;
+  const canRepeatTemplate=Boolean(repeatService&&availableServices.some(item=>String(item.id)===String(repeatService.id))&&getBookingDurationOptions(repeatService).includes(repeatDuration));
+  const updateBookingSelection=(nextService,nextDuration)=>{
+    if(!initialEntry)allowAutoPricing();
+    setFormValue("serviceId", nextService?.id??"");
+    setFormValue("duration", String(nextDuration||""));
+    if(nextDuration)setFormValue("endTime",toTime(toMinutes(time)+Number(nextDuration)));
+    if(!initialEntry){
+      const variant=nextService?.variants?.find(item=>Number(item.duration)===Number(nextDuration));
+      setFormValue("amount",variant?.price??"");
+      // A deliberately selected split/package/certificate or amount is not
+      // inherited from prior visits nor silently reset on service changes.
     }
-
-    const previousService = findServiceByVisit(previousVisit);
-    const nextDuration = getVisitDuration(previousVisit);
-    const nextVariant = previousService?.variants?.find(
-      (variant) => Number(variant.duration) === nextDuration,
-    );
-    const availablePackages = getAvailablePackagesForClient(clientName);
-    const previousPackage = availablePackages.find(
-      (item) => String(item.id) === String(previousVisit.packageUsageId),
-    );
-    const canUsePreviousPackagePayment =
-      previousVisit.payment === "Пакет" && availablePackages.length > 0;
-
-    setFormValue("serviceId", previousService?.id ?? previousVisit.serviceId ?? "");
-    setFormValue("duration", String(nextDuration));
-    setFormValue(
-      "amount",
-      previousVisit.amount === "" || previousVisit.amount === undefined
-        ? nextVariant?.price ?? ""
-        : previousVisit.amount,
-    );
-    setFormValue(
-      "payment",
-      canUsePreviousPackagePayment
-        ? "Пакет"
-        : previousVisit.payment === "Пакет"
-          ? "Наличные"
-          : previousVisit.payment || "Наличные",
-    );
-    setFormValue(
-      "packageUsageId",
-      canUsePreviousPackagePayment
-        ? previousPackage?.id ?? availablePackages[0]?.id ?? ""
-        : "",
-    );
-    setFormValue("commissionType", previousVisit.commissionType || "Без комиссии");
-    setFormValue("tip", previousVisit.tip ?? "");
-    setFormValue("extra", previousVisit.extra ?? "");
-    setFormValue("debt", "");
-    setFormValue("discount", previousVisit.discount ?? "");
-    setFormValue("note", previousVisit.note ?? "");
-    setFormValue("cashAmount", previousVisit.cashAmount ?? "");
-    setFormValue("cardAmount", previousVisit.cardAmount ?? "");
-    if (previousVisit.master) {
-      setFormValue("master", previousVisit.master);
-    }
-    skipInitialPricingRef.current = true;
+    const eligible=getEligibleBookingMasters(employees,nextService);
+    if(!master&&eligible.length===1)setFormValue("master",eligible[0].name);
+    // Never reassign an intentionally selected slot master automatically.
+  };
+  const applyClientTemplate = () => {
+    if(!canRepeatTemplate)return;
+    updateBookingSelection(repeatService,repeatDuration);
     setClientTemplateApplied(true);
   };
   const handleCreateClientClick = async () => {
@@ -593,7 +526,7 @@ function CalendarEntryForm({
       if (savedClient?.name) {
         setFormValue("client", savedClient.name, { shouldValidate: false });
         setPickedClientId(savedClient.id);
-        applyClientTemplate(savedClient);
+        setClientTemplateApplied(false);
       }
     } finally {
       setCreatingClient(false);
@@ -703,13 +636,6 @@ function CalendarEntryForm({
     waitlistBooking,
     visits,
   ]);
-  const durationOptions = useMemo(
-    () =>
-      [...new Set([30, 45, 60, 75, 90, 120, ...(service?.variants ?? []).map((variant) => Number(variant.duration))])]
-        .filter(Boolean)
-        .sort((first, second) => first - second),
-    [service],
-  );
   const getPlannedPackageLabel = (packageItem) =>
     getPackagePlannedProgressLabel(
       packageItem,
@@ -736,6 +662,25 @@ function CalendarEntryForm({
       if (waitlistBooking && getWaitlistUrgency({status: "active", preferredDate: values.date, preferredTimeFrom: values.time, payload: {source:"site-booking"}})?.rank === 0) {
         setError("time", {type:"manual", message:"Этот срок уже прошёл. Выберите новые дату и время."});
         return;
+      }
+      if(values.kind==="visit"){
+        const retainedHistoricalService=initialEntry&&storedBookingServiceValue(initialEntry)===String(values.serviceId)&&initialEntry.master===values.master;
+        if(!service||(!retainedHistoricalService&&(service.historical||!availableServices.some(item=>String(item.id)===String(values.serviceId))))){
+          setError("serviceId",{type:"manual",message:"Выберите доступную услугу для мастера."});return;
+        }
+        if(!retainedHistoricalService&&!eligibleMasters.some(employee=>employee.name===values.master)){
+          setError("master",{type:"manual",message:"Выберите мастера, который оказывает услугу."});return;
+        }
+        if(isParallelVisit){
+          const savedSecondary=initialEntry?.secondaryMaster??initialEntry?.parallelEmployees?.[1]?.name??"";
+          const retainedPair=retainedHistoricalService&&String(savedSecondary)===String(values.secondaryMaster)&&Boolean(savedSecondary)&&values.secondaryMaster!==values.master;
+          if(!retainedPair&&(!values.secondaryMaster||values.secondaryMaster===values.master||!eligibleMasters.some(employee=>employee.name===values.secondaryMaster))){
+            setError("secondaryMaster",{type:"manual",message:"Выберите второго мастера, который оказывает услугу."});return;
+          }
+        }
+        if(!durationOptions.includes(Number(values.duration))){
+          setError("duration",{type:"manual",message:"Выберите длительность из вариантов услуги."});return;
+        }
       }
       if (values.kind === "visit" && !waitlistBooking && !currentProfile && clients.filter(c=>normalizeClientName(c.name)===normalizeClientName(values.client)).length>1) {
         setError("client",{type:"manual",message:"Есть несколько клиентов с таким именем. Выберите нужную карточку из списка."});
@@ -804,7 +749,7 @@ function CalendarEntryForm({
                     const profile = findClientById(clients,event.target.clientId) ?? findClientByName(clients,nextClient);
                     setPickedClientId(profile?.id ?? null);
                     setClientTemplateApplied(false);
-                    if (profile) applyClientTemplate(profile);
+
                   }}
                 />
               )}
@@ -827,10 +772,10 @@ function CalendarEntryForm({
               </Button>
             </div>
           )}
-          {client && clientExists && clientTemplateApplied && !initialEntry && (
-            <p className="text-2xs font-token-error font-medium px-1">
-              Данные заполнены по предыдущему визиту клиента.
-            </p>
+          {canRepeatTemplate&&!serviceId&&!clientTemplateApplied&&(
+            <Button className="calendar-repeat-template" type="button" size="sm" variant="ghost" leftIcon="rotateCcw" onClick={applyClientTemplate}>
+              Повторить: {repeatService.name}, {repeatDuration} мин
+            </Button>
           )}
           {clientInsights && (
             <div className="grid grid-cols-2 gap-2 mt-1">
@@ -923,9 +868,93 @@ function CalendarEntryForm({
       )}
       <fieldset className="calendar-time-section calendar-form-section">
         <legend className="calendar-form-legend">
-          {kind === "visit" ? "Время и мастер" : "Время"}
+          {kind === "visit" ? "Запись" : "Время"}
         </legend>
         <div className="calendar-time-grid grid grid-cols-2 md:grid-cols-4 gap-3">
+          {kind==="visit"&&(
+              <label className="calendar-service-field calendar-form-field">
+                Услуга
+                <Select
+                  {...register("serviceId")}
+                  aria-invalid={Boolean(errors.serviceId)}
+                  value={serviceId}
+                  className="w-full"
+                  onChange={event=>{
+                    const next=findBookingService(services,event.target.value,initialEntry);
+                    updateBookingSelection(next,chooseBookingDuration(next,duration));
+                  }}
+                >
+                  <option value="">Выберите услугу</option>
+                  {availableServices.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </Select>
+                <FieldError message={errors.serviceId?.message} />
+              </label>
+          )}
+          {kind==="visit"&&(
+          <label className="calendar-master-field calendar-form-field">
+            Мастер
+            <Select
+              {...register("master")}
+              aria-invalid={Boolean(errors.master)}
+              value={master}
+              className="w-full"
+              onChange={(event) => setFormValue("master", event.target.value)}
+            >
+              <option value="">Выберите мастера</option>
+              {master&&!eligibleMasters.some(employee=>employee.name===master)&&<option value={master}>{master} (сохранён)</option>}
+              {eligibleMasters.map((employee) => (
+                <option key={employee.id}>{employee.name}</option>
+              ))}
+            </Select>
+            <FieldError message={errors.master?.message} />
+          </label>
+          )}
+          {kind === "visit" ? (
+            <label className="calendar-duration-field calendar-form-field">
+              Длительность
+              <Select
+                {...register("duration")}
+                aria-invalid={Boolean(errors.duration)}
+                value={service&&durationOptions.includes(Number(duration))?duration:""}
+                disabled={!service}
+                className="w-full"
+                onChange={event=>updateBookingSelection(service,event.target.value?Number(event.target.value):"")}
+              >
+                <option value="">{service?"Выберите длительность":"Сначала услуга"}</option>
+                {durationOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {value} мин
+                  </option>
+                ))}
+              </Select>
+              <FieldError message={errors.duration?.message} />
+            </label>
+          ) : null}
+          {isParallelVisit ? (
+            <label className="calendar-master-field calendar-form-field">
+              Второй мастер
+              <Select
+                {...register("secondaryMaster")}
+                value={secondaryMaster}
+                aria-invalid={Boolean(errors.secondaryMaster)}
+                className="w-full"
+                onChange={(event) => setFormValue("secondaryMaster", event.target.value)}
+              >
+                <option value="">Выберите мастера</option>
+                {secondaryMaster&&secondaryMaster!==master&&!eligibleMasters.some(employee=>employee.name===secondaryMaster)&&<option value={secondaryMaster}>{secondaryMaster} (сохранён)</option>}
+                {eligibleMasters
+                  .filter((employee) => employee.name !== master)
+                  .map((employee) => (
+                    <option key={employee.id}>{employee.name}</option>
+                  ))}
+              </Select>
+              <FieldError message={errors.secondaryMaster?.message}/>
+            </label>
+          ) : null}
           <label className="calendar-date-field calendar-form-field">
             Дата
             <span className="calendar-date-control">
@@ -966,38 +995,7 @@ function CalendarEntryForm({
             </span>
             <FieldError message={errors.time?.message} />
           </label>
-          {kind === "visit" ? (
-            <label className="calendar-duration-field calendar-form-field">
-              Длительность
-              <Select
-                {...register("duration")}
-                aria-invalid={Boolean(errors.duration)}
-                value={duration}
-                className="w-full"
-                onChange={(event) => {
-                  const nextDuration = Number(event.target.value);
-                  const nextVariant = service?.variants?.find(
-                    (variant) => Number(variant.duration) === nextDuration,
-                  );
-                  allowAutoPricing();
-                  setFormValue("duration", String(nextDuration));
-                  setFormValue("paidAmount", "");
-                  setFormValue("cashAmount", "");
-                  setFormValue("cardAmount", "");
-                  if (nextVariant) {
-                    setFormValue("amount", nextVariant.price);
-                  }
-                }}
-              >
-                {durationOptions.map((value) => (
-                  <option key={value} value={value}>
-                    {value} мин
-                  </option>
-                ))}
-              </Select>
-              <FieldError message={errors.duration?.message} />
-            </label>
-          ) : (
+          {kind!=="visit"&&(
             <label className="calendar-end-field calendar-form-field">
               Конец
               <span className="calendar-time-control">
@@ -1018,6 +1016,7 @@ function CalendarEntryForm({
               <FieldError message={errors.endTime?.message} />
             </label>
           )}
+          {kind!=="visit"&&(
           <label className="calendar-master-field calendar-form-field">
             Мастер
             <Select
@@ -1027,30 +1026,15 @@ function CalendarEntryForm({
               className="w-full"
               onChange={(event) => setFormValue("master", event.target.value)}
             >
-              {employees.map((employee) => (
+              <option value="">Выберите мастера</option>
+              {master&&!eligibleMasters.some(employee=>employee.name===master)&&<option value={master}>{master} (сохранён)</option>}
+              {eligibleMasters.map((employee) => (
                 <option key={employee.id}>{employee.name}</option>
               ))}
             </Select>
             <FieldError message={errors.master?.message} />
           </label>
-          {isParallelVisit ? (
-            <label className="calendar-master-field calendar-form-field">
-              Второй мастер
-              <Select
-                {...register("secondaryMaster")}
-                value={secondaryMaster}
-                className="w-full"
-                onChange={(event) => setFormValue("secondaryMaster", event.target.value)}
-              >
-                <option value="">Выберите мастера</option>
-                {employees
-                  .filter((employee) => employee.name !== master)
-                  .map((employee) => (
-                    <option key={employee.id}>{employee.name}</option>
-                  ))}
-              </Select>
-            </label>
-          ) : null}
+          )}
         </div>
       </fieldset>
 
@@ -1071,47 +1055,12 @@ function CalendarEntryForm({
         </>
       ) : (
         <>
+          <OptionalCalendarSection title="Оплата и источник" description={payment==="Не указано"?"Не указано · можно выбрать после визита":payment||"Выберите оплату"} initiallyOpen={Boolean(initialEntry&&initialEntry.payment&&initialEntry.payment!=="Не указано")||Boolean(selectedPayment&&selectedPayment!=="Не указано")} forceOpen={isSplitPayment||payment==="Пакет"||payment==="Сертификат"||Boolean(errors.payment||errors.cashAmount||errors.cardAmount||errors.packageUsageId||errors.certificateUsageId)}>
           <fieldset className="calendar-payment-section calendar-form-section">
-            <legend className="calendar-form-legend">Услуга и оплата</legend>
+            <legend className="calendar-form-legend">Оплата и источник</legend>
             <div className="calendar-payment-grid grid grid-cols-2 md:grid-cols-4 gap-3">
-              <label className="calendar-service-field calendar-form-field col-span-2">
-                Услуга
-                <Select
-                  {...register("serviceId")}
-                  aria-invalid={Boolean(errors.serviceId)}
-                  value={serviceId}
-                  className="w-full"
-                  onChange={(event) => {
-                    const nextService = services.find(
-                      (item) => String(item.id) === String(event.target.value),
-                    );
-                    const nextVariant =
-                      nextService?.variants?.find(
-                        (variant) => Number(variant.duration) === Number(duration),
-                      ) ?? nextService?.variants?.[0];
-                    allowAutoPricing();
-                    setFormValue("serviceId", event.target.value);
-                    if (nextVariant?.duration && Number(nextVariant.duration) !== Number(duration)) {
-                      setFormValue("duration", String(nextVariant.duration));
-                      setFormValue("endTime", toTime(toMinutes(time) + Number(nextVariant.duration)));
-                    }
-                    setFormValue("paidAmount", "");
-                    setFormValue("cashAmount", "");
-                    setFormValue("cardAmount", "");
-                    setFormValue("amount", nextVariant?.price ?? "");
-                  }}
-                >
-                  <option value="">Выберите услугу</option>
-                  {availableServices.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </Select>
-                <FieldError message={errors.serviceId?.message} />
-              </label>
               <label className="calendar-amount-field calendar-form-field">
-                <FieldLabel hint={quotedSitePrice ? "Сохранена цена из заявки. При смене услуги или длительности проверьте новую цену." : "Цена из прайса. Можно изменить вручную."}>Стоимость</FieldLabel>
+                <FieldLabel hint={quotedSitePrice ? "Сохранена цена из заявки. При смене услуги или длительности проверьте новую цену." : initialEntry ? "Сохранённая стоимость. При смене услуги или длительности проверьте её." : "Цена из прайса. Можно изменить вручную."}>Стоимость</FieldLabel>
                 <Input
                   {...register("amount")}
                   value={amount}
@@ -1175,12 +1124,14 @@ function CalendarEntryForm({
                     }
                   }}
                 >
+                  {payment&&!paymentMethods.includes(payment)&&<option value={payment}>{payment}</option>}
                   {[
+                    "Не указано",
                     "Наличные",
                     "Карта",
                     "Наличные + карта",
                     ...paymentMethods.filter(
-                      (method) => !["Наличные", "Карта", "Наличные + карта"].includes(method),
+                      (method) => !["Не указано","Наличные", "Карта", "Наличные + карта"].includes(method),
                     ),
                   ].map((method) => (
                     <option key={method}>{method}</option>
@@ -1266,8 +1217,9 @@ function CalendarEntryForm({
               )}
             </div>
           </fieldset>
+          </OptionalCalendarSection>
 
-          <OptionalCalendarSection mobile={isMobile} title="Дополнительные условия" description={extraSummary || "Скидка, доплата, чай, долг"} initiallyOpen={Boolean(initialEntry && [initialEntry.tip, initialEntry.extra, initialEntry.debt, initialEntry.discount].some(value => toVisitNumber(value) !== 0))}>
+          <OptionalCalendarSection title="Дополнительные условия" description={extraSummary || "Скидка, доплата, чай, долг"} initiallyOpen={Boolean(initialEntry && [initialEntry.tip, initialEntry.extra, initialEntry.debt, initialEntry.discount].some(value => toVisitNumber(value) !== 0))}>
           <fieldset className="calendar-extra-section calendar-form-section">
             <legend className="calendar-form-legend">Дополнительно</legend>
             <div className="calendar-extra-grid grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1367,7 +1319,7 @@ function CalendarEntryForm({
         </>
       )}
       {kind === "visit" && (
-        <OptionalCalendarSection mobile={isMobile} title="Комментарий" description={note ? "Есть заметка" : "При необходимости"} initiallyOpen={Boolean(initialEntry?.note || selectedNote)}>
+        <OptionalCalendarSection title="Комментарий" description={note ? "Есть заметка" : "При необходимости"} initiallyOpen={Boolean(initialEntry?.note || selectedNote)}>
         <label className="calendar-note-field calendar-form-field">
           Комментарий
           <Textarea
@@ -1384,12 +1336,12 @@ function CalendarEntryForm({
   );
 
   return (
-    <form className="calendar-entry-form" noValidate onSubmit={submitForm}>
-      {isMobile ? <div className="calendar-mobile-fields">{formFields}</div> : formFields}
+    <form className="calendar-entry-form fast-booking-form" noValidate onSubmit={submitForm}>
+      <div className="calendar-mobile-fields">{formFields}</div>
       <div className="calendar-form-actions">
-        {isMobile && kind === "visit" && service && visitPricing && !isPackagePayment ? (
-          <div className="calendar-mobile-total"><span>Расчётная сумма</span><strong>{formatMoney(chargedAmount)}</strong></div>
-        ) : null}
+        {kind==="visit"&&master&&service&&durationOptions.includes(Number(duration))&&(visitPricing||String(amount??"").trim()!=="")?(
+          <div className="calendar-mobile-total" aria-live="polite"><span>{isPackagePayment?"Оплата пакетом":initialEntry?.status==="completed"?"Сумма по визиту":"К оплате по записи"}</span><strong>{formatMoney(chargedAmount)}</strong></div>
+        ):null}
         <Button
           className="calendar-submit-button inline-flex items-center gap-1.5 min-h-[38px] px-5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all w-full md:w-auto justify-center"
           size="md"
@@ -1405,11 +1357,10 @@ function CalendarEntryForm({
 }
 
 // Keep the same mounted inputs and React Hook Form values whether expanded or not.
-function OptionalCalendarSection({mobile, title, description, initiallyOpen, children}) {
-  const [open, setOpen] = useState(initiallyOpen);
-  if (!mobile) return children;
+function OptionalCalendarSection({title, description, initiallyOpen,forceOpen=false, children}) {
+  const [open, setOpen] = useState(Boolean(initiallyOpen));
   return (
-    <details className="calendar-mobile-disclosure" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="calendar-mobile-disclosure" open={open||forceOpen} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary><span><strong>{title}</strong><small>{description}</small></span><AppIcon name="chevronDown" size="sm" /></summary>
       <div className="calendar-mobile-disclosure-body">{children}</div>
     </details>

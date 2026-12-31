@@ -1,3 +1,4 @@
+import {useVisitDetails} from "../useVisitDetails.js";
 import {getEntryMasters} from "../../utils/parallelVisits.js";
 import {getCalendarVisitDisplayStatus} from "../../utils/calendarVisitStatus.js";
 import {useMemo, useState} from "react";
@@ -183,6 +184,8 @@ function TodayMobile({
   setOpenVisitMenuId,
   setSelectedEmployees,
 }) {
+  const openVisitDetails = useVisitDetails();
+  const openVisit = (entry, trigger) => {if (!openVisitDetails?.(entry,{trigger})) onEditVisit?.(entry);};
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [slotsOpen, setSlotsOpen] = useState(false);
   const realToday = getInputDate();
@@ -238,7 +241,7 @@ function TodayMobile({
     if (item.type === "unclosed_visit" && item.entityId) {
       const entry = dashboard.unclosedPastVisits.find((visit) => visit.id === item.entityId);
       if (entry) {
-        onEditVisit?.(entry);
+        openVisit(entry);
         return;
       }
     }
@@ -423,7 +426,7 @@ function TodayMobile({
                       className={`tm-visit-card is-${status} ${isNextOrCurrent ? "is-next" : ""}`}
                       key={id}
                     >
-                      <button className="tm-visit-open" type="button" onClick={() => onEditVisit?.(entry)}>
+                      <button className="tm-visit-open" type="button" onClick={(event) => openVisit(entry,event.currentTarget)}>
                       <span className="tm-visit-time">
                         <strong>{entry.time}</strong>
                         <small>{getEndTime(entry)}</small>

@@ -10,7 +10,7 @@ const records=[
 const client={id:501,name:"Тестовый клиент",autoStatus:"Активный",phone:"+48 555 010 051",visitsCount:1,averageCheck:310,lastVisit:"19.12.2026",appointments:records,nextAppointment:records[0],upcomingVisitsCount:1,completedVisitsCount:1,totalIncome:310,hasDebt:false,activePackages:[],activeCertificates:[],packagesCount:0,note:"Тестовая заметка",hasNote:true};
 const render=(activeTab, overrides={})=>renderToStaticMarkup(createElement(MobileClientWorkspace,{
   client,activeTab,setActiveTab:()=>{},visitHistoryFilter:"all",setVisitHistoryFilter:()=>{},filteredAppointments:records,clientCommunications:[],
-  formatMoney:v=>v+" zł",formatInstagram:()=>null,formatAppointmentSummary:a=>a.date+" · "+a.time,...overrides,
+  onAddVisit:()=>{},onMessageClient:()=>{},handleRepeatVisit:()=>{},formatMoney:v=>v+" zł",formatInstagram:()=>null,formatAppointmentSummary:a=>a.date+" · "+a.time,...overrides,
 }));
 describe("Mobile client profile",()=>{
   it("keeps all six sections, exact profile actions and a completed repeat entry visible",()=>{
@@ -21,6 +21,12 @@ describe("Mobile client profile",()=>{
   it("labels the back action according to its origin without changing the default",()=>{
     expect(render("overview",{onClose:()=>{}})).toContain("Вернуться к клиентам");
     expect(render("overview",{onClose:()=>{},backLabel:"Вернуться к визитам"})).toContain("Вернуться к визитам");
+  });
+  it("does not expose unavailable profile actions",()=>{
+    const html=render("overview",{onAddVisit:undefined,onMessageClient:undefined,handleRepeatVisit:undefined});
+    expect(html).not.toContain("Новый визит");
+    expect(html).not.toContain("Написать");
+    expect(html).not.toContain("Повторить");
   });
   it("does not turn a future visit into actual payment history",()=>{
     const html=render("payments");

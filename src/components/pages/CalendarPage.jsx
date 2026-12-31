@@ -1,3 +1,4 @@
+import {useVisitDetails} from "../useVisitDetails.js";
 import {resolveCalendarTarget} from "../../utils/calendarDeepLink.js";
 import WaitlistDetailDrawer from "../WaitlistDetailDrawer.jsx";
 import {getCalendarPendingRequests} from "../../utils/calendarRequests.js";
@@ -287,6 +288,10 @@ function CalendarPage({
   const [openReminderMenuId, setOpenReminderMenuId] = useState(null);
   const [openCalendarPickerMenu, setOpenCalendarPickerMenu] = useState(null);
   const [viewedClientEntry, setViewedClientEntry] = useState(null);
+  const openVisitDetails = useVisitDetails();
+  const openClientEntry = (entry) => {
+    if (!isMobile || !openVisitDetails?.(entry)) setViewedClientEntry(entry);
+  };
   const [viewedReservedEntry, setViewedReservedEntry] = useState(null);
   const [requestId,setRequestId]=useState(null);
   const [dragPreview, setDragPreview] = useState(null);
@@ -1017,7 +1022,7 @@ return (
               onEdit={onEdit}
               onRemind={onRemind}
               onStatus={onStatus}
-              onViewClient={setViewedClientEntry}
+              onViewClient={openClientEntry}
               onViewReserved={setViewedReservedEntry}
             />
           </div>
@@ -1266,7 +1271,7 @@ return (
                             onOpen={(item) => {
                               if (item.restricted === true) return;
                               if (item.kind === "visit") {
-                                setViewedClientEntry(item);
+                                openClientEntry(item);
                                 return;
                               }
                               if (item.kind === "reserved") {
@@ -1584,7 +1589,7 @@ return (
                         size="sm"
                         title="Открыть карточку клиента"
                         variant="link"
-                        onClick={() => setViewedClientEntry(entry)}
+                        onClick={() => openClientEntry(entry)}
                       >
                         {entry.client}
                       </Button>
