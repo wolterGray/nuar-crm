@@ -1,4 +1,8 @@
-import {useMemo, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
+import {createPortal} from "react-dom";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
+import {useModalScrollLock} from "../hooks/useModalScrollLock.js";
+import {groupMobileTaskHistory} from "../utils/mobileTaskHistory.js";
 import {
   addDays,
   getTaskAreaId,
@@ -46,7 +50,14 @@ const getResultPreview = (entry) => {
   return entry.record.comment || "Результаты не заполнены";
 };
 
-function HistoryDetails({entry, onClose}) {
+function HistoryDetails({entry, onClose, isMobile}) {
+  useModalScrollLock(Boolean(entry)&&isMobile);
+  useEffect(()=>{
+    if(!entry||!isMobile)return undefined;
+    const escape=(event)=>{if(event.key==="Escape")onClose();};
+    window.addEventListener("keydown",escape);
+    return ()=>window.removeEventListener("keydown",escape);
+  },[entry,isMobile,onClose]);
   if (!entry) return null;
   const {date, record, task} = entry;
   const checklist = Array.isArray(record.checklist) ? record.checklist : [];
@@ -55,9 +66,9 @@ function HistoryDetails({entry, onClose}) {
   const extraResults = Object.entries(record.results ?? {}).filter(([id]) => !knownIds.has(id));
   const progress = getChecklistProgress(record);
 
-  return <div className="operations-history-drawer-layer">
+  const drawer=<div className={`operations-history-drawer-layer${isMobile?" nuar-history-sheet-layer":""}`}>
     <button aria-label="Закрыть историю" className="operations-history-backdrop" type="button" onClick={onClose} />
-    <aside className="operations-history-drawer" aria-label="История выполнения задачи">
+    <aside className="operations-history-drawer" aria-label="История выполнения задачи" role={isMobile?"dialog":undefined} aria-modal={isMobile?true:undefined}>
       <header>
         <div><span>{getTaskAreaLabel(task)}</span><h2>{task.title}</h2></div>
         <IconButton icon="x" label="Закрыть" variant="ghost" onClick={onClose} />
@@ -92,11 +103,16 @@ function HistoryDetails({entry, onClose}) {
           <p className="operations-history-comment">{record.comment || "Комментарий не оставлен."}</p>
         </section>
       </div>
+      {isMobile?<footer className="nuar-history-sheet-footer"><Button fullWidth variant="secondary" onClick={onClose}>Закрыть</Button></footer>:null}
     </aside>
   </div>;
+  return isMobile&&typeof document!=="undefined"?createPortal(drawer,document.querySelector(".crm-shell")??document.body):drawer;
 }
 
 export default function OperationsHistory({tasks, entries}) {
+  const {isMobile}=useBreakpoint();
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [expandedStats,setExpandedStats]=useState(false);
   const today = getWarsawTodayInput();
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState("30");
@@ -147,6 +163,55 @@ export default function OperationsHistory({tasks, entries}) {
     }
   };
 
+  const resetFilters=()=>{setQuery("");setArea("all");setStatus("all");applyPeriod("all");};
+  const filterCount=Number(status!=="all")+Number(area!=="all")+Number(period==="custom");
+  const groups=groupMobileTaskHistory(filtered);
+  if(isMobile)return <>
+    <section className="nuar-mobile-history" aria-label="История задач">
+      <div className="nuar-history-period" role="group" aria-label="Период истории">
+        {[["7","7 дней"],["30","30 дней"],["month","Месяц"],["all","Всё время"]].map(([id,label])=><button type="button" className={period===id?"is-active":""} aria-pressed={period===id} key={id} onClick={()=>applyPeriod(id)}>{label}</button>)}
+      </div>
+      <div className="nuar-history-summary">
+        <div><strong>{stats.completed}<small>/{stats.total}</small></strong><span>Выполнено</span></div>
+        <div><strong>{stats.actions.done}<small>/{stats.actions.total}</small></strong><span>Чек-листы</span></div>
+        <div><strong>{stats.skipped}</strong><span>Пропущено</span></div>
+      </div>
+      <Button className="nuar-history-progress" variant="ghost" aria-expanded={expandedStats} onClick={()=>setExpandedStats(value=>!value)}>
+        <span className="nuar-history-progress-content"><span>Прогресс</span><strong>{stats.progress}%</strong><AppIcon name={expandedStats?"chevronUp":"chevronDown"} size="sm"/></span>
+      </Button>
+      {expandedStats?<div className="nuar-history-explanation">Выполнено {stats.completed} из {stats.total} записей за выбранный период. Переносы не входят в расчёт прогресса.</div>:null}
+      <div className="nuar-history-search-row">
+        <div className="nuar-history-search"><AppIcon name="search" size="sm"/><Input type="search" aria-label="Поиск по истории" placeholder="Поиск по истории" value={query} onChange={(event)=>setQuery(event.target.value)}/>
+          {query?<IconButton icon="close" label="Очистить поиск" onClick={()=>setQuery("")}/>:null}
+        </div>
+        <IconButton className="nuar-history-filter" icon="sliders" label="Фильтры истории" badge={filterCount||undefined} aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(value=>!value)}/>
+      </div>
+      {filtersOpen?<div className="nuar-history-advanced">
+        <div className="nuar-history-dates">
+          <label><span>С</span><Input aria-label="Начало периода" type="date" value={dateFrom} onChange={(event)=>{setDateFrom(event.target.value);setPeriod("custom");}}/></label>
+          <label><span>По</span><Input aria-label="Конец периода" type="date" value={dateTo} onChange={(event)=>{setDateTo(event.target.value);setPeriod("custom");}}/></label>
+        </div>
+        <Select aria-label="Направление" value={area} onChange={(event)=>setArea(event.target.value)}><option value="all">Все направления</option>{areas.map(([id,label])=><option key={id} value={id}>{label}</option>)}</Select>
+        <Select aria-label="Статус" value={status} onChange={(event)=>setStatus(event.target.value)}><option value="all">Все статусы</option><option value="completed">Выполненные</option><option value="active">В работе</option><option value="cancelled">Пропущенные</option><option value="moved">Перенесённые</option></Select>
+        <Button variant="link" onClick={resetFilters}>Сбросить фильтры</Button>
+      </div>:filterCount>0?<div className="nuar-history-filter-info"><span>Активные фильтры: {filterCount}{period==="custom"?` · ${dateFrom} — ${dateTo}`:""}</span><Button variant="link" onClick={resetFilters}>Сбросить</Button></div>:null}
+      <div className="nuar-history-list">
+        {groups.map(({date,records})=><section className="nuar-history-group" key={date}>
+          <h3>{date===today?"Сегодня":formatDate(date)}<small>{records.length}</small></h3>
+          {records.map(entry=>{
+            const progress=getChecklistProgress(entry.record);
+            return <button className="nuar-history-row" key={`${entry.task.id}-${entry.date}`} type="button" onClick={()=>setSelected(entry)}>
+              <span className="nuar-history-row-copy"><strong>{entry.task.title}</strong><span>{getTaskAreaLabel(entry.task)}{progress.total?` · ${progress.done}/${progress.total} действий`:""}</span><small>{getResultPreview(entry)}</small></span>
+              <span className={`nuar-history-row-status is-${entry.record.status}`}><i aria-hidden="true"/>{STATUS_LABELS[entry.record.status]}</span>
+              <AppIcon name="chevronRight" size="sm"/>
+            </button>;
+          })}
+        </section>)}
+        {!groups.length?<div className="nuar-history-empty"><AppIcon name="clipboardCheck" size="lg"/><strong>Записей не найдено</strong><span>Измените период или фильтры.</span><Button variant="link" onClick={resetFilters}>Показать всю историю</Button></div>:null}
+      </div>
+    </section>
+    <HistoryDetails entry={selected} isMobile onClose={()=>setSelected(null)}/>
+  </>;
   return <>
     <section className="operations-history-page">
       <div className="operations-history-summary">
