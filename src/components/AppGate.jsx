@@ -18,6 +18,7 @@ export default function AppGate({
   handleResetPassword,
   handleUpdatePassword,
   initialRouteReady,
+  scheduleStartupStatus = "ready",
   notifications,
   passwordRecovery,
   resetToken,
@@ -61,22 +62,28 @@ export default function AppGate({
     );
   }
 
-  if (!authReady || (authSession && (!cloudHydrated || !initialRouteReady))) {
+  if (!authReady || (authSession && (!cloudHydrated || !initialRouteReady || scheduleStartupStatus !== "ready"))) {
     const hasCloudError = Boolean(authReady && authSession && cloudLoadError);
+    const hasScheduleError = Boolean(authReady && authSession && scheduleStartupStatus === "error");
+    const hasError = hasCloudError || hasScheduleError;
 
     return (
       <SystemScreen
-        actionLabel={hasCloudError ? "Повторить" : undefined}
+        actionLabel={hasError ? "Повторить" : undefined}
         message={
           hasCloudError
             ? cloudLoadError
-            : "Подключаем защищённую сессию и актуальные данные CRM."
+            : hasScheduleError
+              ? "Не удалось получить актуальное расписание. Проверьте подключение и повторите загрузку."
+              : scheduleStartupStatus === "loading" && authReady
+                ? "Получаем актуальные записи и рабочий график."
+                : "Подключаем защищённую сессию и актуальные данные CRM."
         }
-        mode={hasCloudError ? "error" : "loading"}
+        mode={hasError ? "error" : "loading"}
         settings={appSettings}
-        title={hasCloudError ? "Не удалось загрузить базу" : "Загружаем CRM"}
-        onAction={hasCloudError ? () => window.location.reload() : undefined}
-        onLogout={hasCloudError ? handleLogout : undefined}
+        title={hasCloudError ? "Не удалось загрузить базу" : hasScheduleError ? "Не удалось загрузить расписание" : "Загружаем CRM"}
+        onAction={hasError ? () => window.location.reload() : undefined}
+        onLogout={hasError ? handleLogout : undefined}
       />
     );
   }

@@ -71,6 +71,7 @@ import {openSupplyOrderUrl} from "./utils/supplyOrder.js";
 import {resolveColorTheme} from "./utils/colorTheme.js";
 import {buildClientSearchIndex} from "./utils/clientSearch.js";
 import {useCloudSync} from "./hooks/useCloudSync.js";
+import {useScheduleStartup} from "./hooks/useScheduleStartup.js";
 import {useCloudSaveActions} from "./hooks/useCloudSaveActions.js";
 import {useDataBackup} from "./hooks/useDataBackup.js";
 import {useEntityDelete} from "./hooks/useEntityDelete.js";
@@ -303,6 +304,8 @@ function App() {
     pushNotification,
   });
 
+  const {scheduleStartupStatus, reportScheduleResource} = useScheduleStartup(authSession?.user, activePage);
+
   useEffect(() => {
     if (!authSession?.user || !initialRouteReady || !isMobileViewport()) return undefined;
     return scheduleMobileRoutePreload({
@@ -391,12 +394,15 @@ function App() {
           return;
         }
 
-        setClientProfiles(Array.isArray(response?.data) ? response.data : []);
+        if (!Array.isArray(response?.data)) throw new Error("Ответ со списком клиентов неполный");
+        setClientProfiles(response.data);
+        reportScheduleResource("clients", true);
       } catch (error) {
         if (!active) {
           return;
         }
 
+        reportScheduleResource("clients", false);
         pushNotification({
           title: "Клиенты не загружены",
           message: error?.message || "Не удалось загрузить клиентов из backend",
@@ -410,7 +416,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [authSession, pushNotification]);
+  }, [authSession, pushNotification, reportScheduleResource]);
 
   useEffect(() => {
     if (!authSession) return undefined;
@@ -476,12 +482,17 @@ function App() {
         return false;
       }
 
-      const data = response?.data ?? {};
-      setCalendarEntries(Array.isArray(data.calendarEntries) ? data.calendarEntries : []);
-      setVisits(Array.isArray(data.visits) ? data.visits : []);
+      const data = response?.data;
+      if (!Array.isArray(data?.calendarEntries) || !Array.isArray(data?.visits)) {
+        throw new Error("Ответ с записями календаря неполный");
+      }
+      setCalendarEntries(data.calendarEntries);
+      setVisits(data.visits);
+      reportScheduleResource("visits", true);
       return true;
     } catch (error) {
       if (isCurrent()) {
+        reportScheduleResource("visits", false);
         pushNotification({
           title: "Визиты не загружены",
           message: error?.message || "Не удалось загрузить календарь из backend",
@@ -490,7 +501,7 @@ function App() {
       }
       return false;
     }
-  }, [authSession, pushNotification]);
+  }, [authSession, pushNotification, reportScheduleResource]);
 
   useEffect(() => {
     let active = true;
@@ -530,15 +541,15 @@ function App() {
           return;
         }
 
-        if (servicesResult.status === "fulfilled" && servicesResult.value) {
-          setServiceCatalog(
-            Array.isArray(servicesResult.value.data) ? servicesResult.value.data : [],
-          );
+        if (canViewCatalog) {
+          const loaded = servicesResult.status === "fulfilled" && Array.isArray(servicesResult.value?.data);
+          if (loaded) setServiceCatalog(servicesResult.value.data);
+          reportScheduleResource("services", loaded);
         }
-        if (employeesResult.status === "fulfilled" && employeesResult.value) {
-          setEmployees(
-            Array.isArray(employeesResult.value.data) ? employeesResult.value.data : [],
-          );
+        if (canFetchEmployees) {
+          const loaded = employeesResult.status === "fulfilled" && Array.isArray(employeesResult.value?.data);
+          if (loaded) setEmployees(employeesResult.value.data);
+          reportScheduleResource("employees", loaded);
         }
 
         const failed = [servicesResult, employeesResult].filter(
@@ -563,9 +574,10 @@ function App() {
     return () => {
       active = false;
     };
-  }, [authSession, pushNotification]);
+  }, [authSession, pushNotification, reportScheduleResource]);
 
-  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user)});
+  const reportWaitlistReady = useCallback(() => reportScheduleResource("requests", true), [reportScheduleResource]);
+  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user),onSnapshotReady:reportWaitlistReady});
 
   useEffect(() => {
     if (!authSession || !canViewPage("operations", authSession.user)) {
@@ -584,7 +596,12 @@ function App() {
 
         const data = response?.data ?? {};
         setTasks(Array.isArray(data.tasks) ? data.tasks : []);
-        if(Array.isArray(data.waitlistEntries))setWaitlistEntries(current=>reconcileWaitlistSnapshot(current,data.waitlistEntries,atStart));
+        if (Array.isArray(data.waitlistEntries)) {
+          setWaitlistEntries(current=>reconcileWaitlistSnapshot(current,data.waitlistEntries,atStart));
+          reportScheduleResource("requests", true);
+        } else {
+          reportScheduleResource("requests", false);
+        }
         setSupplies(Array.isArray(data.supplies) ? data.supplies : []);
         setMessageTemplates(
           Array.isArray(data.messageTemplates) ? data.messageTemplates : [],
@@ -597,6 +614,7 @@ function App() {
           return;
         }
 
+        reportScheduleResource("requests", false);
         pushNotification({
           title: "Операции не загружены",
           message: error?.message || "Не удалось загрузить операционный блок из backend",
@@ -610,7 +628,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [authSession, pushNotification, waitlistEntriesRef]);
+  }, [authSession, pushNotification, waitlistEntriesRef, reportScheduleResource]);
 
   useEffect(() => {
     if (!authSession) {
@@ -2282,6 +2300,7 @@ function App() {
       handleResetPassword={handleResetPassword}
       handleUpdatePassword={handleUpdatePassword}
       initialRouteReady={initialRouteReady}
+      scheduleStartupStatus={scheduleStartupStatus}
       notifications={notifications}
       passwordRecovery={passwordRecovery}
       resetToken={resetToken}>
