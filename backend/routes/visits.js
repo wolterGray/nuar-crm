@@ -5,6 +5,7 @@ const express = require('express');
 const router = express.Router();
 const {prisma} = require('../services/prismaClient');
 const {runSerializableTransaction} = require('../services/serializableTransaction');
+const {reconcileCalendarEarnings, removePendingCalendarEarnings, settledEarningEdit, accrueBeforeSettlement, attachCalendarEarningsToVisit} = require('../services/calendarEarningsService');
 const {
   assertAssetClient,
   assertNoActiveAssetUsage,
@@ -64,7 +65,8 @@ const {
 const {assertAssignedVisitPayload, recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {protectVisitContacts, visitResponse} = require('../utils/visitResponse');
-const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
+const {scopeVisitEarnings, pendingCalendarEarningsResponse} = require('../utils/employeeFinanceResponse');
+const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const {
   assertStandaloneVisitMutation,
   buildLinkedVisitCalendarUpdate,
@@ -276,6 +278,9 @@ const buildCalendarEntryData = (payload) => {
   delete storedPayload.allowConflict;
   delete storedPayload.expectedUpdatedAt;
   delete storedPayload.updatedAt;
+  delete storedPayload.pendingEmployeeEarnings;
+  delete storedPayload.employeeEarnings;
+  delete storedPayload.employeeEarning;
   const kind = cleanOptionalString(payload?.kind);
   const status = kind === 'visit'
     ? normalizeAppointmentStatus(payload?.status)
@@ -581,8 +586,16 @@ router.get('/visit-state', async (req, res) => {
       ? await resolveScopedEmployee(prisma, req.auth)
       : null;
 
-    let [calendarEntries, visits] = await Promise.all([
-      prisma.calendarEntry.findMany({ orderBy: [{ date: 'asc' }, { time: 'asc' }, { id: 'asc' }] }),
+    const payrollScope = getPayrollRecordScope(req.auth);
+    // Calendar and journal must be read from one snapshot so a concurrent
+    // settlement cannot make the same wage appear as pending AND settled.
+    let [calendarEntries, visits] = await prisma.$transaction([
+      prisma.calendarEntry.findMany({
+        orderBy: [{ date: 'asc' }, { time: 'asc' }, { id: 'asc' }],
+        ...(payrollScope ? {include:{employeeEarnings:{
+          where:{...payrollScope,visitId:null}, select:{id:true,employeeId:true,amount:true,employee:{select:{id:true,name:true}}},
+        }}} : {}),
+      }),
       prisma.visit.findMany({
         where: {
           OR: [
@@ -593,7 +606,7 @@ router.get('/visit-state', async (req, res) => {
         include: VISIT_WITH_EARNING_INCLUDE,
         orderBy: { createdAt: 'desc' },
       }),
-    ]);
+    ], {isolationLevel: 'RepeatableRead'});
 
     // If scoped to assigned visits only
     if (!canViewAll && canViewAssigned) {
@@ -611,7 +624,7 @@ router.get('/visit-state', async (req, res) => {
         calendarEntries: calendarEntries.map((entry) =>
           scopedEmployee && !recordBelongsToEmployee(entry, scopedEmployee)
             ? sanitizeCoworkerCalendarEntry(entry)
-            : protectVisitContacts(withStoredId(entry), req.auth),
+            : protectVisitContacts(pendingCalendarEarningsResponse(withStoredId(entry), req.auth), req.auth),
         ),
         visits: visits.map((v) =>
           sanitizeVisit(v, req.auth)
@@ -744,12 +757,17 @@ router.put('/calendar-entries/:id', async (req, res) => {
         ),
       });
 
+      if (!linkedVisit) await reconcileCalendarEarnings(tx, req, before, calendarEntry);
       if (calendarEntry.kind === 'visit' && linkedVisit) {
         const data = buildLinkedVisitCalendarUpdate(linkedVisit, calendarEntry);
         if (!(await matchesVisitClient(tx, getClientReference(linkedVisit), getClientReference(data)))) {
           await assertNoActiveAssetUsage(tx, linkedVisit);
         }
-        await assertVisitShiftOpen(tx, linkedVisit, {...linkedVisit, ...data});
+        const impactChanged = await assertVisitShiftOpen(tx, linkedVisit, {...linkedVisit, ...data});
+        const accrued = await settledEarningEdit(tx, before, calendarEntry, linkedVisit.id);
+        if (accrued.tracked && (impactChanged || accrued.changed)) {
+          throw Object.assign(new Error('Измените завершённый визит через карточку расчёта.'), {status:409});
+        }
         await tx.visit.update({where: {id: linkedVisit.id}, data});
       }
 
@@ -838,6 +856,7 @@ router.delete('/calendar-entries/:id', requirePermission(PERMISSIONS.CALENDAR_DE
         });
       }
 
+      if (!currentLinkedVisit) await removePendingCalendarEarnings(tx, req, currentEntry);
       const deletedEntry = await deleteWithVersion(tx.calendarEntry, {
         expectedUpdatedAt,
         id,
@@ -1416,6 +1435,7 @@ router.post('/visits/complete', async (req, res) => {
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
       validateManualCompletion(body,calendarEntry,visitPayload);
+      await accrueBeforeSettlement(tx, req, calendarEntry);
       if (usesPackage || usesCertificate) await syncVisitPaymentClient(tx, calendarEntry, visitPayload);
       useCalendarPaymentDate(visitPayload, calendarEntry.date ?? calendarEntry.payload?.date);
       await assertVisitShiftOpen(tx, existingVisit, buildVisitData(visitPayload));
@@ -1591,6 +1611,7 @@ router.post('/visits/complete', async (req, res) => {
             data: buildVisitData({ ...visitPayload, id: visit.id }),
           })
         : visit;
+      await attachCalendarEarningsToVisit(tx, req, calendarEntry, persistedVisit);
       await syncEmployeeEarningForCompletedVisit(tx, req, persistedVisit);
       const visitWithEarning = await tx.visit.findUnique({
         where: { id: persistedVisit.id },
@@ -1813,6 +1834,10 @@ router.post('/visits/update-completed', async (req, res) => {
       visitPayload.time = nextCalendarPayload.time;
       const visitData = buildVisitData(visitPayload);
       const financialChanged = await assertVisitShiftOpen(tx, visit, visitData);
+      const accrued = await settledEarningEdit(tx, calendarEntry, {
+        ...calendarEntry, date:nextCalendarPayload.date, time:nextCalendarPayload.time,
+        payload: {...nextCalendarPayload,...visitPayload},
+      }, visitId);
       const updateDebits = shouldUpdateVisitAssetDebits(visit, visitData, financialChanged);
       if (updateDebits && !financialChanged) {
         await assertPaymentDaysOpen(tx, [
@@ -2041,7 +2066,9 @@ router.post('/visits/update-completed', async (req, res) => {
         payload: visitPayload,
         data: visitData,
       });
-      if (financialChanged) await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit);
+      if (financialChanged || accrued.changed) await syncEmployeeEarningForCompletedVisit(tx, req, updatedVisit, {
+        resetCalendarPairBasis: accrued.changed && accrued.pairBasisChanged,
+      });
       const visitWithEarning = await tx.visit.findUnique({
         where: { id: visitId },
         include: VISIT_WITH_EARNING_INCLUDE,

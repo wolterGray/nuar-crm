@@ -496,3 +496,25 @@ it("shows expenses as outgoing journal amounts rather than receipts", async () =
   expect(stats.expenses).toBe(125.5);
   expect(stats.netProfit).toBe(-125.5);
 });
+
+it("pending server payroll is a cost without receipt and is replaced by settled payroll, never counted twice", () => {
+  const entry = {
+    id: 700, kind:"visit", date:"2026-12-31",time:"16:00",duration:60,status:"scheduled",
+    service:"Massage",master:"Master",amount:200,
+    pendingEmployeeEarnings:[{id:800,employeeId:9,amount:"80"}],
+  };
+  const common = {startDate:"2026-12-31",endDate:"2026-12-31",now:new Date("2026-12-31T18:00:00Z")};
+  const pending = buildFinanceStats({...common,visits:[],calendarEntries:[entry]});
+  expect(pending.receivedRevenue).toBe(0);
+  expect(pending.employeePayouts).toBe(80);
+  expect(pending.pendingEmployeePayouts).toBe(80);
+  expect(pending.netProfit).toBe(-80);
+  const settled = buildFinanceStats({...common,calendarEntries:[entry],visits:[{
+    id:701,calendarEntryId:700,date:entry.date,status:"completed",master:"Master",service:"Massage",
+    amount:200,paidAmount:120,payment:"Наличные",employeeEarnings:[{id:800,employeeId:9,amount:"80"}],
+  }]});
+  expect(settled.receivedRevenue).toBe(120);
+  expect(settled.employeePayouts).toBe(80);
+  expect(settled.pendingEmployeePayouts).toBe(0);
+  expect(settled.netProfit).toBe(40);
+});

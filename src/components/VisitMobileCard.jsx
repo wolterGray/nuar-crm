@@ -1,4 +1,5 @@
 import {findClientById,findClientByName,resolveClientName} from "../utils/clientLinks.js";
+import {getBookingChannel} from "../utils/acquisitionSources.js";
 import { formatMoney } from "../utils/formatters.jsx";
 import { getVisitDebt, getVisitTransactionTotal } from "../utils/visits.jsx";
 import { useBreakpoint } from "../hooks/useBreakpoint.js";
@@ -73,6 +74,8 @@ function VisitMobileCard({
 }) {
   const { isMobile } = useBreakpoint();
   const isRestricted = visit.restricted === true;
+  const isBoost = !isRestricted && visit.kind !== "reserved" && visit.recordType !== "operation" && getBookingChannel(visit) === "Booksy Boost";
+  const boostBadge = isBoost ? <Badge className="gap-1 shrink-0" size="sm" variant="neutral"><AppIcon name="rocket" size="xs" />Boost</Badge> : null;
   const useCompactMenu = Boolean(setOpenMenuId && onEdit && onDelete) && isMobile;
   const debt = getVisitDebt(visit);
   const amount = formatMoney(getVisitTransactionTotal(visit));
@@ -159,6 +162,7 @@ function VisitMobileCard({
             {visit.master}
           </span>
         ) : null}
+        {boostBadge}
         <span className={`visit-mobile-badge ${paymentTone}`}>
           {paymentLabel}
         </span>
@@ -201,6 +205,7 @@ function VisitMobileCard({
             {status}
           </span>
         ) : null}
+        {boostBadge}
         <span className={`visit-mobile-badge ${paymentTone}`}>
           {paymentLabel}
         </span>

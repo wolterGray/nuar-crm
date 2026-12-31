@@ -63,3 +63,17 @@ describe("calendar client identity", () => {
     }
   });
 });
+
+describe("Booksy Boost visibility", () => {
+  it.each([{bookingChannel:"Booksy Boost"}, {commissionType:"Booksy 45%"}])("makes recorded Boost visible in both calendar views (%j)", (source) => {
+    const boost = {...entry, ...source};
+    expect(renderCalendar([boost])).toContain('aria-label="Booksy Boost"');
+    expect(renderDayList([boost])).toContain(">Boost</span>");
+  });
+  it("does not label ordinary Booksy or restricted visits as Boost", () => {
+    for (const visit of [{...entry, bookingChannel:"Booksy"}, {...entry, restricted:true, bookingChannel:"Booksy Boost"}]) {
+      expect(renderCalendar([visit])).not.toContain('aria-label="Booksy Boost"');
+      expect(renderDayList([visit])).not.toContain(">Boost</span>");
+    }
+  });
+});

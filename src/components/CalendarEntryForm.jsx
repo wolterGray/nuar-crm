@@ -9,6 +9,8 @@ import {getUpcomingBirthday} from "../utils/clientAlerts.js";
 import {isRedeemableClientPackage} from "../utils/clientPackages.js";
 import {getActiveCertificatesForClient} from "../utils/certificates.js";
 import ClientAutocomplete from "./ClientAutocomplete.jsx";
+import {getInlineBookingClient, isBookingPhoneQuery, matchesBookingClientLookup, normalizeBookingClientQuery} from "../utils/bookingClientLookup.js";
+import {findClientDuplicateCandidates} from "../utils/clientDuplicates.js";
 import {paymentMethods} from "../constants/paymentMethods.js";
 import {matchesClientRecord,findClientById,findClientByName,normalizeClientName} from "../utils/clientLinks.js";
 import {getPackagePlannedProgressLabel} from "../utils/packages.jsx";
@@ -37,25 +39,6 @@ const toCompactDate = (value) => {
 };
 const toCompactTime = (value) => String(value ?? "").slice(0, 5) || "--:--";
 const optionalMoneyField = z.union([z.string(), z.number(), z.literal("")]).optional();
-const normalizeClientLookup = (value) =>
-  String(value ?? "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-
-const getClientLookupText = (client) => {
-  if (typeof client === "string") return normalizeClientLookup(client);
-  if (!client || typeof client !== "object") return "";
-
-  return normalizeClientLookup([
-    client.name,
-    client.client,
-    client.displayName,
-    client.phone,
-    client.smsName,
-  ].filter(Boolean).join(" "));
-};
-
 const calendarEntrySchema = z
   .object({
     kind: z.enum(["visit", "reserved"]),
@@ -195,6 +178,10 @@ function CalendarEntryForm({
 }) {
   const [clientTemplateApplied, setClientTemplateApplied] = useState(Boolean(initialEntry));
   const [creatingClient, setCreatingClient] = useState(false);
+  const [newClientName, setNewClientName] = useState("");
+  const [newClientPhone, setNewClientPhone] = useState("");
+  const [newClientError, setNewClientError] = useState("");
+  const creatingClientRef = useRef(false);
   const [pickedClientId,setPickedClientId] = useState(initialEntry?.clientId ?? selectedClientId ?? null);
   const [insightsNow] = useState(() => new Date());
   const quotedSitePrice = waitlistBooking && selectedBookingChannel === "Сайт" && Number(selectedAmount) > 0;
@@ -429,25 +416,21 @@ function CalendarEntryForm({
 
     return Math.max(0, autoFinalPrice - chargedAmount);
   }, [autoFinalPrice, chargedAmount, paidAmount]);
-  const clientQuery = normalizeClientLookup(client);
+  const clientQuery = normalizeBookingClientQuery(client);
   const pickedProfile = findClientById(clients,pickedClientId);
   const currentProfile = pickedProfile && normalizeClientName(pickedProfile.name)===normalizeClientName(client)
     ? pickedProfile : findClientByName(clients,client);
   const clientRef = currentProfile ?? client;
   const clientMatches = useMemo(() => {
     if (!clientQuery) return [];
-    return clients.filter((item) => getClientLookupText(item).includes(clientQuery));
+    return clients.filter((item) => matchesBookingClientLookup(item, clientQuery));
   }, [clientQuery, clients]);
-  const clientExists = useMemo(
-    () =>
-      Boolean(clientQuery) && clients.some(
-        (item) =>
-          normalizeClientLookup(item.name) === clientQuery ||
-          normalizeClientLookup(item.phone) === clientQuery ||
-          normalizeClientLookup(item.smsName) === clientQuery,
-      ),
-    [clientQuery, clients],
-  );
+  const clientExists = Boolean(currentProfile);
+  const phoneQuery = isBookingPhoneQuery(client);
+  const inlineClient = getInlineBookingClient({query: client, name: newClientName, phone: newClientPhone});
+  const showInlineClient = !waitlistBooking && Boolean(clientQuery) && !clientExists && clientMatches.length === 0;
+  const blockingInlineDuplicate = showInlineClient && !inlineClient.error && findClientDuplicateCandidates(clients, inlineClient)
+    .find((candidate) => candidate.isBlocking);
   const findServiceByVisit = (visit) =>
     services.find(
       (item) =>
@@ -511,24 +494,31 @@ function CalendarEntryForm({
     setClientTemplateApplied(true);
   };
   const handleCreateClientClick = async () => {
-    if (!onCreateClient || creatingClient) {
+    if (!onCreateClient || creatingClientRef.current) return;
+    if (inlineClient.error) {
+      setNewClientError(inlineClient.error);
       return;
     }
-
-    const nextClientName = String(client ?? "").trim();
-    if (!nextClientName) {
+    if (blockingInlineDuplicate) {
+      setNewClientError("Такой клиент уже есть. Найдите его по имени или телефону.");
       return;
     }
-
+    creatingClientRef.current = true;
     setCreatingClient(true);
+    setNewClientError("");
     try {
-      const savedClient = await onCreateClient(nextClientName);
-      if (savedClient?.name) {
+      const savedClient = await onCreateClient(inlineClient.name, inlineClient.phone);
+      if (savedClient?.name && savedClient.id != null) {
         setFormValue("client", savedClient.name, { shouldValidate: false });
         setPickedClientId(savedClient.id);
         setClientTemplateApplied(false);
+        setNewClientName("");
+        setNewClientPhone("");
+      } else {
+        setNewClientError("Не удалось добавить клиента. Проверьте данные и повторите попытку.");
       }
     } finally {
+      creatingClientRef.current = false;
       setCreatingClient(false);
     }
   };
@@ -664,6 +654,12 @@ function CalendarEntryForm({
         return;
       }
       if(values.kind==="visit"){
+        if (creatingClientRef.current) {
+          setError("client", {type:"manual", message:"Дождитесь сохранения клиента."}); return;
+        }
+        if (!waitlistBooking && !currentProfile && (phoneQuery || newClientPhone.trim() || newClientName.trim())) {
+          setError("client", {type:"manual", message:"Выберите клиента из списка или сначала добавьте его в базу."}); return;
+        }
         const retainedHistoricalService=initialEntry&&storedBookingServiceValue(initialEntry)===String(values.serviceId)&&initialEntry.master===values.master;
         if(!service||(!retainedHistoricalService&&(service.historical||!availableServices.some(item=>String(item.id)===String(values.serviceId))))){
           setError("serviceId",{type:"manual",message:"Выберите доступную услугу для мастера."});return;
@@ -739,6 +735,7 @@ function CalendarEntryForm({
                 <ClientAutocomplete
                   clients={clients}
                   distinguishClients
+                  disabled={creatingClient}
                   id="calendar-client-options"
                   name={field.name}
                   required
@@ -749,7 +746,11 @@ function CalendarEntryForm({
                     const profile = findClientById(clients,event.target.clientId) ?? findClientByName(clients,nextClient);
                     setPickedClientId(profile?.id ?? null);
                     setClientTemplateApplied(false);
-
+                    setNewClientError("");
+                    if (profile) {
+                      setNewClientName("");
+                      setNewClientPhone("");
+                    }
                   }}
                 />
               )}
@@ -758,16 +759,25 @@ function CalendarEntryForm({
           </label>
           <input type="hidden" name="clientId" value={waitlistBooking ? selectedClientId ?? "" : currentProfile?.id ?? ""}/>
           {waitlistBooking ? <p className="text-xs text-muted-foreground">Клиент связан с заявкой. После сохранения заявка станет обработанной.</p> : null}
-          {!waitlistBooking && client && !clientExists && clientMatches.length === 0 && (
-            <div className="flex items-center justify-between calendar-info-card calendar-info-card-error">
-              <span className="calendar-info-card-title">Такого клиента нет в базе.</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={creatingClient}
-                onClick={handleCreateClientClick}
-              >
+          {showInlineClient && (
+            <div className="flex flex-col gap-2 calendar-info-card">
+              <strong className="calendar-info-card-title">Новый клиент</strong>
+              {phoneQuery ? (
+                <label className="calendar-form-field">
+                  <span>Имя нового клиента</span>
+                  <Input value={newClientName} disabled={creatingClient} placeholder="Имя и фамилия" autoComplete="off"
+                    onChange={(event) => {setNewClientName(event.target.value); setNewClientError("");}} />
+                </label>
+              ) : (
+                <label className="calendar-form-field">
+                  <span>Телефон (необязательно)</span>
+                  <Input value={newClientPhone} disabled={creatingClient} type="tel" autoComplete="tel" placeholder="+48 000 000 000"
+                    onChange={(event) => {setNewClientPhone(event.target.value); setNewClientError("");}} />
+                </label>
+              )}
+              {blockingInlineDuplicate && <p className="calendar-info-card-text font-token-warning" role="status">Похожая карточка уже есть: {blockingInlineDuplicate.client.name} ({blockingInlineDuplicate.reasons.join(", ")}). Найдите её в списке клиентов.</p>}
+              <FieldError message={newClientError} />
+              <Button type="button" size="sm" variant="secondary" disabled={creatingClient || Boolean(blockingInlineDuplicate)} onClick={handleCreateClientClick}>
                 {creatingClient ? "Добавляем..." : "Добавить клиента"}
               </Button>
             </div>

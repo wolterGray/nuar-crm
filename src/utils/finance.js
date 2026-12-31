@@ -517,7 +517,21 @@ export const buildFinanceStats = ({
     0,
   );
   const payoutEstimates = completedAppointments.map((visit) => getVisitPayoutEstimate(visit, employees));
-  const employeePayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts;
+  // Server-confirmed pending payroll is a cost, not a received payment.
+  const settledCalendarIds = new Set(safeVisits.map((visit) => visit.calendarEntryId ?? visit.payload?.calendarEntryId)
+    .filter((id) => id != null).map(String));
+  const pendingEarningIds = new Set();
+  const pendingEmployeePayouts = safeCalendarEntries
+    .filter((entry) => entry.kind === "visit" && !isCancelledVisit(entry) &&
+      !entry.visitId && !settledCalendarIds.has(String(entry.id)) &&
+      isVisitInPeriod(entry, startDate, endDate) && (!master || entry.master === master))
+    .flatMap((entry) => Array.isArray(entry.pendingEmployeeEarnings) ? entry.pendingEmployeeEarnings : [])
+    .reduce((sum, earning) => {
+      if (!earning?.id || pendingEarningIds.has(earning.id) || !hasRecordedAmount(earning.amount)) return sum;
+      pendingEarningIds.add(earning.id);
+      return sum + Number(earning.amount);
+    }, 0);
+  const employeePayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts + pendingEmployeePayouts;
   const provisionalPayoutVisits = completedAppointments.filter((_, index) => payoutEstimates[index].provisional);
   const provisionalPayoutPackages = filteredPackages.filter((item) =>
     (item.master || Number(item.employeeId) > 0) && !hasRecordedAmount(item.recordedEmployeePayout));
@@ -710,6 +724,7 @@ export const buildFinanceStats = ({
     discountedRevenue,
     discounts,
     employeePayouts,
+    pendingEmployeePayouts,
     expenses,
     expenseOperations,
     extras,

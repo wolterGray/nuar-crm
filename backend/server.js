@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const {prisma: serverPrisma} = require('./services/prismaClient');
+const {startCalendarEarningsWorker, stopCalendarEarningsWorker, getCalendarEarningsWorkerStatus} = require('./services/calendarEarningsService');
 const {checkReadiness} = require('./services/readinessService');
 const {getBackupTopologyStatus} = require('./services/backupService');
 const {createFatalErrorHandler} = require('./services/processFailureService');
@@ -103,6 +104,7 @@ app.get('/ready', async (_req, res) => {
       )
       : undefined,
     getDataIntegrityWorkerStatus,
+    getCalendarEarningsWorkerStatus,
     getDataRetentionStatus,
     getWorkerStatus,
     prisma: serverPrisma,
@@ -180,6 +182,7 @@ const server = app.listen(PORT, () => {
   startNotificationWorker(serverPrisma);
   startDataRetentionWorker(serverPrisma);
   startDataIntegrityWorker(serverPrisma);
+  startCalendarEarningsWorker(serverPrisma);
 });
 
 let shuttingDown = false;
@@ -193,6 +196,7 @@ const shutdown = (signal, requestedExitCode = 0) => {
     stopNotificationWorker(),
     stopDataRetentionWorker(),
     stopDataIntegrityWorker(),
+    stopCalendarEarningsWorker(),
   ]);
 
   const forceExit = setTimeout(() => {

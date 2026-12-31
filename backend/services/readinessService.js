@@ -19,6 +19,7 @@ const workerCheck = (status, fallbackError) => {
 async function checkReadiness({
   getBackupStatus,
   getDataIntegrityWorkerStatus,
+  getCalendarEarningsWorkerStatus,
   getDataRetentionStatus,
   getWorkerStatus,
   prisma,
@@ -45,6 +46,10 @@ async function checkReadiness({
     ...(workerError ? {error: workerError} : {}),
   };
 
+  if (getCalendarEarningsWorkerStatus) {
+    const status = getCalendarEarningsWorkerStatus();
+    checks.calendarEarningsWorker = {...workerCheck(status,'Automatic payroll worker is inactive'), skipped:status.skipped ?? 0};
+  }
   if (getDataIntegrityWorkerStatus) {
     checks.dataIntegrityWorker = workerCheck(
       getDataIntegrityWorkerStatus(),
