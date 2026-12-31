@@ -1,30 +1,7 @@
 import {useMemo, useState} from "react";
 import {Button, Input} from "./ui/index.js";
 
-const getClientDisplayName = (client) => {
-  if (typeof client === "string") return client;
-  if (!client || typeof client !== "object") return "";
-  return client.name || client.client || client.displayName || "";
-};
-
-const normalizeClientSearch = (value) =>
-  String(value ?? "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-
-const getClientSearchText = (client) => {
-  if (typeof client === "string") return normalizeClientSearch(client);
-  if (!client || typeof client !== "object") return "";
-
-  return normalizeClientSearch([
-    client.name,
-    client.client,
-    client.displayName,
-    client.phone,
-    client.smsName,
-  ].filter(Boolean).join(" "));
-};
+import {getLookupClientName as getClientDisplayName, matchesBookingClientLookup, normalizeBookingClientQuery} from "../utils/bookingClientLookup.js";
 
 function ClientAutocomplete({
   clients,
@@ -53,21 +30,21 @@ function ClientAutocomplete({
       optionsByName.set(key, {
         name, key, clientId:distinguishClients ? client?.id : undefined,
         phone:distinguishClients ? client?.phone : undefined,
-        searchText: getClientSearchText(client),
+        profile: client,
       });
     });
     return [...optionsByName.values()];
   }, [clients,distinguishClients]);
 
   const visibleClients = useMemo(() => {
-    const query = normalizeClientSearch(displayValue);
+    const query = normalizeBookingClientQuery(displayValue);
 
     if (!query) {
       return clientOptions.slice(0, 8);
     }
 
     return clientOptions
-      .filter((client) => client.searchText.includes(query))
+      .filter((client) => matchesBookingClientLookup(client.profile, query))
       .slice(0, 8);
   }, [clientOptions, displayValue]);
 
@@ -176,10 +153,10 @@ function ClientAutocomplete({
               key={client.key}
               size="sm"
               variant="ghost"
-              onMouseDown={(event) => {
-                event.preventDefault();
-                selectClient(client);
-              }}
+              // Keep focus while tapping/clicking a candidate, but let the
+              // click (including keyboard activation) commit the selection.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => selectClient(client)}
               type="button">
               {client.name}{distinguishClients && client.clientId != null ? ` · ${client.phone ? client.phone+" · " : ""}№${client.clientId}` : ""}
             </Button>

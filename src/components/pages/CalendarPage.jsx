@@ -1,4 +1,5 @@
 import {canCloseVisit} from "../../utils/visitCompletion.js";
+import {getBookingChannel} from "../../utils/acquisitionSources.js";
 import {useVisitDetails} from "../useVisitDetails.js";
 import {resolveCalendarTarget} from "../../utils/calendarDeepLink.js";
 import WaitlistDetailDrawer from "../WaitlistDetailDrawer.jsx";
@@ -1290,9 +1291,8 @@ return (
                               top,
                             }}
                           >
-                            {entry.kind === "visit" &&
-                              entry.commissionType === "Booksy 45%" && (
-                                <span className="nuar-calendar-booksy-badge absolute top-1.5 right-6 inline-flex w-4 h-4 items-center justify-center rounded-full pointer-events-none z-10">
+                            {entry.kind === "visit" && entry.restricted !== true && getBookingChannel(entry) === "Booksy Boost" && (
+                                <span role="img" aria-label="Booksy Boost" title="Booksy Boost" className="nuar-calendar-booksy-badge absolute top-1.5 right-6 inline-flex w-4 h-4 items-center justify-center rounded-full pointer-events-none z-10">
                                   <AppIcon name="rocket" size="xs" strokeWidth={2.4} />
                                 </span>
                               )}

@@ -334,6 +334,7 @@ model CalendarEntry {
   payload   Json
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  employeeEarnings EmployeeEarning[]
 }
 
 model Task {
@@ -593,6 +594,7 @@ model EmployeeEarning {
   employeeId        Int
   visitId           Int?
   clientPackageId   Int?     @unique
+  calendarEntryId   Int?
   sourceType        String   @default("VISIT")
   actualPrice       Decimal
   commissionPercent Decimal
@@ -603,9 +605,11 @@ model EmployeeEarning {
 
   employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   visit         Visit?          @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  calendarEntry CalendarEntry? @relation(fields: [calendarEntryId], references: [id], onDelete: Restrict)
   clientPackage ClientPackage?  @relation(fields: [clientPackageId], references: [id], onDelete: Restrict)
   payout        EmployeePayout? @relation(fields: [payoutId], references: [id], onDelete: Restrict)
 
+  @@unique([calendarEntryId, employeeId])
   @@index([employeeId, createdAt])
   @@index([visitId])
   @@index([payoutId])

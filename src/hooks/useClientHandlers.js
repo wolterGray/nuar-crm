@@ -21,7 +21,8 @@ import {
   deleteClientPackage,
   updateClientPackage,
 } from "../api/financial.js";
-import {findClientDuplicateCandidates} from "../utils/clientDuplicates.js";
+import {findClientDuplicateCandidates, normalizeClientPhone} from "../utils/clientDuplicates.js";
+import {getInlineBookingClient} from "../utils/bookingClientLookup.js";
 
 export function useClientHandlers({
   clientProfiles,
@@ -43,6 +44,7 @@ export function useClientHandlers({
   setVisits,
 }) {
   const clientSubmitInFlightRef = useRef(false);
+  const calendarClientSubmitInFlightRef = useRef(false);
   const openCreateClient = useCallback(
     (prefill = {}) => {
       setEditingClient(
@@ -304,35 +306,33 @@ export function useClientHandlers({
   );
 
   const addCalendarFormClient = useCallback(
-    async (name) => {
-      const trimmedName = String(name ?? "").trim();
-
-      if (!trimmedName) {
+    async (name, phone = "") => {
+      if (calendarClientSubmitInFlightRef.current) return null;
+      const draft = getInlineBookingClient({query: name, phone});
+      if (draft.error) {
+        pushNotification({title: "Клиент не добавлен", message: draft.error, persist: false});
+        return null;
+      }
+      const {name: trimmedName, phone: trimmedPhone} = draft;
+      const duplicates = findClientDuplicateCandidates(clientProfiles, draft).filter((candidate) => candidate.isBlocking);
+      if (duplicates.length > 0) {
+        const candidate = duplicates[0];
+        // A same-name profile is reusable only when the submitted details
+        // unambiguously agree. Never silently link a conflicting phone.
+        if (duplicates.length === 1 && candidate.reasons.includes("точное имя") &&
+            (!trimmedPhone || normalizeClientPhone(candidate.client.phone) === normalizeClientPhone(trimmedPhone))) {
+          pushNotification({title: "Клиент уже есть", message: `${candidate.client.name} уже в базе клиентов`, persist: false});
+          return candidate.client;
+        }
+        pushNotification({title: "Клиент уже есть", message: "Проверьте совпадение имени или телефона в разделе Клиенты.", persist: false});
         return null;
       }
 
-      const existingClients = clientProfiles.filter(
-        (client) => client.name.toLowerCase() === trimmedName.toLowerCase(),
-      );
-      if (existingClients.length > 1) {
-        pushNotification({title:"Несколько карточек с этим именем",message:"Сначала проверьте совпадения в разделе Клиенты.",persist:false});
-        return null;
-      }
-      const existingClient = existingClients[0];
-
-      if (existingClient) {
-        pushNotification({
-          title: "Клиент уже есть",
-          message: `${existingClient.name} уже в базе клиентов`,
-          persist: false,
-        });
-        return existingClient;
-      }
-
+      calendarClientSubmitInFlightRef.current = true;
       try {
         const response = await createClient({
           name: trimmedName,
-          phone: "",
+          phone: trimmedPhone,
           email: "",
           birthday: "",
           instagram: "",
@@ -354,7 +354,7 @@ export function useClientHandlers({
           return null;
         }
 
-        setClientProfiles((current) => [savedClient, ...current]);
+        setClientProfiles((current) => current.some((item) => String(item.id) === String(savedClient.id)) ? current : [savedClient, ...current]);
         pushNotification({
           title: "Клиент добавлен",
           message: `${savedClient.name} теперь в базе клиентов`,
@@ -367,6 +367,8 @@ export function useClientHandlers({
           persist: false,
         });
         return null;
+      } finally {
+        calendarClientSubmitInFlightRef.current = false;
       }
     },
     [clientProfiles, pushNotification, setClientProfiles],

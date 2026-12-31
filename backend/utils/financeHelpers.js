@@ -584,6 +584,7 @@ const buildServerPayrollReport = ({
   endDate,
   startDate,
   visits = [],
+  employeeEarnings = [],
 }) => {
   const reportStartDate = normalizeDayCloseDate(startDate);
   const reportEndDate = normalizeDayCloseDate(endDate);
@@ -646,7 +647,11 @@ const buildServerPayrollReport = ({
       const employeeJournalOperations = financialOperations.filter(
         (visit) => visit.master === employee.name,
       );
-      let servicePayout = 0;
+      const saved = employeeEarnings.filter((earning) => Number(earning.employeeId) === Number(employee.id));
+      const pending = saved.filter((earning) => !earning.visitId && earning.calendarEntryId &&
+        isInPayrollPeriod(earning.calendarEntry?.date, reportStartDate, reportEndDate));
+      const pendingServicePayout = pending.reduce((total, earning) => total + dayCloseToFinanceNumber(earning.amount), 0);
+      let servicePayout = pendingServicePayout;
       let packageVisitPayout = 0;
       let tips = 0;
 
@@ -654,15 +659,18 @@ const buildServerPayrollReport = ({
         tips += getDayCloseTipAmount(visit);
 
         if (!isDayClosePackageVisit(visit)) {
-          servicePayout += getDayCloseEmployeePayout(
-            {...visit, master: employee.name},
-            filteredEmployees,
-          );
+          const recorded = saved.filter((earning) => Number(earning.visitId) === Number(visit.id));
+          servicePayout += recorded.length
+            ? recorded.reduce((total, earning) => total + dayCloseToFinanceNumber(earning.amount), 0)
+            : getDayCloseEmployeePayout({...visit, master: employee.name}, filteredEmployees);
         }
       }
 
       const packageSalePayout = employeePackages.reduce(
-        (sum, item) => sum + getDayClosePackageSaleEmployeePayout(item, filteredEmployees),
+        (sum, item) => {
+          const recorded = saved.find((earning) => Number(earning.clientPackageId) === Number(item.id));
+          return sum + (recorded ? dayCloseToFinanceNumber(recorded.amount) : getDayClosePackageSaleEmployeePayout(item, filteredEmployees));
+        },
         0,
       );
       const totalPayout = servicePayout + packageVisitPayout + packageSalePayout;
@@ -685,9 +693,10 @@ const buildServerPayrollReport = ({
         packageSalesCount: employeePackages.length,
         packageVisitPayout,
         servicePayout,
+        pendingServicePayout,
         tips,
         totalPayout,
-        visitsCount: employeeVisits.length,
+        visitsCount: employeeVisits.length + pending.length,
       };
     })
     .filter(
@@ -707,6 +716,7 @@ const buildServerPayrollReport = ({
       journalOperationsAmount: summary.journalOperationsAmount + row.journalOperationsAmount,
       journalOperationsCount: summary.journalOperationsCount + row.journalOperationsCount,
       servicePayout: summary.servicePayout + row.servicePayout,
+      pendingServicePayout: summary.pendingServicePayout + row.pendingServicePayout,
       tips: summary.tips + row.tips,
       totalPayout: summary.totalPayout + row.totalPayout,
       visitsCount: summary.visitsCount + row.visitsCount,
@@ -719,6 +729,7 @@ const buildServerPayrollReport = ({
       journalOperationsAmount: 0,
       journalOperationsCount: 0,
       servicePayout: 0,
+      pendingServicePayout: 0,
       tips: 0,
       totalPayout: 0,
       visitsCount: 0,

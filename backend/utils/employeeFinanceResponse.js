@@ -21,7 +21,7 @@ const payoutFields = (payout) => ({
 const earningFields = (earning, {canSeeClientName = false, includeSource = true} = {}) => {
   const {
     id, employeeId, visitId, clientPackageId, sourceType, payoutId, createdAt, updatedAt,
-    visit, clientPackage, employee, payout,
+    visit, calendarEntry, calendarEntryId, clientPackage, employee, payout,
   } = earning;
   const data = {
     id, employeeId, visitId, clientPackageId, sourceType, payoutId, createdAt, updatedAt,
@@ -32,16 +32,18 @@ const earningFields = (earning, {canSeeClientName = false, includeSource = true}
     payout: payout && Number(payout.employeeId) === Number(employeeId) ? payoutFields(payout) : null,
   };
 
-  if (includeSource && visit) {
-    const source = objectPayload(visit.payload);
+  const sourceVisit = visit || calendarEntry;
+  if (calendarEntryId != null || earning.settlementPending != null) data.settlementPending = calendarEntryId != null ? !visitId : earning.settlementPending === true;
+  if (includeSource && sourceVisit) {
+    const source = objectPayload(sourceVisit.payload);
     data.visit = {
-      scheduledAt: visit.scheduledAt,
+      scheduledAt: sourceVisit.scheduledAt,
       payload: {
-        date: text(source.date, visit.date),
-        time: text(source.time, visit.time),
-        service: text(source.service, source.serviceName, visit.service?.name, visit.service),
+        date: text(source.date, sourceVisit.date),
+        time: text(source.time, sourceVisit.time),
+        service: text(source.service, source.serviceName, sourceVisit.service?.name, sourceVisit.service),
         client: canSeeClientName
-          ? text(source.client, source.clientName, visit.client?.name, visit.clientName, visit.client)
+          ? text(source.client, source.clientName, sourceVisit.client?.name, sourceVisit.clientName, sourceVisit.client)
           : undefined,
       },
     };
@@ -105,4 +107,21 @@ const scopeVisitEarnings = (visit, auth) => {
   };
 };
 
-module.exports = {earningFields, earningResponse, employeeIdentity, payoutResponse, scopeVisitEarnings};
+// Do not accept client-supplied calendar payload as evidence of earnings.
+const pendingCalendarEarningsResponse = (entry, auth) => {
+  const {employeeEarnings, ...rest} = entry;
+  delete rest.pendingEmployeeEarnings;
+  delete rest.employeeEarning;
+  delete rest.earning;
+  const payload = {...objectPayload(entry.payload)};
+  delete payload.pendingEmployeeEarnings;
+  delete payload.employeeEarnings;
+  delete payload.employeeEarning;
+  delete payload.earning;
+  const scope = getPayrollRecordScope(auth);
+  return {...rest, payload, ...(scope ? {pendingEmployeeEarnings:(Array.isArray(employeeEarnings)?employeeEarnings:[])
+    .filter((earning) => earning && (!scope.employeeId || Number(earning.employeeId)===scope.employeeId))
+    .map((earning) => ({id:earning.id,employeeId:earning.employeeId,amount:amount(earning.amount),employee:employeeIdentity(earning.employee)}))} : {})};
+};
+
+module.exports = {earningFields, earningResponse, employeeIdentity, payoutResponse, scopeVisitEarnings, pendingCalendarEarningsResponse};

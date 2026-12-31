@@ -90,7 +90,7 @@ const getVisitLabel = (earning) => {
   const payload = visit.payload && typeof visit.payload === "object" ? visit.payload : visit;
   return {
     client: payload.client || visit.client?.name || "Клиент",
-    service: payload.service || visit.service?.name || "Услуга",
+    service: (payload.service || visit.service?.name || "Услуга") + (earning.settlementPending ? " · Оплата не закрыта" : ""),
   };
 };
 
@@ -358,8 +358,8 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
   });
   const visibleEmployeePayouts = selectedEmployeePayouts;
 
-  const loadSummary = useCallback(async () => {
-    setLoading(true);
+  const loadSummary = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     try {
       const [summaryResponse, payoutsResponse] = await Promise.all([
         fetchEmployeeEarningsSummary(period),
@@ -376,18 +376,18 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
         return rows[0]?.employeeId || "";
       });
     } catch (error) {
-      pushNotification?.({
+      if (!background) pushNotification?.({
         title: "Расчёты не загружены",
         message: error?.message || "Backend не вернул расчёты",
         persist: false,
       });
     } finally {
-      setLoading(false);
+      if (!background) setLoading(false);
     }
   }, [period, pushNotification]);
 
   const loadEmployeeDetail = useCallback(
-    async (employeeId) => {
+    async (employeeId, background = false) => {
       if (!employeeId) {
         setDetail(null);
         setDetailLoading(false);
@@ -396,7 +396,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
 
       const requestId = detailRequestId.current + 1;
       detailRequestId.current = requestId;
-      setDetailLoading(true);
+      if (!background) setDetailLoading(true);
 
       try {
         const response = await fetchEmployeeEarningsDetail(employeeId, period);
@@ -407,6 +407,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
         }
       } catch (error) {
         if (detailRequestId.current === requestId) {
+          if (background) return;
           setDetail(null);
           setDetailLoading(false);
           pushNotification?.({
@@ -441,6 +442,24 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadEmployeeDetail, selectedEmployeeId]);
+
+  // Refresh quietly while this screen is visible, but never replace a payout
+  // selection or confirmation while the operator is working on it.
+  useEffect(() => {
+    if (saving || loading || detailLoading || selectedIds.size || payoutConfirm || historyConfirm || payoutDetail) return undefined;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadSummary(true);
+      if (selectedEmployeeId) void loadEmployeeDetail(selectedEmployeeId, true);
+    };
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [saving, loading, detailLoading, selectedIds.size, payoutConfirm, historyConfirm, payoutDetail,
+    loadSummary, loadEmployeeDetail, selectedEmployeeId]);
 
   const openEmployee = async (employeeId) => {
     setSelectedEmployeeId(employeeId);

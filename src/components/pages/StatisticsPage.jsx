@@ -941,7 +941,8 @@ function StatisticsPage({
             ))}
           </section>
         ) : null}
-        {analytics.provisionalPayoutCount > 0 ? (
+        {analytics.pendingEmployeePayouts > 0 ? `Начислено до закрытия оплаты клиентов: ${formatIncome(analytics.pendingEmployeePayouts)}. Эти деньги не входят в поступления. ` : ""}
+          {analytics.provisionalPayoutCount > 0 ? (
           <section aria-label="Начисления для проверки">
             <h4 className="text-xs text-muted-foreground font-semibold mb-1">Неполные начисления</h4>
             {[...analytics.provisionalPayoutVisits, ...analytics.provisionalPayoutPackages].map((row, index) => (

@@ -400,15 +400,17 @@ router.get('/payroll/summary', async (req, res) => {
   }
 
   try {
-    const [visits, clientPackages, employees] = await Promise.all([
+    const [visits, clientPackages, employees, employeeEarnings] = await prisma.$transaction([
       prisma.visit.findMany(),
       prisma.clientPackage.findMany(),
       prisma.employee.findMany(),
-    ]);
+      prisma.employeeEarning.findMany({where:employeeId ? {employeeId} : {}, include:{calendarEntry:{select:{date:true}}}}),
+    ], {isolationLevel:'RepeatableRead'});
     const report = buildServerPayrollReport({
       clientPackages,
       employeeId,
       employees,
+      employeeEarnings,
       endDate,
       startDate,
       visits,
@@ -452,15 +454,24 @@ router.post('/payroll/mark-paid', requirePermission(PERMISSIONS.PAYOUTS_MANAGE),
       req,
       'mark-payroll-paid',
       async (tx) => {
-      const [visits, clientPackages, employees] = await Promise.all([
+      const modernEarnings = await tx.employeeEarning.count({where:{
+        ...(employeeId ? {employeeId} : {}), amount:{gt:0},
+        calendarEntry:{is:{date:{gte:startDate,lte:endDate}}},
+      }});
+      if (modernEarnings) {
+        throw Object.assign(new Error('В этом периоде есть автоматические начисления. Используйте вкладку «Расчёты» сотрудников.'), {status:409});
+      }
+      const [visits, clientPackages, employees, employeeEarnings] = await Promise.all([
         tx.visit.findMany(),
         tx.clientPackage.findMany(),
         tx.employee.findMany(),
+        tx.employeeEarning.findMany({where:employeeId ? {employeeId} : {}, include:{calendarEntry:{select:{date:true}}}}),
       ]);
       const report = buildServerPayrollReport({
         clientPackages,
         employeeId,
         employees,
+        employeeEarnings,
         endDate,
         startDate,
         visits,

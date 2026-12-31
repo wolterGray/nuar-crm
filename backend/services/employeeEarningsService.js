@@ -452,7 +452,7 @@ const resolveExactPairEmployee = async (tx, participant) => {
   return matches.length === 1 ? matches[0] : null;
 };
 
-const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {catalogPairRates = true} = {}) => {
+const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {catalogPairRates = true, strictParticipants = false, scheduledBasis = false} = {}) => {
   const visitPayload = getVisitPayloadForDayClose(visit);
   if (!isCompletedEarningEligibleVisit(visitPayload)) {
     return [];
@@ -460,8 +460,11 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
 
   const useIndividualPairRates = catalogPairRates && isPairService(visitPayload.service);
   const { participantCount, participants } = await normalizeVisitParticipants(tx, visitPayload, {
-    allowLegacyPairInference: !useIndividualPairRates,
+    allowLegacyPairInference: !useIndividualPairRates && !strictParticipants,
   });
+  if (strictParticipants && participants.length !== getExpectedParticipantCountForVisitPayload(visitPayload)) {
+    throw Object.assign(new Error('Укажите всех мастеров визита.'), {status: 422});
+  }
   if (useIndividualPairRates && participants.length !== 2) {
     throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
   }
@@ -474,7 +477,10 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
     pairServices ??= tx.service.findMany();
     return normalizeDecimal(resolvePairPayrollBasis(await pairServices, employee, visitPayload.duration ?? visitPayload.durationMinutes));
   };
-  const totalActualPrice = await resolveActualPriceForEarning(tx, visitPayload);
+  // Accrued wages use the agreed service price, independently of client receipt/debt.
+  const totalActualPrice = scheduledBasis || existingEarnings.some((earning) => earning.calendarEntryId != null)
+    ? normalizeDecimal(decimal(visitPayload.amount).mul(decimal(100).minus(decimal(visitPayload.discount || 0))).div(100))
+    : await resolveActualPriceForEarning(tx, visitPayload);
   const totalParticipantShares = participants.reduce(
     (total, participant) =>
       participant.shareAmount
@@ -489,14 +495,19 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
 
   const snapshots = await Promise.all(
     participants.map(async (participant) => {
-      const employee = useIndividualPairRates
+      const employee = useIndividualPairRates || strictParticipants
         ? await resolveExactPairEmployee(tx, participant)
         : await resolveEmployeeForVisitParticipant(tx, participant, visit, visitPayload);
       if (!employee) {
-        if (useIndividualPairRates) throw Object.assign(new Error('Не удалось определить мастера парного массажа.'), {status: 422});
+        if (useIndividualPairRates || strictParticipants) throw Object.assign(new Error('Не удалось однозначно определить мастера визита.'), {status: 422});
         return null;
       }
       const existing = existingEarnings.find((earning) => Number(earning.employeeId) === Number(employee.id));
+      if (strictParticipants && !existing && !isOwnerCompensation(employee) &&
+          (employee.commissionRate == null || !Number.isFinite(Number(employee.commissionRate)) ||
+           Number(employee.commissionRate) < 0 || Number(employee.commissionRate) > 100)) {
+        throw Object.assign(new Error('Не указана ставка мастера.'), {status: 422});
+      }
       // A completed visit retains its original commission even if its payment
       // is corrected later. New participants use their current terms.
       const commissionPercent = existing
@@ -524,7 +535,7 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
     }),
   );
 
-  if (useIndividualPairRates && new Set(snapshots.map((snapshot) => snapshot.employeeId)).size !== 2) {
+  if ((useIndividualPairRates || strictParticipants) && new Set(snapshots.map((snapshot) => snapshot?.employeeId)).size !== (useIndividualPairRates ? 2 : participantCount)) {
     throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
   }
   return snapshots.filter(Boolean);
@@ -594,7 +605,8 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
     orderBy: { id: 'asc' },
   });
   // Legacy repair jobs must not recalculate historic rows using today's price list.
-  const snapshots = await buildEmployeeEarningSnapshots(tx, visit, existing, {catalogPairRates: !skipPaidConflicts});
+  const basis = options.resetCalendarPairBasis ? existing.map((earning) => ({...earning, actualPrice:null})) : existing;
+  const snapshots = await buildEmployeeEarningSnapshots(tx, visit, basis, {catalogPairRates: !skipPaidConflicts});
 
   if (snapshots.length === 0) {
     if (existing.some((earning) => earning.payoutId)) {
@@ -634,6 +646,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
   }
 
   const synced = [];
+  const sourceCalendarEntryId = existing.find((earning) => earning.calendarEntryId != null)?.calendarEntryId;
   const snapshotEmployeeIds = new Set(snapshots.map((snapshot) => Number(snapshot.employeeId)));
 
   for (const earning of existing) {
@@ -669,6 +682,7 @@ const syncEmployeeEarningForCompletedVisit = async (tx, req, visit, options = {}
           data: {
             ...data,
             visitId: visit.id,
+            ...(sourceCalendarEntryId != null ? {calendarEntryId:sourceCalendarEntryId} : {}),
           },
           include: EMPLOYEE_EARNING_INCLUDE,
         });
@@ -862,6 +876,8 @@ module.exports = {
   EMPLOYEE_EARNING_INCLUDE,
   VISIT_WITH_EARNING_INCLUDE,
   assertVisitCanBeRemoved,
+  assertPaidEarningUnchanged,
+  mutateUnpaidEarning,
   buildEmployeeEarningSnapshot,
   buildEmployeeEarningSnapshots,
   buildPackageSaleEarningSnapshot,

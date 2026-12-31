@@ -56,6 +56,7 @@ const visitDate = (earning) => {
     return normalizeDate(earning.clientPackage.purchaseDate ?? payload.purchaseDate);
   }
 
+  if (!earning?.visit && earning?.calendarEntry) return normalizeDate(earning.calendarEntry.date);
   const payload = earning?.visit?.payload && typeof earning.visit.payload === 'object'
     ? earning.visit.payload
     : {};
@@ -176,6 +177,7 @@ const nameSelect = {name: true};
 const earningInclude = {
   employee: {select: employeeIdentitySelect},
   payout: true,
+  calendarEntry: {select: {date: true, time: true, payload: true}},
   clientPackage: {
     select: {
       client: {select: nameSelect},
