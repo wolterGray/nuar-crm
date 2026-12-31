@@ -227,3 +227,12 @@ describe("todayDashboard", () => {
     });
   });
 });
+
+it("shows a renamed profile on Today's scheduled and unclosed previews without mutating records", () => {
+  const date = "2026-12-31";
+  const entry = {id: 20, kind: "visit", client: "Old name", clientId: 7, date, time: "09:00", duration: 60, amount: 270, master: "A", status: "scheduled"};
+  const result = buildTodayDashboard({calendarEntries: [entry], clientProfiles: [{id: 7, name: "Current name"}], now: new Date(date + "T12:00:00")});
+  expect(result.todayVisits[0]).toMatchObject({client: "Current name", clientId: 7, amount: 270});
+  expect(result.unclosedPastVisits[0].client).toBe("Current name");
+  expect(entry.client).toBe("Old name");
+});

@@ -14,6 +14,7 @@ import {AppIcon, Badge, Button, IconButton, PaginationBar} from "./ui/index.js";
 import {calculateDynamicPageSize} from "../utils/pagination.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {findClientById} from "../utils/clientLinks.js";
+import {getPaymentRowClientName} from "../utils/paymentRows.js";
 import "../styles/mobile-visit-expansion.css";
 
 const parseVisitDateValue = (value) => {
@@ -187,11 +188,11 @@ function VisitsTable({
     () => [
       ...new Set(
         safeVisits
-          .map((visit) => String(visit.client ?? "").trim())
+          .map((visit) => getPaymentRowClientName(visit, clientProfiles).trim())
           .filter(Boolean),
       ),
     ],
-    [safeVisits],
+    [safeVisits, clientProfiles],
   );
 
   const toggleRowExpanded = useCallback((id) => {
@@ -221,7 +222,7 @@ function VisitsTable({
 
     if (query) {
       result = result.filter((visit) => {
-        const text = [visit.client, visit.master, visit.service, visit.payment]
+        const text = [getPaymentRowClientName(visit, clientProfiles), visit.client, visit.master, visit.service, visit.payment]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
@@ -240,7 +241,7 @@ function VisitsTable({
       }
       return sortAsc ? diff : -diff;
     });
-  }, [safeVisits, searchQuery, sortAsc, sortField]);
+  }, [safeVisits, searchQuery, sortAsc, sortField, clientProfiles]);
 
   const totalPages = Math.max(1, Math.ceil(filteredVisits.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -457,7 +458,7 @@ function VisitsTable({
                         if (!opensVisit || !openVisitDetails(visit,{source:"journal",trigger:event.currentTarget,canEdit,canDelete})) toggleRowExpanded(visit.id);
                       }}>
                         <span className="payments-ledger-heading">
-                          <strong>{visit.client || (visit.recordType === "operation" ? "Операция" : "Без имени")}</strong>
+                          <strong>{getPaymentRowClientName(visit, clientProfiles) || (visit.recordType === "operation" ? "Операция" : "Без имени")}</strong>
                           <strong className="payments-ledger-amount">{formatMoney(getVisitTransactionTotal(visit))}</strong>
                         </span>
                         <span className="payments-ledger-service">{visit.service || "Услуга"}</span>
@@ -541,8 +542,8 @@ function VisitsTable({
                       }}
                     >
                       <div className="payments-col-date">{visit.date}</div>
-                      <div className="payments-col-client" title={visit.client}>
-                        <span className="payments-client-name">{visit.client || "Без имени"}</span>
+                      <div className="payments-col-client" title={getPaymentRowClientName(visit, clientProfiles)}>
+                        <span className="payments-client-name">{getPaymentRowClientName(visit, clientProfiles) || "Без имени"}</span>
                       </div>
                       <div className="payments-col-service" title={visit.service}>
                         <span className="payments-service-name">{visit.service || "Услуга"}</span>
