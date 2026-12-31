@@ -1,11 +1,13 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import {AppIcon,Button,Field,Input,Select,Textarea} from "./ui/index.js";
+import {AppIcon,Button,Field,IconButton,Input,Select,Textarea} from "./ui/index.js";
 import {RowActionsMenu} from "./RowActionMenuPortal.jsx";
 import {formatMoney} from "../utils/formatters.jsx";
 import {getSupplyStockStatus,getSupplyStockStatusLabel,isSupplyLowStock} from "../utils/supplyStock.js";
 import {openSupplyOrderUrl} from "../utils/supplyOrder.js";
 import {inventoryKind,inventoryMovements,retailPrice,summarizeInventoryProducts,voidedSaleIds} from "../utils/inventory.js";
 import {getWarsawTodayInput} from "../utils/operationsPlanner.js";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
+import {mobileStockState} from "../utils/mobileInventory.js";
 import "./InventoryPanel.css";
 
 const types={opening:"Начальный остаток",receipt:"Поступление",writeoff:"Списание",count:"Инвентаризация",sale:"Продажа",voidSale:"Отмена продажи",costCorrection:"Коррекция себестоимости"};
@@ -71,6 +73,10 @@ function MovementForm({item,action,onSave,onCancel}) {
 }
 
 export default function InventoryPanel({supplies=[],canManageTasks=false,canAdjustInventory=canManageTasks,canManageProductSales=false,canViewProductMargin=false,onAddSupply,onEditSupply,onDeleteSupply,onInventoryMovement}) {
+  const {isMobile}=useBreakpoint();
+  const [detailId,setDetailId]=useState(null);
+  const [onlyCheck,setOnlyCheck]=useState(false);
+  const [overviewOpen,setOverviewOpen]=useState(false);
   const [kind,setKind]=useState("all");
   const [query,setQuery]=useState("");
   const [month,setMonth]=useState(()=>getWarsawTodayInput().slice(0,7));
@@ -81,20 +87,37 @@ export default function InventoryPanel({supplies=[],canManageTasks=false,canAdju
   const margin=useMemo(()=>summarizeInventoryProducts(supplies,month),[supplies,month]);
   const shown=useMemo(()=>supplies.filter(item=>(kind==="all"||inventoryKind(item)===kind)&&String(item.name).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>Number(isSupplyLowStock(b))-Number(isSupplyLowStock(a))||String(a.name).localeCompare(String(b.name))),[supplies,kind,query]);
-  return <section className="panel operations-panel operations-panel-supplies inventory-panel" aria-label="Склад и продажи">
-    <div className="operations-panel-header">
+  const needsCheck=supplies.filter(item=>mobileStockState(item).needsCheck).length;
+  const mobileShown=shown.filter(item=>!onlyCheck||mobileStockState(item).needsCheck).sort((a,b)=>Number(mobileStockState(b).needsCheck)-Number(mobileStockState(a).needsCheck)||String(a.name).localeCompare(String(b.name)));
+  const visibleItems=isMobile?mobileShown:shown;
+  return <section className={isMobile?"inventory-panel nuar-mobile-stock":"panel operations-panel operations-panel-supplies inventory-panel"} aria-label="Склад и продажи">
+    {isMobile?<div className="nuar-stock-top">
+      <div className="nuar-stock-summary"><strong>{supplies.length}</strong><span>позиций на складе</span></div>
+      <Button variant="ghost" className={`nuar-stock-check${onlyCheck?" is-active":""}`} aria-pressed={onlyCheck}
+        onClick={()=>{setOnlyCheck(value=>!value);setDetailId(null);setAction(null);setExpanded(null);}}>
+        <span className="nuar-stock-check-content"><AppIcon name="info" size="sm"/><span>К проверке</span><strong>{needsCheck}</strong></span>
+      </Button>
+    </div>:<div className="operations-panel-header">
       <div><AppIcon name="packagePlus" size="md"/><div><h2>Склад и продажи</h2><p>{supplies.length} позиций · {supplies.filter(isSupplyLowStock).length} к проверке</p></div></div>
       {canManageTasks?<Button leftIcon="plus" size="sm" variant="primary" onClick={onAddSupply}>Добавить</Button>:null}
-    </div>
+    </div>}
+    {isMobile&&canManageTasks?<Button className="nuar-stock-add" leftIcon="plus" variant="primary" onClick={onAddSupply}>Новая позиция</Button>:null}
     <div className="inventory-toolbar">
       <div className="inventory-tabs" role="group" aria-label="Категории склада">
         {[["all","Все",supplies.length],["consumable","Расходники",counts.consumable],["product","Товары",counts.product]].map(([key,label,count])=><button type="button" key={key} aria-pressed={kind===key} className={kind===key?"is-active":""}
-          onClick={()=>{setKind(key);setAction(null);}}>{label} <small>{count}</small></button>)}
+          onClick={()=>{setKind(key);setAction(null);if(isMobile){setDetailId(null);setExpanded(null);}}}>{label} <small>{count}</small></button>)}
       </div>
-      <Input aria-label="Поиск позиции" placeholder="Поиск по названию" value={query} onChange={(e)=>setQuery(e.target.value)}/>
+      {isMobile?<div className="nuar-stock-search">
+        <AppIcon name="search" size="sm"/><Input type="search" aria-label="Поиск позиции" placeholder="Поиск по названию" value={query} onChange={(e)=>setQuery(e.target.value)}/>
+        {query?<IconButton label="Очистить поиск" icon="close" onClick={()=>setQuery("")}/>:null}
+      </div>:<Input aria-label="Поиск позиции" placeholder="Поиск по названию" value={query} onChange={(e)=>setQuery(e.target.value)}/>}
     </div>
     {canViewProductMargin&&kind!=="consumable"?<div className="inventory-overview">
-      <div className="inventory-overview-heading"><strong>Продажи товаров</strong><Input aria-label="Месяц продаж" type="month" value={month} onChange={e=>setMonth(e.target.value||getWarsawTodayInput().slice(0,7))}/></div>
+      {isMobile?<Button className="nuar-stock-sales-toggle" variant="ghost" aria-expanded={overviewOpen} onClick={()=>setOverviewOpen(value=>!value)}>
+        <span className="nuar-stock-sales-content"><span><strong>Продажи товаров</strong><small>{month}</small></span><strong>{formatMoney(margin.revenue)}</strong><AppIcon name={overviewOpen?"chevronUp":"chevronDown"} size="sm"/></span>
+      </Button>:null}
+      {(!isMobile||overviewOpen)?<>
+      <div className="inventory-overview-heading"><strong>{isMobile?"Период":"Продажи товаров"}</strong><Input aria-label="Месяц продаж" type="month" value={month} onChange={e=>setMonth(e.target.value||getWarsawTodayInput().slice(0,7))}/></div>
       <div className="inventory-kpis">
         <div><small>Выручка · {margin.count} опл.</small><strong>{formatMoney(margin.revenue)}</strong></div>
         <div><small>Себестоимость проданного</small><strong>{formatMoney(margin.cost)}</strong></div>
@@ -102,24 +125,36 @@ export default function InventoryPanel({supplies=[],canManageTasks=false,canAdju
         <div><small>Остаток товаров по закупке</small><strong>{formatMoney(margin.stockCost)}</strong></div>
       </div>
       <small className="inventory-help">Маржа по сохранённой себестоимости. Закупки и касса учитываются отдельно.</small>
+      </>:null}
     </div>:null}
     <div className="inventory-list">
-      {shown.map(item=>{
+      {visibleItems.map(item=>{
         const product=inventoryKind(item)==="product";
         const history=inventoryMovements(item);
         const voided=voidedSaleIds(history);
         const known=item.stock!==null&&item.stock!==undefined;
         const canMove=canAdjustInventory&&(!product||canManageTasks)&&Boolean(onInventoryMovement);
         const low=isSupplyLowStock(item)&&known;
-        return <article className="inventory-row" key={item.id}>
-          <div className="inventory-row-head"><div className="inventory-row-title"><span className="inventory-kind">{product?"Товар":"Расходник"}</span><strong>{item.name}</strong>
+        const mobileStatus=mobileStockState(item);
+        const detailOpen=!isMobile||detailId===item.id;
+        return <article className={`inventory-row${isMobile&&detailOpen?" is-detail-open":""}`} key={item.id}>
+          {isMobile?<div className="nuar-stock-row-top">
+            <button type="button" className="nuar-stock-row-button" aria-expanded={detailOpen} onClick={()=>{setDetailId(detailOpen?null:item.id);setAction(null);setExpanded(null);setOpenMenuId(null);}}>
+              <span className="nuar-stock-icon"><AppIcon name={product?"gift":"package"} size="md"/></span>
+              <span className="nuar-stock-copy"><strong>{item.name}</strong><small>{product?"Товар":"Расходник"}{product&&canManageTasks&&retailPrice(item)!=null?` · ${formatMoney(retailPrice(item))}`:""}</small></span>
+              <span className={`nuar-stock-quantity is-${mobileStatus.status}`}><strong>{getStockLabel(item)}</strong><small>{mobileStatus.label}</small></span>
+              <AppIcon name={detailOpen?"chevronUp":"chevronDown"} size="sm"/>
+            </button>
+          </div>:null}
+          {detailOpen?<>
+          <div className="inventory-row-head"><div className="inventory-row-title">{!isMobile?<><span className="inventory-kind">{product?"Товар":"Расходник"}</span><strong>{item.name}</strong></>:<span className="inventory-kind">Подробности</span>}
             {item.note?<small>{item.note}</small>:null}</div>
             {canManageTasks?<RowActionsMenu itemId={`stock-${item.id}`} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId}
               extraActions={[{disabled:!item.orderUrl,icon:"external",label:"Заказать",onClick:()=>openSupplyOrderUrl(item.orderUrl)}]}
               onEdit={()=>onEditSupply(item)} onDelete={!history.length&&Number(item.stock||0)===0?()=>onDeleteSupply(item):undefined}/>:null}
           </div>
           <div className="inventory-row-main">
-            <div><small>В наличии</small><strong className={low?"inventory-low":""}>{getStockLabel(item)}</strong><small>{known?getSupplyStockStatusLabel(getSupplyStockStatus(item))||`Мин. ${item.minStock??0}`:"Нужна инвентаризация"}</small></div>
+            {isMobile?<div><small>Минимальный запас</small><strong>{item.minStock??"—"} {item.unit||"шт."}</strong></div>:<div><small>В наличии</small><strong className={low?"inventory-low":""}>{getStockLabel(item)}</strong><small>{known?getSupplyStockStatusLabel(getSupplyStockStatus(item))||`Мин. ${item.minStock??0}`:"Нужна инвентаризация"}</small></div>}
             {canManageTasks?<div><small>Закупка / ед.</small><strong>{item.cost==null?"—":formatMoney(item.cost)}</strong></div>:null}
             {product&&canManageTasks?<div><small>Розница / ед.</small><strong>{retailPrice(item)==null?"—":formatMoney(retailPrice(item))}</strong></div>:null}
           </div>
@@ -140,9 +175,10 @@ export default function InventoryPanel({supplies=[],canManageTasks=false,canAdju
               {entry.type==="sale"&&!voided.has(entry.id)&&canManageProductSales?<Button variant="ghost" size="sm" onClick={()=>setAction({id:item.id,type:"voidSale",sale:entry})}>Отменить</Button>:null}
             </div>)}
           </div>:null}
+          </>:null}
         </article>;
       })}
-      {!shown.length?<div className="operations-empty">{query?"Ничего не найдено":"Нет позиций в этой категории"}</div>:null}
+      {!visibleItems.length?<div className="operations-empty">{query?"Ничего не найдено":isMobile&&onlyCheck?"Нет позиций к проверке":"Нет позиций в этой категории"}</div>:null}
     </div>
   </section>;
 }
