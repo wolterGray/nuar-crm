@@ -98,3 +98,11 @@ export const restoreWaitlistEntry = async (id, updatedAt) => {
   return handleResponse(response, "Restore waitlist entry");
 };
 
+
+export const rejectWaitlistEntry = async (id, updatedAt) => {
+  const headers=await authHeaders();
+  const response=await authenticatedFetch(`${API_URL}/api/waitlist/${id}/reject`,{
+    method:"POST",headers:{"Content-Type":"application/json",...headers,"Idempotency-Key":getMutationKey("POST:/api/waitlist/reject",{id,updatedAt}),...(updatedAt?{"X-Expected-Updated-At":updatedAt}:{})},
+  });
+  return handleResponse(response,"Reject waitlist entry");
+};

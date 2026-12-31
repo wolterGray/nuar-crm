@@ -643,9 +643,10 @@ router.post('/calendar-entries', async (req, res) => {
         await assertAssignedVisitPayload(tx, employee, null, payload);
       }
       if (isOpenCalendarVisit(payload)) await assertPaymentDaysOpen(tx, [payload.date]);
-      await assertCalendarEntryAvailable(tx, payload);
-      await assertLiveClientReference(tx,payload.clientId);
       const waitlistEntryId = Number(payload.waitlistEntryId);
+      // A request confirmation may not override an occupied slot.
+      await assertCalendarEntryAvailable(tx, Number.isInteger(waitlistEntryId)&&waitlistEntryId>0?{...payload,allowConflict:false}:payload);
+      await assertLiveClientReference(tx,payload.clientId);
       const calendarEntry = await tx.calendarEntry.create({data: buildCalendarEntryData(payload)});
       let bookedWaitlistVersion;
       if (Number.isInteger(waitlistEntryId) && waitlistEntryId > 0) {

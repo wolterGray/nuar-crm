@@ -1,5 +1,6 @@
 import {isInventorySale} from "../utils/inventory.js";
 import {lazy, Suspense} from "react";
+import PageHeader from "./PageHeader.jsx";
 import ForbiddenScreen from "./ForbiddenScreen.jsx";
 import {
   PERMISSIONS,
@@ -19,6 +20,7 @@ const routeLoaders = {
   masters: () => import("./EmployeesPage.jsx"),
   templates: () => import("./pages/MessageTemplatesPage.jsx"),
   operations: () => import("./pages/OperationsPage.jsx"),
+  requests: () => import("./WaitlistPanel.jsx"),
   "task-editor": () => import("./pages/TaskEditorPage.jsx"),
   import: () => import("./pages/ImportPage.jsx"),
   payments: () => import("./pages/PaymentsPage.jsx"),
@@ -43,6 +45,7 @@ const PackagesPage = lazy(routeLoaders.packages);
 const EmployeesPage = lazy(routeLoaders.masters);
 const MessageTemplatesPage = lazy(routeLoaders.templates);
 const OperationsPage = lazy(routeLoaders.operations);
+const WaitlistPanel = lazy(routeLoaders.requests);
 const TaskEditorPage = lazy(routeLoaders["task-editor"]);
 const ImportPage = lazy(routeLoaders.import);
 const PaymentsPage = lazy(routeLoaders.payments);
@@ -116,6 +119,13 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
         </PageSuspense>
       );
 
+    case "requests":
+      return <PageSuspense><section className="operations-page operations-workspace"><PageHeader title="Заявки"/>
+        <WaitlistPanel alertFocus={props.alertFocus} clientProfiles={props.clientProfiles} waitlistEntries={props.waitlistEntries}
+          onAdd={props.openCreateWaitlistEntry} onBook={props.bookWaitlistEntryFromPanel} onEdit={props.openEditWaitlistEntry}
+          onMessage={props.messageWaitlistEntryFromPanel} onMarkOffered={props.markWaitlistOffered} onRemove={props.removeWaitlistEntry}
+          onReject={props.rejectWaitlistRequest} onRestore={props.restoreWaitlistEntry} onAlertFocusHandled={props.clearAlertFocus}/>
+      </section></PageSuspense>;
     case "calendar":
       return (
         <PageSuspense>
@@ -123,6 +133,11 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             alertFocus={props.alertFocus}
             canManageAll={hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL)}
             entries={props.calendarEntriesWithServiceColors}
+            waitlistEntries={canViewPage("requests",user)?props.waitlistEntries:[]}
+            onBookRequest={props.bookWaitlistEntryFromPanel}
+            onRejectRequest={props.rejectWaitlistRequest}
+            onMessageRequest={props.messageWaitlistEntryFromPanel}
+            onOpenRequests={()=>props.setActivePage("requests")}
             visits={props.visits}
             clients={props.clientProfiles}
             clientPackages={props.clientPackages}
@@ -342,6 +357,8 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
       return (
         <PageSuspense>
           <><OperationsPage
+            separateRequests={canViewPage("requests",user)}
+            onOpenRequests={()=>props.setActivePage("requests")}
             canManageTasks={hasPermission(user, PERMISSIONS.TASKS_MANAGE)}
             canAdjustInventory={hasPermission(user, PERMISSIONS.TASKS_MANAGE)||["owner","admin","manager","staff"].includes(String(user?.role??"").toLowerCase())}
             canManageProductSales={hasPermission(user, PERMISSIONS.TASKS_MANAGE)&&hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)}

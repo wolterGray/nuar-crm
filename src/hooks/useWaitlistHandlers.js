@@ -2,6 +2,7 @@ import {useCallback, useRef, useState} from "react";
 import {
   createWaitlistEntry,
   deleteWaitlistEntry,
+  rejectWaitlistEntry,
   restoreWaitlistEntry,
   updateWaitlistEntry,
 } from "../api/waitlist.js";
@@ -233,6 +234,19 @@ export function useWaitlistHandlers({
     [pushNotification, restoreWaitlistEntryHandler, setWaitlistEntries],
   );
 
+  const rejectWaitlistRequest = useCallback(async (entry) => {
+    if(!entry?.id || !isWaitlistEntryBookable(entry))return false;
+    try{
+      const response=await rejectWaitlistEntry(entry.id,entry.updatedAt);
+      setWaitlistEntries(current=>applyWaitlistUpdate(current,response.data));
+      pushNotification({title:"Заявка отклонена",message:entry.clientName,tone:"neutral"});
+      return true;
+    }catch(error){
+      pushNotification({title:"Не удалось отклонить заявку",message:error?.message||"Обновите очередь",persist:false});
+      return false;
+    }
+  },[pushNotification,setWaitlistEntries]);
+
   const markWaitlistOffered = useCallback(
     async (entry, slot) => {
       if (!isWaitlistEntryActive(entry) || !isWaitlistEntryBookable(entry) || offeringIdsRef.current.has(entry.id)) return false;
@@ -363,7 +377,7 @@ export function useWaitlistHandlers({
   );
 
   const bookWaitlistEntryFromPanel = useCallback(
-    (entry, slot = null) => {
+    (entry, slot = null, confirmWaitlistRequest = false) => {
       const details = parseWaitlistEntryDetails(entry, clientProfiles);
       if (!isWaitlistEntryBookable(entry)) {
         pushNotification({title: "Заявка уже обработана", message: "Обновите очередь перед повторной записью.", persist: false});
@@ -383,6 +397,7 @@ export function useWaitlistHandlers({
       openCreateCalendarEntry({
         amount: details.bookedPrice ?? "",
         bookingChannel: details.isSiteBooking ? "Сайт" : undefined,
+        confirmWaitlistRequest,
         client: details.linkedClient.name,
         clientId: details.linkedClient.id,
         payment: "Не указано",
@@ -436,6 +451,7 @@ export function useWaitlistHandlers({
     openEditWaitlistEntry,
     pendingFreedSlot,
     removeWaitlistEntry,
+    rejectWaitlistRequest,
     restoreWaitlistEntry: restoreWaitlistEntryHandler,
     saveWaitlistEntry,
     waitlistDefaults,

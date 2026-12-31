@@ -5,6 +5,8 @@ import {findClientById,findClientByName} from "../utils/clientLinks.js";
 
 function CalendarDayList({
   entries,
+  pendingRequests = [],
+  onOpenRequest,
   clients,
   nextVisitId,
   onAdd,
@@ -27,7 +29,7 @@ function CalendarDayList({
   const getClientPhone = (entry) =>
     (entry.clientId ? findClientById(clients, entry.clientId) : findClientByName(clients, entry.client))?.phone ?? null;
 
-  if (visitEntries.length === 0 && reservedEntries.length === 0) {
+  if (visitEntries.length === 0 && reservedEntries.length === 0 && pendingRequests.length===0) {
     return (
       <section className="py-10 px-4">
         <EmptyState
@@ -47,6 +49,9 @@ function CalendarDayList({
 
   return (
     <section aria-label="Записи на день" className="flex flex-col gap-3">
+      {pendingRequests.map(entry=><button key={entry.id} type="button" className="nuar-calendar-request-list-row" onClick={()=>onOpenRequest?.(entry.pendingRequest)}>
+        <span className="nuar-calendar-request-label"><b aria-hidden="true">!</b> Заявка · {entry.time}</span><strong>{entry.client}</strong><small>{entry.service} · {entry.master} · {entry.duration} мин</small>
+      </button>)}
       {visitEntries.map((entry) => (
         <VisitMobileCard
           clientPhone={getClientPhone(entry)}

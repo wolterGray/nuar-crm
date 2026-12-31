@@ -138,3 +138,35 @@ test('booking checks the reviewed waitlist version before writing', async () => 
     expectedUpdatedAt: new Date('2026-12-17T10:00:00Z'),
   }), {code: 'STALE_WRITE', status: 409});
 });
+
+test('rejecting an open request preserves history and releases the site hold', async () => {
+  const {rejectWaitlistEntry} = require('../services/siteBookingLifecycleService');
+  const {tx,calls}=createTx();
+  const updatedAt=new Date('2026-12-30T12:00:00Z');
+  const now=new Date('2026-12-30T12:05:00Z');
+  const before={id:8,status:'active',updatedAt,payload:{siteBookingRequestId:'booking-1',durationMinutes:90}};
+  let args;
+  tx.waitlistEntry={findUnique:async()=>args?{...before,...args.data}:before,updateMany:async value=>{args=value;return {count:1};}};
+  const {after}=await rejectWaitlistEntry(tx,8,{expectedUpdatedAt:updatedAt,now});
+  assert.deepEqual(args.where,{id:8,updatedAt});
+  assert.equal(after.status,'closed');
+  assert.equal(after.payload.rejectedAt,now.toISOString());
+  assert.equal(after.payload.durationMinutes,90);
+  assert.equal(after.payload.deletedAt,undefined);
+  assert.equal(calls.sql[0].values[0],'rejected');
+  assert.equal(calls.events[0].data.actionHistory[0].action,'waitlist_rejected');
+  assert.equal(calls.recipients[0].data.status,'resolved');
+});
+
+test('rejecting requires the reviewed version and refuses already processed requests', async () => {
+  const {rejectWaitlistEntry}=require('../services/siteBookingLifecycleService');
+  const {tx,calls}=createTx();
+  const updatedAt=new Date('2026-12-30T12:00:00Z');
+  const before={id:8,status:'active',updatedAt,payload:{}};
+  tx.waitlistEntry={findUnique:async()=>before,updateMany:async()=>assert.fail('Must not update')};
+  await assert.rejects(()=>rejectWaitlistEntry(tx,8),{status:409});
+  await assert.rejects(()=>rejectWaitlistEntry(tx,8,{expectedUpdatedAt:new Date('2026-12-30T11:00:00Z')}),{status:409});
+  before.status='booked';
+  await assert.rejects(()=>rejectWaitlistEntry(tx,8,{expectedUpdatedAt:updatedAt}),{status:409});
+  assert.equal(calls.sql.length,0);
+});

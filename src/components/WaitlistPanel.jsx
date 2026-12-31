@@ -126,6 +126,7 @@ function WaitlistPanel({
   onMessage,
   onMarkOffered,
   onRemove,
+  onReject,
   onRestore,
   onAlertFocusHandled,
 }) {
@@ -161,7 +162,7 @@ function WaitlistPanel({
   );
 
   useEffect(() => {
-    if (alertFocus?.type !== "waitlist" || !alertFocus.entityId) return;
+    if (!alertFocus?.entityId || !(["waitlist","site_booking"].includes(alertFocus.type) || ["waitlist","waitlist_entry"].includes(alertFocus.section))) return;
     const focusedEntry = waitlistEntries.find(
       (entry) => String(entry.id) === String(alertFocus.entityId),
     );
@@ -336,6 +337,7 @@ function WaitlistPanel({
         onMessage={onMessage}
         onMarkOffered={onMarkOffered}
         onRemove={onRemove}
+        onReject={onReject}
         onRestore={onRestore}
       />
     </div>

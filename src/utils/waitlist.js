@@ -256,7 +256,7 @@ export const parseWaitlistEntryDetails = (entry = {}, clientProfiles = []) => {
   if (isDeleted) {
     statusBadge = { label: "Удалена", variant: "neutral" };
   } else if (isCompleted) {
-    statusBadge = String(entry.status).toLowerCase() === "closed" ? {label: "Закрыта", variant: "neutral"} : { label: "Записан", variant: "success" };
+    statusBadge = payload.rejectedAt ? {label: "Отклонена",variant:"danger"} : String(entry.status).toLowerCase() === "closed" ? {label: "Закрыта", variant: "neutral"} : { label: "Записан", variant: "success" };
   } else if (isOffered) {
     statusBadge = { label: "Предложено", variant: "warning" };
   }
