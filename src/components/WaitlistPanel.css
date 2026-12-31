@@ -1065,3 +1065,14 @@
   .waitlist-drawer-mobile .waitlist-action-pill,.waitlist-drawer-mobile .waitlist-contact-link {font-size:14px;}
   .waitlist-drawer-mobile .waitlist-request-summary .waitlist-request-alert {color:var(--color-warning);}
 }
+
+/* Only the two day-to-day destinations are visible. Trash is part of history. */
+@media(max-width:768px){
+  .nuar-queue-new {width:100%;min-height:44px;}
+  .nuar-queue-two-tabs {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .nuar-queue-two-tabs button {font-size:14px;}
+  .nuar-queue-search-row {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);align-items:center;}
+  .nuar-queue-search-row.has-trash {grid-template-columns:minmax(0,1fr) auto;}
+  .nuar-queue-trash-link {min-height:44px;color:var(--color-text-muted);font-size:12px;padding:0 var(--space-1);white-space:nowrap;gap:4px;}
+  .nuar-queue-trash-link small {font-size:11px;color:var(--color-text-faint);margin-left:2px;}
+}
