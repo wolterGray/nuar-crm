@@ -12,7 +12,7 @@ import PageHeader from "../PageHeader.jsx";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
 import CalendarDayList from "../CalendarDayList.jsx";
 import MobileCalendarVisitDetails from "../MobileCalendarVisitDetails.jsx";
-import {findClientById, findClientByName} from "../../utils/clientLinks.js";
+import {findClientById, findClientByName, resolveClientName} from "../../utils/clientLinks.js";
 import MobileSheet from "../MobileSheet.jsx";
 import {AppIcon, Button, IconButton} from "../ui/index.js";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
@@ -292,6 +292,7 @@ function CalendarPage({
   const [viewedClientEntry, setViewedClientEntry] = useState(null);
   const openVisitDetails = useVisitDetails();
   const openClientEntry = (entry) => {
+    if (entry.restricted === true) return;
     if (!isMobile || !openVisitDetails?.(entry)) setViewedClientEntry(entry);
   };
   const [viewedReservedEntry, setViewedReservedEntry] = useState(null);
@@ -1298,7 +1299,7 @@ return (
                             <div className="nuar-calendar-entry-content">
                               <strong className="nuar-calendar-entry-title">
                                 {entry.kind === "visit"
-                                  ? entry.restricted === true ? entry.service : entry.client
+                                  ? entry.restricted === true ? entry.service : resolveClientName(clients, entry)
                                   : entry.title}
                               </strong>
                               <span className="nuar-calendar-entry-time">
@@ -1591,9 +1592,10 @@ return (
                         size="sm"
                         title="Открыть карточку клиента"
                         variant="link"
+                        disabled={entry.restricted === true}
                         onClick={() => openClientEntry(entry)}
                       >
-                        {entry.client}
+                        {entry.restricted === true ? entry.service : resolveClientName(clients, entry)}
                       </Button>
                       <span className={`nuar-calendar-reminder-money ${getVisitDebt(entry) > 0 ? "is-debt" : ""}`}>
                         {getEntryMoneyLabel(entry)}
@@ -1735,12 +1737,10 @@ return (
         onReject={onRejectRequest} onMessage={onMessageRequest} onClose={()=>setRequestId(null)}/>
       {viewedClientEntry && (
         <ClientCalendarCard
-          client={isMobile
-            ? (viewedClientEntry.clientId != null && viewedClientEntry.clientId !== ""
-              ? findClientById(clients, viewedClientEntry.clientId)
-              : findClientByName(clients, viewedClientEntry.client))
-            : clients.find((client) => client.name === viewedClientEntry.client)}
-          clientName={viewedClientEntry.client}
+          client={viewedClientEntry.clientId != null && viewedClientEntry.clientId !== ""
+            ? findClientById(clients, viewedClientEntry.clientId)
+            : findClientByName(clients, viewedClientEntry.client)}
+          clientName={resolveClientName(clients, viewedClientEntry)}
           currentEntry={viewedClientEntry}
           earningVisit={visits.find(
             (visit) =>
@@ -1749,7 +1749,7 @@ return (
           )}
           isMobile={isMobile}
           onAdd={() => {
-            onAdd({date: selectedDate, client: viewedClientEntry.client});
+            onAdd({date: selectedDate, client: resolveClientName(clients, viewedClientEntry), clientId: viewedClientEntry.clientId});
             setViewedClientEntry(null);
           }}
           onClose={() => setViewedClientEntry(null)}
