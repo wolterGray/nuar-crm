@@ -1,6 +1,8 @@
 import {isInventorySale} from "../utils/inventory.js";
-import {lazy, Suspense} from "react";
+import {lazy, Suspense, useEffect} from "react";
+import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import PageHeader from "./PageHeader.jsx";
+import "./pages/OperationsPage.css";
 import ForbiddenScreen from "./ForbiddenScreen.jsx";
 import {
   PERMISSIONS,
@@ -20,6 +22,8 @@ const routeLoaders = {
   masters: () => import("./EmployeesPage.jsx"),
   templates: () => import("./pages/MessageTemplatesPage.jsx"),
   operations: () => import("./pages/OperationsPage.jsx"),
+  notes: () => import("./NotionNotesWorkspace.jsx"),
+  inventory: () => import("./InventoryPanel.jsx"),
   requests: () => import("./WaitlistPanel.jsx"),
   "task-editor": () => import("./pages/TaskEditorPage.jsx"),
   import: () => import("./pages/ImportPage.jsx"),
@@ -45,6 +49,8 @@ const PackagesPage = lazy(routeLoaders.packages);
 const EmployeesPage = lazy(routeLoaders.masters);
 const MessageTemplatesPage = lazy(routeLoaders.templates);
 const OperationsPage = lazy(routeLoaders.operations);
+const NotesWorkspace = lazy(routeLoaders.notes);
+const InventoryPanel = lazy(routeLoaders.inventory);
 const WaitlistPanel = lazy(routeLoaders.requests);
 const TaskEditorPage = lazy(routeLoaders["task-editor"]);
 const ImportPage = lazy(routeLoaders.import);
@@ -69,6 +75,16 @@ function PageSuspense({children}) {
       {children}
     </Suspense>
   );
+}
+
+function OperationsSection({title,children,alertFocus,onAlertFocusHandled}) {
+  const {isMobile}=useBreakpoint();
+  useEffect(()=>{
+    if (!alertFocus?.entityId) return undefined;
+    const timer=window.setTimeout(()=>onAlertFocusHandled?.(),4500);
+    return ()=>window.clearTimeout(timer);
+  },[alertFocus,onAlertFocusHandled]);
+  return <section className={`operations-page operations-workspace${isMobile?" operations-page-mobile nuar-daily-work":""}`}><PageHeader title={title}/>{children}</section>;
 }
 
 export default function AppRoutes({activePage, authUser = null, ...props}) {
@@ -113,6 +129,8 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onOpenCalendar={() => props.setActivePage("calendar")}
             onOpenClients={() => props.setActivePage("clients")}
             onOpenOperations={() => props.setActivePage("operations")}
+            onOpenInventory={() => props.setActivePage("inventory")}
+            onOpenRequests={() => props.setActivePage(canViewPage("requests",user)?"requests":"operations")}
             onOpenPayments={() => props.setActivePage("payments")}
             onRemindVisit={props.remindCalendarClient}
           />
@@ -353,25 +371,35 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
         </PageSuspense>
       );
 
+    case "notes":
+      return <PageSuspense><OperationsSection title="Заметки">
+        <NotesWorkspace notes={(props.tasks??[]).filter(task=>task.type==="note")}
+          onAddNote={props.addQuickNote} onDeleteNote={props.requestDeleteTask} onUpdateNote={props.updateNote}/>
+      </OperationsSection></PageSuspense>;
+    case "inventory":
+      return <PageSuspense><OperationsSection title="Склад" alertFocus={props.alertFocus} onAlertFocusHandled={props.clearAlertFocus}>
+        <InventoryPanel supplies={props.supplies} canManageTasks={hasPermission(user,PERMISSIONS.TASKS_MANAGE)}
+          canAdjustInventory={hasPermission(user,PERMISSIONS.TASKS_MANAGE)||["owner","admin","manager","staff"].includes(String(user?.role??"").toLowerCase())}
+          canManageProductSales={hasPermission(user,PERMISSIONS.TASKS_MANAGE)&&hasPermission(user,PERMISSIONS.FINANCE_DAY_CLOSE)}
+          canViewProductMargin={hasPermission(user,PERMISSIONS.TASKS_MANAGE)&&hasPermission(user,PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
+          onAddSupply={props.openCreateSupply} onEditSupply={props.openEditSupply} onDeleteSupply={props.requestDeleteSupply}
+          onInventoryMovement={props.saveInventoryMovement}/>
+      </OperationsSection></PageSuspense>;
     case "operations":
       return (
         <PageSuspense>
           <><OperationsPage
             separateRequests={canViewPage("requests",user)}
             onOpenRequests={()=>props.setActivePage("requests")}
+            onOpenInventory={()=>props.setActivePage("inventory")}
+            onOpenNotes={()=>props.setActivePage("notes")}
             canManageTasks={hasPermission(user, PERMISSIONS.TASKS_MANAGE)}
-            canAdjustInventory={hasPermission(user, PERMISSIONS.TASKS_MANAGE)||["owner","admin","manager","staff"].includes(String(user?.role??"").toLowerCase())}
-            canManageProductSales={hasPermission(user, PERMISSIONS.TASKS_MANAGE)&&hasPermission(user, PERMISSIONS.FINANCE_DAY_CLOSE)}
-            canViewProductMargin={hasPermission(user, PERMISSIONS.TASKS_MANAGE)&&hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
-            onInventoryMovement={props.saveInventoryMovement}
             alertFocus={props.alertFocus}
             tasks={props.tasks}
             supplies={props.supplies}
             employees={props.employees}
             waitlistEntries={props.waitlistEntries}
             onAddTask={props.openCreateTask}
-            onAddNote={props.addQuickNote}
-            onUpdateNote={props.updateNote}
             onAddWaitlistEntry={props.openCreateWaitlistEntry}
             onAlertFocusHandled={props.clearAlertFocus}
             onBookWaitlistEntry={props.bookWaitlistEntryFromPanel}
@@ -397,10 +425,6 @@ export default function AppRoutes({activePage, authUser = null, ...props}) {
             onSetMainTask={props.setMainTask}
             onSaveTaskOccurrence={props.saveTaskOccurrence}
             onSetTaskTemplateArchived={props.setTaskTemplateArchived}
-            onAddSupply={props.openCreateSupply}
-            onEditSupply={props.openEditSupply}
-            onDeleteSupply={props.requestDeleteSupply}
-            onChangeSupplyStock={props.changeSupplyStock}
           />{props.taskModalOpen && props.editingTask?.type !== "note" ? <TaskEditorPage employees={props.activeEmployees} task={props.editingTask} onClose={props.closeTaskEditor} onDirtyChange={props.onTaskEditorDirtyChange} onSubmit={props.handleTaskSubmit} /> : null}</>
         </PageSuspense>
       );

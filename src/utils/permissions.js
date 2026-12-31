@@ -1,3 +1,4 @@
+import {mobileNavItems} from "../constants/navigation.js";
 // Centralized RBAC permissions registry and helpers for NUARR CRM frontend.
 
 export const PERMISSIONS = {
@@ -185,6 +186,9 @@ export function canViewPage(page, user) {
 
     case "requests":
       return canViewPage("operations",user) && hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ALL) && hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL);
+    case "inventory":
+    case "notes":
+      return canViewPage("operations", user);
     case "operations":
       return role === "staff" || role === "manager" || (
         hasPermission(user, PERMISSIONS.TASKS_MANAGE) ||
@@ -374,6 +378,10 @@ export function getAllowedNavigation(rawNavGroups, user) {
             };
           }
 
+          if (item.page === "operations" && !hasPermission(user, PERMISSIONS.TASKS_MANAGE)) {
+            return {...item, label:canViewPage("requests",user)?"Задачи":"Лист ожидания"};
+          }
+
           // If staff, settings tab is "Профиль"
           if (item.page === "settings" && !hasPermission(user, PERMISSIONS.USERS_MANAGE) && !isOwner) {
             return {
@@ -385,7 +393,7 @@ export function getAllowedNavigation(rawNavGroups, user) {
 
           return item;
         })
-        .filter((item) => canViewPage(item.page, user));
+        .filter((item) => canViewPage(item.page, user) && !(item.page==="operations" && canViewPage("requests",user) && !hasPermission(user, PERMISSIONS.TASKS_MANAGE)));
 
       return {
         ...group,
@@ -405,17 +413,7 @@ export function getAllowedMobileNav(user) {
     !hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ALL) &&
     hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ASSIGNED);
 
-  const baseItems = [
-    {label: "Сегодня", page: "today", icon: "sun"},
-    {label: "Календарь", page: "calendar", icon: "calendarDays"},
-    {label: "Визиты", page: "payments", icon: "receipt"},
-    {
-      label: isStaff ? "Мои клиенты" : "Клиенты",
-      page: "clients",
-      icon: "users",
-    },
-    {label: "Работа", page: "operations", icon: "clipboardList"},
-  ];
+  const baseItems=mobileNavItems.map(item=>item.page==="clients"&&isStaff?{...item,label:"Мои клиенты"}:item);
 
   return baseItems.filter((item) => canViewPage(item.page, user));
 }

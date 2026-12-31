@@ -3,7 +3,6 @@ import "./OperationsPage.css";
 import {DndContext, pointerWithin, PointerSensor, useDraggable, useDroppable, useSensor, useSensors} from "@dnd-kit/core";
 import {CSS} from "@dnd-kit/utilities";
 import WaitlistPanel from "../WaitlistPanel.jsx";
-import NotionNotesWorkspace from "../NotionNotesWorkspace.jsx";
 import HintIcon from "../HintIcon.jsx";
 import {PageNotificationsSlot} from "../PageNotifications.jsx";
 import {MobileHeaderContent} from "../MobileAppHeader.jsx";
@@ -12,7 +11,6 @@ import MobileDailyPlanner from "./MobileDailyPlanner.jsx";
 import {getTaskHistoryEntries, getTaskRangeSummary} from "../../utils/taskHistory.js";
 import {RowActionsMenu} from "../RowActionMenuPortal.jsx";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
-import InventoryPanel from "../InventoryPanel.jsx";
 import {isSupplyLowStock} from "../../utils/supplyStock.js";
 import {
   TASK_KIND_OPTIONS,
@@ -1154,18 +1152,14 @@ function OperationsPage({
   alertFocus,
   separateRequests = false,
   onOpenRequests,
+  onOpenInventory,
+  onOpenNotes,
   canManageTasks = true,
-  canAdjustInventory = canManageTasks,
-  canManageProductSales = false,
-  canViewProductMargin = false,
-  onInventoryMovement,
   employees = [],
   tasks,
   supplies,
   waitlistEntries = [],
   onAddTask,
-  onAddNote,
-  onUpdateNote,
   onAddWaitlistEntry,
   onAlertFocusHandled,
   onBookWaitlistEntry,
@@ -1188,15 +1182,14 @@ function OperationsPage({
   onSetMainTask,
   onSaveTaskOccurrence,
   onSetTaskTemplateArchived,
-  onAddSupply,
-  onEditSupply,
-  onDeleteSupply,
 }) {
   const {isMobile} = useBreakpoint();
   const storedView = readStoredJson(VIEW_STORAGE_KEY, {});
   const [activeTab, setActiveTab] = useState(() => {
-    const storedTab = separateRequests && storedView.activeTab === "waitlist" ? "plan" : storedView.activeTab ?? "plan";
-    return !canManageTasks && ["plan", "history"].includes(storedTab) ? "notes" : storedTab;
+    if (!canManageTasks) return "waitlist";
+    if (storedView.activeTab==="history") return "history";
+    if (!separateRequests && storedView.activeTab==="waitlist") return "waitlist";
+    return "plan";
   });
   const [planMode, setPlanMode] = useState(storedView.planMode === "templates" ? "templates" : "week");
   const [selectedDate, setSelectedDate] = useState(() => getWarsawTodayInput());
@@ -1224,7 +1217,7 @@ function OperationsPage({
 
   useEffect(() => {
     if (!canManageTasks && ["plan", "history"].includes(activeTab)) {
-      const timer = window.setTimeout(() => setActiveTab("notes"), 0);
+      const timer = window.setTimeout(() => setActiveTab("waitlist"), 0);
       return () => window.clearTimeout(timer);
     }
     return undefined;
@@ -1254,6 +1247,10 @@ function OperationsPage({
         : alertFocus.section === "tasks" || alertFocus.type === "task"
           ? "plan"
           : null;
+    if (nextTab === "supplies") {
+      const timer=window.setTimeout(()=>onOpenInventory?.(),0);
+      return ()=>window.clearTimeout(timer);
+    }
     if (nextTab === "waitlist" && separateRequests) {
       const timer=window.setTimeout(()=>onOpenRequests?.(),0);
       return ()=>window.clearTimeout(timer);
@@ -1264,9 +1261,15 @@ function OperationsPage({
       if (focusTimer) window.clearTimeout(focusTimer);
       window.clearTimeout(clearTimer);
     };
-  }, [alertFocus, onAlertFocusHandled, onOpenRequests, separateRequests]);
+  }, [alertFocus, onAlertFocusHandled, onOpenRequests, onOpenInventory, separateRequests]);
 
-  const notes = tasks.filter((task) => task.type === "note");
+  useEffect(()=>{
+    if (!canManageTasks && separateRequests && !alertFocus?.entityId) {
+      const timer=window.setTimeout(()=>onOpenNotes?.(),0);
+      return ()=>window.clearTimeout(timer);
+    }
+  },[canManageTasks,separateRequests,alertFocus?.entityId,onOpenNotes]);
+
   const legacyAcquisitionRecord = tasks.find((task) => {
     const payload = getTaskPayload(task);
     return task.type !== "note" && !payload.templateKey && payload.hiddenFromPlan !== true && String(task.title ?? "").trim().toLocaleLowerCase("ru") === "01. привлечение новых клиентов";
@@ -1504,6 +1507,7 @@ function OperationsPage({
   };
 
   const isTemplateManager = activeTab === "plan" && planMode === "templates";
+  const pageTitle = isTemplateManager ? "Управление задачами" : !canManageTasks ? "Лист ожидания" : "Задачи";
   const weekendTaskCount = useMemo(() => {
     const weekendDates = [weekDays[5]?.input, weekDays[6]?.input].filter(Boolean);
     return weekTasksRaw.filter((task) => weekendDates.includes(getTaskDueDate(task))).length;
@@ -1718,7 +1722,7 @@ function OperationsPage({
   return (
     <section className={`operations-page operations-workspace ${isMobile ? "operations-page-mobile nuar-daily-work" : ""}`}>
       {/* Top Title Bar */}
-      {isMobile && <MobileHeaderContent title={<>{isTemplateManager ? "Управление задачами" : "Работа"} <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." /></>}
+      {isMobile && <MobileHeaderContent title={pageTitle}
         leading={isTemplateManager ? <IconButton icon="chevronLeft" label="Вернуться к неделе" size="md" variant="ghost" onClick={() => setPlanMode("week")} /> : null} />}
       <div className="operations-top-bar">
         {!isMobile && <div className="operations-top-title-wrap">
@@ -1733,11 +1737,11 @@ function OperationsPage({
             />
           ) : null}
           <h1 className="operations-top-title">
-            {isTemplateManager ? "Управление задачами" : "Работа"}
+            {pageTitle}
           </h1>
-          <HintIcon text="Управление ежедневными и регулярными задачами салона, закупками и листом ожидания." />
+          <HintIcon text="Ежедневные и регулярные задачи салона." />
         </div>}
-        {!isTemplateManager ? (
+        {!isTemplateManager && canManageTasks ? (
           <div className="operations-tabs-action-bar">
             <nav aria-label="Разделы работы" className="operations-tabs-nav" ref={tabsNavRef}>
               {canManageTasks ? (
@@ -1756,12 +1760,6 @@ function OperationsPage({
                   </SegmentButton>
                 </>
               ) : null}
-              <SegmentButton active={activeTab === "notes"} onClick={() => setActiveTab("notes")}>
-                Заметки
-              </SegmentButton>
-              <SegmentButton active={activeTab === "supplies"} onClick={() => setActiveTab("supplies")}>
-                Склад
-              </SegmentButton>
               {!separateRequests?<SegmentButton
                 active={activeTab === "waitlist"}
                 badge={activeWaitlistCount > 0 ? activeWaitlistCount : null}
@@ -1791,7 +1789,7 @@ function OperationsPage({
       {activeTab === "plan" ? (
         <div className="operations-plan-layout">
           {!isTemplateManager && lowStockCount > 0 ? (
-            <button className="operations-stock-alert" type="button" onClick={() => setActiveTab("supplies")}>
+            <button className="operations-stock-alert" type="button" onClick={onOpenInventory}>
               <AppIcon name="packagePlus" size="sm" />
               {lowStockCount} позиций склада требуют проверки
             </button>
@@ -1953,23 +1951,7 @@ function OperationsPage({
         </div>
       ) : null}
 
-      {activeTab === "notes" ? (
-        <NotionNotesWorkspace
-          notes={notes}
-          onAddNote={onAddNote}
-          onDeleteNote={onDeleteTask}
-          onUpdateNote={onUpdateNote}
-        />
-      ) : null}
-
       {activeTab === "history" ? <OperationsHistory tasks={workTasks} entries={historyEntries} /> : null}
-
-      {activeTab === "supplies" ? (
-        <InventoryPanel supplies={supplies} canManageTasks={canManageTasks} canAdjustInventory={canAdjustInventory}
-          canManageProductSales={canManageProductSales} canViewProductMargin={canViewProductMargin}
-          onAddSupply={onAddSupply} onEditSupply={onEditSupply} onDeleteSupply={onDeleteSupply}
-          onInventoryMovement={onInventoryMovement}/>
-      ) : null}
 
       {activeTab === "waitlist" ? (
         <section className="operations-panel-waitlist">

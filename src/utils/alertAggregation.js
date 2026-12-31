@@ -79,7 +79,7 @@ export const aggregateDisplayAlerts = (alerts, appSettings = {}) => {
         alerts: items,
         group: "operations",
         message: `${items.length} позиции требуют пополнения`,
-        page: "operations",
+        page: "inventory",
         section: "supplies",
         title: `Запасы заканчиваются — ${items.length}`,
       }),

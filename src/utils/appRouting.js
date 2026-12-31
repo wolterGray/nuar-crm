@@ -8,6 +8,8 @@ export const APP_PAGE_PATHS = {
   payments: "/payments",
   "my-earnings": "/my-earnings",
   operations: "/operations",
+  notes: "/notes",
+  inventory: "/inventory",
   requests: "/requests",
   services: "/services",
   packages: "/packages",

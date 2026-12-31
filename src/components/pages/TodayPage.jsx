@@ -69,6 +69,8 @@ function TodayReferenceBoard({
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
+  onOpenInventory,
+  onOpenRequests,
   onOpenPayments,
   onRemindVisit,
   openVisitMenuId,
@@ -146,6 +148,8 @@ function TodayReferenceBoard({
       onOpenClients?.();
       return;
     }
+    if (item.action === "inventory") return onOpenInventory?.();
+    if (item.action === "requests") return onOpenRequests?.();
     if (item.action === "operations") {
       onOpenOperations?.();
       return;
@@ -484,6 +488,8 @@ function TodayPage({
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
+  onOpenInventory,
+  onOpenRequests,
   onOpenPayments,
   onRemindVisit,
   supplies,
@@ -611,6 +617,8 @@ function TodayPage({
         onOpenCalendar={onOpenCalendar}
         onOpenClients={onOpenClients}
         onOpenOperations={onOpenOperations}
+        onOpenInventory={onOpenInventory}
+        onOpenRequests={onOpenRequests}
         onOpenPayments={onOpenPayments}
         onRemindVisit={onRemindVisit}
         openVisitMenuId={openVisitMenuId}
@@ -634,6 +642,8 @@ function TodayPage({
       onOpenCalendar={onOpenCalendar}
       onOpenClients={onOpenClients}
       onOpenOperations={onOpenOperations}
+      onOpenInventory={onOpenInventory}
+      onOpenRequests={onOpenRequests}
       onOpenPayments={onOpenPayments}
       onRemindVisit={onRemindVisit}
       openVisitMenuId={openVisitMenuId}

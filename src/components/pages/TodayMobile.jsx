@@ -173,6 +173,8 @@ function TodayMobile({
   onOpenCalendar,
   onOpenClients,
   onOpenOperations,
+  onOpenInventory,
+  onOpenRequests,
   onOpenPayments,
   onRemindVisit,
   openVisitMenuId,
@@ -243,6 +245,8 @@ function TodayMobile({
     }
     if (item.action === "payments") return onOpenPayments?.();
     if (item.action === "clients") return onOpenClients?.();
+    if (item.action === "inventory") return onOpenInventory?.();
+    if (item.action === "requests") return onOpenRequests?.();
     if (item.action === "operations") return onOpenOperations?.();
 
     return onOpenCalendar?.();

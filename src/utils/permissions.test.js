@@ -143,6 +143,8 @@ describe("Frontend RBAC: permissions.js", () => {
       expect(canViewPage("payments", readonlyUser)).toBe(false);
       expect(canViewPage("my-earnings", readonlyUser)).toBe(false);
       expect(canViewPage("operations", readonlyUser)).toBe(false);
+      expect(canViewPage("notes", readonlyUser)).toBe(false);
+      expect(canViewPage("inventory", readonlyUser)).toBe(false);
       expect(canViewPage("packages", readonlyUser)).toBe(false);
       expect(canViewPage("masters", readonlyUser)).toBe(false);
     });
@@ -227,6 +229,8 @@ describe("Frontend RBAC: permissions.js", () => {
       expect(allPages).toContain("payments");
       expect(allPages).toContain("my-earnings");
       expect(allPages).toContain("operations");
+      expect(allPages).toContain("notes");
+      expect(allPages).toContain("inventory");
       expect(allPages).toContain("services");
       expect(allPages).toContain("packages");
       expect(allPages).toContain("statistics");
@@ -258,7 +262,6 @@ describe("Frontend RBAC: permissions.js", () => {
         "calendar",
         "payments",
         "clients",
-        "operations",
       ]);
       expect(mobile.find((m) => m.page === "payments").label).toBe("Визиты");
     });
@@ -270,7 +273,6 @@ describe("Frontend RBAC: permissions.js", () => {
         "calendar",
         "payments",
         "clients",
-        "operations",
       ]);
       expect(mobile.find((m) => m.page === "payments").label).toBe("Визиты");
       expect(mobile.find((m) => m.page === "clients").label).toBe("Мои клиенты");
