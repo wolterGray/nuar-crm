@@ -148,6 +148,6 @@ export const filterPaymentRows = (paymentRows, paymentFilters, clients = []) =>
     (visit) =>
       (!paymentFilters.master || visit.master === paymentFilters.master) &&
       (!paymentFilters.payment || visit.payment === paymentFilters.payment) &&
-      (!paymentFilters.client || visit.client === paymentFilters.client || getPaymentRowClientName(visit, clients) === paymentFilters.client) &&
+      (!paymentFilters.client || getPaymentRowClientName(visit, clients) === paymentFilters.client) &&
       (!paymentFilters.date || visit.date === toDisplayDate(paymentFilters.date)),
   );
