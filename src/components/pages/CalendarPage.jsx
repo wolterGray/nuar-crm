@@ -1,3 +1,4 @@
+import {createCalendarSlotClickGate} from "../../utils/calendarSlotGesture.js";
 import {canCloseVisit} from "../../utils/visitCompletion.js";
 import {getBookingChannel} from "../../utils/acquisitionSources.js";
 import {useVisitDetails} from "../useVisitDetails.js";
@@ -313,7 +314,7 @@ function CalendarPage({
   const mobileWeekSwipeRef = useRef(null);
   const calendarContentAnimationTimerRef = useRef(null);
   const suppressMobileWeekClickRef = useRef(false);
-  const pendingSlotOpenedAtRef = useRef(0);
+  const pendingSlotClickGateRef = useRef(createCalendarSlotClickGate());
   const autoScrolledNowLineRef = useRef(null);
   const sensors = useSensors(
     useSensor(MouseSensor, {
@@ -711,7 +712,7 @@ function CalendarPage({
     : null;
 
   const startSlotLongPress = (event, employeeName) => {
-    if (event.button !== undefined && event.button !== 0) return;
+    if (event.isPrimary === false || (event.button !== undefined && event.button !== 0)) return;
     if (isEntryPointerTarget(event.target)) return;
 
     const slot = getSlotFromPointer(event, employeeName);
@@ -720,7 +721,7 @@ function CalendarPage({
       startX: event.clientX,
       startY: event.clientY,
       timer: window.setTimeout(() => {
-        pendingSlotOpenedAtRef.current = Date.now();
+        pendingSlotClickGateRef.current.reset();
         setPendingSlot(slot);
         longPressRef.current = null;
       }, 520),
@@ -1688,12 +1689,30 @@ return (
         <div
           className="nuar-calendar-add-backdrop fixed inset-0 z-50 grid place-items-center p-4 select-none"
           role="presentation"
-          onClick={() => {
-            if (Date.now() - pendingSlotOpenedAtRef.current < 450) {
-              return;
-            }
-            setPendingSlot(null);
+          onPointerDownCapture={(event) => {
+            const target = event.target.closest?.(".nuar-calendar-add-option") ||
+              (event.target === event.currentTarget ? event.currentTarget : null);
+            pendingSlotClickGateRef.current.pointerDown(target, event);
           }}
+          onPointerUpCapture={(event) => {
+            const target = event.target.closest?.(".nuar-calendar-add-option") ||
+              (event.target === event.currentTarget ? event.currentTarget : null);
+            pendingSlotClickGateRef.current.pointerUp(target, event);
+          }}
+          onPointerCancelCapture={(event) => pendingSlotClickGateRef.current.pointerCancel(event)}
+          onKeyDownCapture={(event) => {
+            const button = event.target.closest?.(".nuar-calendar-add-option");
+            if (button) pendingSlotClickGateRef.current.keyDown(button, event);
+          }}
+          onClickCapture={(event) => {
+            const target = event.target.closest?.(".nuar-calendar-add-option") ||
+              (event.target === event.currentTarget ? event.currentTarget : null);
+            if (!target || !pendingSlotClickGateRef.current.consume(target)) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onClick={() => setPendingSlot(null)}
         >
           <section
             aria-label="Добавить запись"

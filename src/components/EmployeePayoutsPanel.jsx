@@ -10,6 +10,7 @@ import {
   fetchEmployeePayouts,
 } from "../api/employeePayouts.js";
 import {formatMoney} from "../utils/formatters.jsx";
+import {getPayrollPeriodRange,getWarsawDateKey,formatPayrollPeriodRange} from "../utils/payrollPeriod.js";
 import {findClientById} from "../utils/clientLinks.js";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import {AppIcon, Button, Checkbox, EmptyState, Input} from "./ui/index.js";
@@ -18,45 +19,6 @@ import styles from "./EmployeePayoutsPanel.module.css";
 const toMoneyNumber = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
-};
-
-const toInputDate = (date) => [
-  String(date.getFullYear()).padStart(4, "0"),
-  String(date.getMonth() + 1).padStart(2, "0"),
-  String(date.getDate()).padStart(2, "0"),
-].join("-");
-
-const startOfWeek = (date) => {
-  const copy = new Date(date);
-  const day = copy.getDay() || 7;
-  copy.setDate(copy.getDate() - day + 1);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-};
-
-const getPeriodRange = (mode, customRange) => {
-  const today = new Date();
-  if (mode === "all") return {endDate: "", startDate: ""};
-  if (mode === "custom") return customRange;
-
-  if (mode === "thisWeek") {
-    const start = startOfWeek(today);
-    const end = new Date(start);
-    end.setDate(start.getDate() + 6);
-    return {endDate: toInputDate(end), startDate: toInputDate(start)};
-  }
-
-  if (mode === "previousWeek") {
-    const end = startOfWeek(today);
-    end.setDate(end.getDate() - 1);
-    const start = new Date(end);
-    start.setDate(end.getDate() - 6);
-    return {endDate: toInputDate(end), startDate: toInputDate(start)};
-  }
-
-  const start = new Date(today.getFullYear(), today.getMonth(), 1);
-  const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-  return {endDate: toInputDate(end), startDate: toInputDate(start)};
 };
 
 const formatDateTime = (earning) => {
@@ -70,7 +32,7 @@ const formatDateTime = (earning) => {
 
   const visit = earning?.visit ?? {};
   const payload = visit.payload && typeof visit.payload === "object" ? visit.payload : visit;
-  const date = payload.date || (visit.scheduledAt ? toInputDate(new Date(visit.scheduledAt)) : "");
+  const date = payload.date || (visit.scheduledAt ? getWarsawDateKey(new Date(visit.scheduledAt)) : "");
   const time = payload.time || "";
   return [date, time].filter(Boolean).join(" ");
 };
@@ -95,7 +57,7 @@ const getVisitLabel = (earning, clientProfiles = []) => {
   };
 };
 
-function PeriodFilters({customRange, mode, onCustomRange, onMode}) {
+function PeriodFilters({customRange, mode, period, onCustomRange, onMode}) {
   const filters = [
     ["thisWeek", "Эта неделя"], ["previousWeek", "Прошлая"],
     ["thisMonth", "Этот месяц"], ["all", "Всё время"], ["custom", "Период"],
@@ -113,6 +75,7 @@ function PeriodFilters({customRange, mode, onCustomRange, onMode}) {
           <Input aria-label="Конец периода" type="date" value={customRange.endDate} onChange={(event) => onCustomRange({...customRange, endDate: event.target.value})} />
         </div>
       ) : null}
+      <p className={styles.periodLabel} aria-live="polite">{formatPayrollPeriodRange(period)}</p>
     </div>
   );
 }
@@ -337,8 +300,16 @@ function EmployeePayoutsPanel({clientProfiles = [], financialQualityReport, push
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const detailRequestId = useRef(0);
-
-  const period = useMemo(() => getPeriodRange(mode, customRange), [customRange, mode]);
+  const summaryRequestId = useRef(0);
+  const [studioDate,setStudioDate] = useState(getWarsawDateKey);
+  useEffect(()=>{
+    const refreshDate=()=>setStudioDate(getWarsawDateKey());
+    const timer=window.setInterval(refreshDate,30_000);
+    document.addEventListener("visibilitychange",refreshDate);
+    window.addEventListener("focus",refreshDate);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refreshDate);window.removeEventListener("focus",refreshDate);};
+  },[]);
+  const period = useMemo(() => getPayrollPeriodRange(mode, customRange, studioDate), [customRange, mode, studioDate]);
   const selectedEarnings = useMemo(
     () => (detail?.earnings ?? []).filter((earning) => selectedIds.has(earning.id) && !earning.payoutId),
     [detail, selectedIds],
@@ -360,12 +331,14 @@ function EmployeePayoutsPanel({clientProfiles = [], financialQualityReport, push
   const visibleEmployeePayouts = selectedEmployeePayouts;
 
   const loadSummary = useCallback(async (background = false) => {
+    const requestId=++summaryRequestId.current;
     if (!background) setLoading(true);
     try {
       const [summaryResponse, payoutsResponse] = await Promise.all([
         fetchEmployeeEarningsSummary(period),
         fetchEmployeePayouts(),
       ]);
+      if(summaryRequestId.current!==requestId)return;
       const rows = Array.isArray(summaryResponse?.data?.rows) ? summaryResponse.data.rows : [];
       setSummary(rows);
       setPayouts(Array.isArray(payoutsResponse?.data) ? payoutsResponse.data : []);
@@ -377,13 +350,13 @@ function EmployeePayoutsPanel({clientProfiles = [], financialQualityReport, push
         return rows[0]?.employeeId || "";
       });
     } catch (error) {
-      if (!background) pushNotification?.({
+      if (!background && summaryRequestId.current===requestId) pushNotification?.({
         title: "Расчёты не загружены",
         message: error?.message || "Backend не вернул расчёты",
         persist: false,
       });
     } finally {
-      if (!background) setLoading(false);
+      if (summaryRequestId.current===requestId) setLoading(false);
     }
   }, [period, pushNotification]);
 
@@ -558,7 +531,7 @@ function EmployeePayoutsPanel({clientProfiles = [], financialQualityReport, push
     <section className={styles.panel}>
       <header className={styles.heading}>
         <div><h2>Расчёты</h2><p>Начисления и выплаты за период. Остаток долга — за всё время.</p></div>
-        <PeriodFilters customRange={customRange} mode={mode}
+        <PeriodFilters customRange={customRange} mode={mode} period={period}
           onCustomRange={(range) => {setCustomRange(range); setSelectedIds(new Set()); setPayoutConfirm(null);}}
           onMode={(nextMode) => {setMode(nextMode); setSelectedIds(new Set()); setPayoutConfirm(null);}} />
       </header>

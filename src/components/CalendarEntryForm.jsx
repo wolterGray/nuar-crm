@@ -21,6 +21,7 @@ import {FieldLabel} from "./HintIcon.jsx";
 import {toVisitNumber} from "../utils/visits.jsx";
 import {formatMoney, getDaysSinceDisplayDate, toDisplayDate} from "../utils/formatters.jsx";
 import {Button, Input, Select, Textarea, AppIcon} from "./ui/index.js";
+import QuickBookingSlots from "./QuickBookingSlots.jsx";
 
 const DEFAULT_ENTRY_COLOR = "#748091";
 const fallbackColors = ["#4f8edc", "#8b6fd6", "#45a873", "#d78a42", "#c75b78"];
@@ -154,6 +155,10 @@ const calendarEntrySchema = z
 
 function CalendarEntryForm({
   canViewStandbyCompensation = false,
+  appSettings = {},
+  waitlistEntries = [],
+  canManageAllCalendar = true,
+  calendarEmployeeId = null,
   initialEntry,
   calendarEntries,
   certificates = [],
@@ -199,11 +204,14 @@ function CalendarEntryForm({
             String(initialEntry.amount).trim() !== "")),
     ),
   );
+  const [pricingEdited,setPricingEdited] = useState(false);
   const allowAutoPricing = useCallback(() => {
     pricingTouchedRef.current = false;
+    setPricingEdited(false);
   }, []);
   const markPricingTouched = useCallback(() => {
     pricingTouchedRef.current = true;
+    setPricingEdited(true);
   }, []);
   const defaultTime = initialEntry?.time ?? selectedTime ?? "10:00";
   const initialServiceValue=initialEntry?storedBookingServiceValue(initialEntry):selectedServiceId??"";
@@ -1055,6 +1063,22 @@ function CalendarEntryForm({
           </label>
           )}
         </div>
+        {kind === "visit" && !initialEntry && !waitlistBooking && service && !service.historical && durationOptions.includes(Number(duration)) &&
+          (canManageAllCalendar || (calendarEmployeeId != null && (!secondaryMaster||secondaryMaster==="__standby__"))) &&
+          <QuickBookingSlots
+            service={service} duration={duration} date={date} time={time}
+            master={master} secondaryMaster={secondaryMaster}
+            employees={employees} calendarEntries={calendarEntries} waitlistEntries={waitlistEntries}
+            services={services} appSettings={appSettings}
+            onlyEmployeeId={canManageAllCalendar?null:calendarEmployeeId}
+            showPrices={!pricingEdited&&!["Пакет","Сертификат","Бартер"].includes(payment)}
+            onSelect={(slot)=>{
+              setFormValue("date",slot.date);
+              setFormValue("time",slot.time);
+              setFormValue("endTime",slot.endTime);
+              setFormValue("master",slot.master);
+            }}
+          />}
       </fieldset>
 
       {kind !== "visit" ? (

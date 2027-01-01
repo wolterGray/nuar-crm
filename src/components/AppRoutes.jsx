@@ -239,7 +239,8 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
               employees: props.employees,
               inactiveClientDays: props.inactiveClientDays,
               appSettings: props.appSettings,
-              onAddVisit: props.openCreateCalendarEntry,
+              onAddVisit: canPerform("create","calendar_entry",null,user)?props.openCreateCalendarEntry:undefined,
+              onAddWaitlist: canViewPage("requests",user)?props.openCreateWaitlistEntry:undefined,
               onOpenAppointment: canViewPage("calendar",user)?props.openClientAppointment:undefined,
               onMessageClient: hasPermission(user, PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? props.openClientMessageTemplates : undefined,
               onEditClient: canPerform("manage", "client", null, user) ? props.openEditClient : null,
@@ -281,7 +282,8 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             employees={props.employees}
             inactiveClientDays={props.inactiveClientDays}
             onAddClient={canManageClients ? props.openCreateClient : null}
-            onAddVisit={props.openCreateCalendarEntry}
+            onAddVisit={canPerform("create","calendar_entry",null,user)?props.openCreateCalendarEntry:undefined}
+            onAddWaitlist={canViewPage("requests",user)?props.openCreateWaitlistEntry:undefined}
             onOpenAppointment={canViewPage("calendar",user)?props.openClientAppointment:undefined}
             onAlertFocusHandled={props.clearAlertFocus}
             appSettings={props.appSettings}

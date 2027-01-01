@@ -33,6 +33,7 @@ function WaitlistForm({
   const [clientName, setClientName] = useState(() =>
     getInitialClientName(clientProfiles, defaults, editingEntry),
   );
+  const [selectedClientId,setSelectedClientId] = useState(defaults?.clientId ?? null);
   const [preferredDate, setPreferredDate] = useState(
     editingEntry?.preferredDate ?? defaults?.preferredDate ?? "",
   );
@@ -52,16 +53,23 @@ function WaitlistForm({
 
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const selectedProfile = selectedClientId != null
+    ? clientProfiles.find((client) => String(client.id) === String(selectedClientId))
+    : null;
   const matches = clientProfiles.filter((client) => normalizeClientName(client.name) === normalizeClientName(clientName));
   const invalidTime = Boolean(preferredTimeFrom && preferredTimeTo && preferredTimeFrom >= preferredTimeTo);
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (saving || invalidTime) return;
-    if (!editingEntry && matches.length !== 1) {
+    if (!editingEntry && selectedClientId != null && !selectedProfile) {
+      setSubmitError("Выбранный профиль больше недоступен. Выберите клиента снова.");
+      return;
+    }
+    if (!editingEntry && !selectedProfile && matches.length !== 1) {
       setSubmitError(matches.length > 1 ? "Есть несколько клиентов с таким именем. Уточните профиль в базе." : "Выберите клиента из базы.");
       return;
     }
-    const client = editingEntry ? clientProfiles.find((item) => String(item.id) === String(editingEntry.clientId)) : matches[0];
+    const client = editingEntry ? clientProfiles.find((item) => String(item.id) === String(editingEntry.clientId)) : selectedProfile ?? matches[0];
     setSaving(true);
     setSubmitError("");
     try { await onSubmit?.({
@@ -80,11 +88,12 @@ function WaitlistForm({
       <Field label="Клиент">
         <ClientAutocomplete
           clients={clientProfiles}
+          distinguishClients
           disabled={Boolean(editingEntry)}
           id="waitlist-client-options"
           required={!editingEntry}
           value={clientName}
-          onChange={(event) => setClientName(event.target.value)}
+          onChange={(event) => {setClientName(event.target.value);setSelectedClientId(event.target.clientId ?? null);setSubmitError("");}}
         />
       </Field>
       <label>

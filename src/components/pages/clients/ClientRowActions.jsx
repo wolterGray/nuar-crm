@@ -78,14 +78,14 @@ function ClientRowActions({
         <div className="clients-row-menu" role="menu">
           {isWorkspace ? (
             <>
-              <button
+              {handleAddToWaitlist && <button
                 className="clients-row-menu-item"
                 role="menuitem"
                 type="button"
                 onClick={handleAddWaitlist}>
                 <AppIcon name="clock" size="xs" />
                 <span>В лист ожидания</span>
-              </button>
+              </button>}
               {onDeleteClient ? (
                 <button
                   className="clients-row-menu-item is-danger"
@@ -117,14 +117,14 @@ function ClientRowActions({
                 <span>Написать</span>
               </button>
               )}
-              <button
+              {handleAddToWaitlist && <button
                 className="clients-row-menu-item"
                 role="menuitem"
                 type="button"
                 onClick={handleAddWaitlist}>
                 <AppIcon name="calendarPlus" size="xs" />
                 <span>Записать</span>
-              </button>
+              </button>}
               {onEditClient ? (
                 <button
                   className="clients-row-menu-item"

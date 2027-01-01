@@ -1,3 +1,4 @@
+import {useId, useRef, useState} from "react";
 import {appointmentCalendarTarget} from "../../../utils/calendarDeepLink.js";
 import AppIcon from "../../ui/AppIcon.jsx";
 import Button from "../../ui/Button.jsx";
@@ -20,7 +21,7 @@ function ProfileRow({label, children, className = ""}) {
 function Appointments({appointments, client, formatMoney, handleRepeatVisit,onOpenAppointment}) {
   return <div className="nuar-cp-list">
     {appointments.map(appointment => (
-      <article className="nuar-cp-appointment relative" key={appointment.id}>
+      <article className={`nuar-cp-appointment relative ${handleRepeatVisit ? "has-repeat" : ""}`} key={appointment.id}>
         {onOpenAppointment&&appointmentCalendarTarget(appointment)&&<button type="button" className="calendar-appointment-link" aria-label={`Открыть визит в календаре: ${appointment.date} ${appointment.time}`} onClick={()=>onOpenAppointment(appointment)}/>}
         <div className="nuar-cp-appointment-date">
           <strong>{appointment.date}</strong>
@@ -51,103 +52,185 @@ function Appointments({appointments, client, formatMoney, handleRepeatVisit,onOp
   </div>;
 }
 
+/** Secondary profile information is kept in-place and mounted only on demand. */
+function Disclosure({title, icon, summary, children, defaultOpen = false}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const contentId = useId();
+  return <section className={`nuar-cp-disclosure ${open ? "is-open" : ""}`}>
+    <button className="nuar-cp-disclosure-trigger" type="button" aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(value => !value)}>
+      <AppIcon name={icon} size="sm" className="nuar-cp-disclosure-icon"/>
+      <span className="nuar-cp-disclosure-copy"><strong>{title}</strong>{summary && <small>{summary}</small>}</span>
+      <AppIcon name="chevronDown" size="sm" className="nuar-cp-disclosure-chevron"/>
+    </button>
+    <div id={contentId} hidden={!open} className="nuar-cp-disclosure-content">{open && children}</div>
+  </section>;
+}
+
+function VisitPreview({title,appointment,emptyText,formatAppointmentSummary,onOpenAppointment,repeat}) {
+  const canOpen = Boolean(appointment && onOpenAppointment && appointmentCalendarTarget(appointment));
+  return <section className="nuar-cp-visit-preview">
+    <h3>{title}</h3>
+    {appointment ? <div className="nuar-cp-visit-preview-row">
+      {canOpen ? <button className="nuar-cp-visit-preview-link" type="button"
+        aria-label={`Открыть визит в календаре: ${appointment.date} ${appointment.time}`}
+        onClick={()=>onOpenAppointment(appointment)}>
+        <span className="nuar-cp-overview-item">
+          <strong>{appointment.service || "Услуга не указана"}</strong>
+          <small>{formatAppointmentSummary(appointment)}{appointment.master && appointment.master !== "—" ? ` · ${appointment.master}` : ""}</small>
+        </span>
+        <AppIcon name="chevronRight" size="xs"/>
+      </button> : <div className="nuar-cp-overview-item">
+        <strong>{appointment.service || "Услуга не указана"}</strong>
+        <small>{formatAppointmentSummary(appointment)}{appointment.master && appointment.master !== "—" ? ` · ${appointment.master}` : ""}</small>
+      </div>}
+      {repeat && <IconButton className="nuar-cp-repeat-icon" label="Повторить последний визит" icon="rotateCcw" variant="ghost" onClick={repeat}/>}
+    </div> : <p className="nuar-cp-empty">{emptyText}</p>}
+  </section>;
+}
+
 export default function MobileClientWorkspace({
   client, activeTab, setActiveTab, visitHistoryFilter, setVisitHistoryFilter,
   filteredAppointments, clientCommunications, copiedField, copyToClipboard,
   noteSavedFeedback, handleNoteBlur, formatInstagram, formatMoney,
   formatAppointmentSummary, onClose, backLabel = "Вернуться к клиентам", onAddVisit, onEditClient, onMessageClient,
   onUpdateClientNote, handleRepeatVisit,onOpenAppointment,
+  closeIcon = "chevronLeft", workspaceActions,
 }) {
-  const tabs = [
-    {id:"overview",label:"Обзор"},
-    {id:"visits",label:"Визиты",count:client.appointments.length},
-    {id:"payments",label:"Оплаты"},
-    {id:"packages",label:"Пакеты",count:client.packagesCount + client.activeCertificates.length},
-    {id:"notes",label:"Заметки",dot:client.hasNote},
-    {id:"messages",label:"Сообщения",count:clientCommunications.length},
-  ];
+  // Desktop still uses individual tabs. When resizing from desktop, reveal
+  // the same section inside the mobile overview instead of losing it.
+  const mode = activeTab === "visits" ? "visits" : "overview";
+  const bodyRef = useRef(null);
+  const selectMode = (next) => {
+    if (mode === next) return;
+    setActiveTab(next);
+    bodyRef.current?.scrollTo({top:0});
+  };
   const latest = client.appointments.find(appointment => appointment.status === "Окончен");
   const insta = formatInstagram(client.instagram);
   const phone = String(client.phone || "").trim();
   const normalizedPhone = phone.replace(/[^\d+]/g,"");
   const phoneValid = /^\+?\d{7,15}$/.test(normalizedPhone);
   const addVisit = () => onAddVisit?.({client: client.name, clientId: client.id, date: getTodayInput(), kind:"visit"});
-  const payments = client.appointments.filter(app => app.total !== null && app.total > 0);
+  const payments = client.paymentHistory ?? client.appointments.filter(app => app.status === "Окончен" && app.total !== null && app.total > 0);
+  const packages = client.activePackages ?? [];
+  const certificates = client.activeCertificates ?? [];
+  const packageCount = packages.length + certificates.length;
+  const note = String(client.note || "").trim();
+  const hasActions = Boolean(onAddVisit || onMessageClient || workspaceActions);
 
   return (
-    <div className="client-workspace-drawer nuar-client-profile">
-      <header className="nuar-cp-header">
-        <IconButton label={backLabel} icon="chevronLeft" variant="ghost" onClick={onClose} />
-        <div className="nuar-cp-identity">
-          <h2>{client.name || client.phone || "Без имени"}</h2>
-          <div className="nuar-cp-meta">
-            <span className={`nuar-cp-status is-${statusTone(client.autoStatus)}`}>{client.autoStatus}</span>
-            {client.isVip && <span className="nuar-cp-vip"><AppIcon name="crown" size="xs"/> VIP</span>}
-            {client.hasDebt && <span className="nuar-cp-danger">Долг {formatMoney(client.totalDebt)}</span>}
+    <div className="client-workspace-drawer nuar-client-profile nuar-client-profile-compact">
+      <header className="nuar-cp-top">
+        <div className="nuar-cp-header">
+          <IconButton label={backLabel} icon={closeIcon} variant="ghost" onClick={onClose} />
+          <div className="nuar-cp-identity">
+            <h2>{client.name || client.phone || "Без имени"}</h2>
+            <div className="nuar-cp-meta">
+              {client.autoStatus && <span className={`nuar-cp-status is-${statusTone(client.autoStatus)}`}>{client.autoStatus}</span>}
+              {client.isVip && <span className="nuar-cp-vip"><AppIcon name="crown" size="xs"/> VIP</span>}
+              {client.hasDebt && <span className="nuar-cp-danger">Долг {formatMoney(client.totalDebt)}</span>}
+            </div>
           </div>
+          {onEditClient && <IconButton label="Изменить клиента" icon="edit" variant="ghost" onClick={() => onEditClient(client)} />}
         </div>
-        {onEditClient && <IconButton label="Изменить клиента" icon="edit" variant="ghost" onClick={() => onEditClient(client)} />}
+        <div className="nuar-cp-contact-line">
+          {phoneValid ? <a href={`tel:${normalizedPhone}`} aria-label={`Позвонить: ${phone}`}><AppIcon name="phone" size="sm"/>{phone}</a>
+            : <span>{phone || "Телефон не указан"}</span>}
+          {phone && copyToClipboard && <IconButton label="Скопировать телефон" icon={copiedField === "phone" ? "check" : "copy"} variant="ghost" onClick={() => copyToClipboard(phone,"phone")}/>}
+        </div>
+        {hasActions && <div className={`nuar-cp-primary-actions ${onAddVisit && onMessageClient ? "has-secondary" : ""} ${workspaceActions ? "has-more" : ""} ${!onAddVisit&&!onMessageClient ? "only-more" : ""}`}>
+          {onAddVisit && <Button className="nuar-cp-add" leftIcon="calendarPlus" variant="primary" onClick={addVisit}>Новый визит</Button>}
+          {onMessageClient && <Button className="nuar-cp-message" leftIcon="message" variant={onAddVisit ? "ghost" : "primary"} onClick={() => onMessageClient(client)}>Написать</Button>}
+          {workspaceActions && <div className="nuar-cp-workspace-menu">{workspaceActions}</div>}
+        </div>}
       </header>
 
-      <div className="nuar-cp-summary" aria-label="Краткая статистика клиента">
-        <div><small>Визиты</small><strong>{client.visitsCount}</strong></div>
-        <div><small>Ср. чек</small><strong>{formatMoney(client.averageCheck)}</strong></div>
-        <div><small>Последний</small><strong>{client.lastVisit === "—" ? "—" : String(client.lastVisit).slice(0,5)}</strong></div>
-      </div>
       <nav className="nuar-cp-tabs" aria-label="Разделы профиля">
-        {tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id}
-          className={activeTab === tab.id ? "is-active" : ""} onClick={() => setActiveTab(tab.id)}>
-          {tab.label}{Boolean(tab.count) && <small>{tab.count}</small>}{tab.dot && <i aria-hidden="true" />}
-        </button>)}
+        <button type="button" aria-pressed={mode === "overview"} className={mode === "overview" ? "is-active" : ""} onClick={()=>selectMode("overview")}>Обзор</button>
+        <button type="button" aria-pressed={mode === "visits"} className={mode === "visits" ? "is-active" : ""} onClick={()=>selectMode("visits")}>Визиты <small>{client.appointments.length}</small></button>
       </nav>
 
-      <div role="region" className="nuar-cp-body" aria-label={tabs.find(tab => tab.id === activeTab)?.label}>
-        {activeTab === "overview" && <>
-          <section className="nuar-cp-section">
-            <h3>Следующая запись</h3>
-            {client.nextAppointment ? <div className="nuar-cp-overview-item">
-              <strong>{formatAppointmentSummary(client.nextAppointment)}</strong>
-              <small>{client.nextAppointment.service || "Услуга не указана"}</small>
-              <small>{client.nextAppointment.master}</small>
-            </div> : <p className="nuar-cp-empty">Нет запланированных визитов.</p>}
-          </section>
-          {latest && <section className="nuar-cp-section">
-            <h3>Последний визит</h3>
-            <div className="nuar-cp-repeat">
-              <div className="nuar-cp-overview-item"><strong>{latest.service}</strong><small>{latest.date} · {latest.master}</small></div>
-              {handleRepeatVisit && <Button className="nuar-cp-text-action" leftIcon="rotateCcw" variant="ghost" onClick={() => handleRepeatVisit?.(client, latest)}>Повторить</Button>}
+      <div ref={bodyRef} role="region" className="nuar-cp-body" aria-label={mode === "visits" ? "Визиты" : "Обзор"}>
+        {mode === "overview" && <>
+          <div className="nuar-cp-summary" aria-label="Краткая статистика клиента">
+            <div><small>Визиты</small><strong>{client.visitsCount}</strong></div>
+            <div><small>Средний платёж</small><strong>{formatMoney(client.averageCheck)}</strong></div>
+            <div><small>По учёту оплат</small><strong>{formatMoney(client.totalIncome)}</strong></div>
+          </div>
+          <div className="nuar-cp-visit-previews">
+            <VisitPreview title="Следующая запись" appointment={client.nextAppointment} emptyText="Нет запланированных визитов."
+              formatAppointmentSummary={formatAppointmentSummary} onOpenAppointment={onOpenAppointment}/>
+            {latest && <VisitPreview title="Последний визит" appointment={latest} formatAppointmentSummary={formatAppointmentSummary}
+              onOpenAppointment={onOpenAppointment} repeat={handleRepeatVisit ? ()=>handleRepeatVisit(client,latest) : undefined}/>}
+          </div>
+
+          <Disclosure title="Заметка" icon="fileText" summary={note || "Нет заметки"} defaultOpen={activeTab === "notes"}>
+            <div className="nuar-cp-section-head">
+              <small className="nuar-cp-empty">{onUpdateClientNote ? "Сохраняется автоматически при снятии фокуса." : "Только просмотр."}</small>
+              {noteSavedFeedback && <span className="nuar-cp-saved" role="status">Сохранено</span>}
             </div>
-          </section>}
-          <section className="nuar-cp-section">
-            <h3>Контакты</h3>
+            <Textarea aria-label="Заметка о клиенте" key={`${client.id}-${client.note || ""}-mobile`}
+              defaultValue={client.note || ""} readOnly={!onUpdateClientNote}
+              placeholder="Пожелания, противопоказания, особенности визитов..." rows={5} onBlur={handleNoteBlur}/>
+          </Disclosure>
+
+          <Disclosure title="Пакеты и сертификаты" icon="package"
+            summary={packageCount ? `${packages.length} пак. · ${certificates.length} серт.` : "Нет активных"}
+            defaultOpen={activeTab === "packages"}>
+            <h3>Абонементы и пакеты ({packages.length})</h3>
+            {packages.map(pkg => <div className="nuar-cp-payment-row" key={pkg.id}>
+              <div><strong>{pkg.packageName || "Пакет"}</strong><small>Осталось сеансов</small></div>
+              <b>{pkg.remainingVisits} из {pkg.totalVisits || pkg.visitsCount || "—"}</b>
+            </div>)}
+            {!packages.length && <p className="nuar-cp-empty">Нет активных пакетов.</p>}
+            <h3 className="nuar-cp-subheading">Сертификаты ({certificates.length})</h3>
+            {certificates.map(cert => <div className="nuar-cp-payment-row" key={cert.id}>
+              <div><strong>{cert.code || "Сертификат"}</strong><small>Остаток баланса</small></div><b>{getCertificateBalanceLabel(cert)}</b>
+            </div>)}
+            {!certificates.length && <p className="nuar-cp-empty">Нет активных сертификатов.</p>}
+          </Disclosure>
+
+          <Disclosure title="Оплаты" icon="wallet" summary={client.hasDebt ? `Долг ${formatMoney(client.totalDebt)}` : payments.length ? `${formatMoney(client.totalIncome)} по учёту` : "Нет записей об оплатах"}
+            defaultOpen={activeTab === "payments"}>
+            <dl className="nuar-cp-finance-summary">
+              <ProfileRow label="По учёту оплат">{formatMoney(client.totalIncome)}</ProfileRow>
+              <ProfileRow className={client.hasDebt ? "nuar-cp-debt-row" : ""} label="Текущий долг">{client.hasDebt ? formatMoney(client.totalDebt) : "0 zł"}</ProfileRow>
+            </dl>
+            <section aria-label="История оплат"><h3 className="nuar-cp-subheading">История оплат</h3>
+              {payments.map(payment => <div className="nuar-cp-payment-row" key={payment.id}>
+                <div><strong>{payment.date}</strong><small>{payment.service} · {payment.payment}</small></div><b>{formatMoney(payment.total)}</b>
+              </div>)}
+              {!payments.length && <p className="nuar-cp-empty">Оплат по клиенту пока не зафиксировано.</p>}
+            </section>
+          </Disclosure>
+
+          <Disclosure title="Данные клиента" icon="user" summary="Контакты и предпочтения">
             <dl>
-              <ProfileRow label="Телефон">{phoneValid ? <a href={`tel:${normalizedPhone}`}>{phone}</a> : phone || "Не указан"}
-                {phone && <IconButton label="Скопировать телефон" icon={copiedField === "phone" ? "check" : "copy"} variant="ghost"
-                  onClick={() => copyToClipboard(phone,"phone")} />}</ProfileRow>
               {client.email && <ProfileRow label="Email">{client.email}</ProfileRow>}
               {client.telegram && <ProfileRow label="Telegram"><a href={client.telegram.startsWith("http") ? client.telegram : `https://t.me/${client.telegram.replace("@","")}`} target="_blank" rel="noreferrer">{client.telegram}</a></ProfileRow>}
               {insta && <ProfileRow label="Instagram"><a href={insta.url} target="_blank" rel="noreferrer">{insta.displayHandle}</a></ProfileRow>}
               {client.birthday && <ProfileRow label="Дата рождения">{client.birthday}</ProfileRow>}
-            </dl>
-          </section>
-          {client.note && <section className="nuar-cp-section">
-            <div className="nuar-cp-section-head"><h3>Заметка</h3><Button className="nuar-cp-text-action" variant="ghost" onClick={() => setActiveTab("notes")}>Открыть</Button></div>
-            <p className="nuar-cp-note-preview">{client.note}</p>
-          </section>}
-          <section className="nuar-cp-section">
-            <h3>Предпочтения</h3>
-            <dl>
               <ProfileRow label="Любимый мастер">{client.preference || "Любой мастер"}</ProfileRow>
               <ProfileRow label="Любимая услуга">{client.favoriteService || "—"}</ProfileRow>
               <ProfileRow label="Язык сообщений">{client.messageLanguage || "Польский"}</ProfileRow>
               {client.source && <ProfileRow label="Первичный источник">{client.source}</ProfileRow>}
               {client.tags && <ProfileRow label="Теги">{client.tags}</ProfileRow>}
             </dl>
-          </section>
-          <ClientLoyaltyCard client={client} key={client.id}/>
+          </Disclosure>
+
+          <Disclosure title="Сообщения" icon="message" summary={clientCommunications.length ? `${clientCommunications.length} в журнале` : "История пуста"} defaultOpen={activeTab === "messages"}>
+            {clientCommunications.map(entry => <div className="nuar-cp-payment-row" key={entry.id}>
+              <div><strong>{entry.channel}</strong><small>{entry.templateName}</small></div>
+              <small>{new Date(entry.createdAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})}</small>
+            </div>)}
+            {!clientCommunications.length && <p className="nuar-cp-empty">История сообщений пуста.</p>}
+          </Disclosure>
+          <Disclosure title="NUARR Club" icon="shield" summary="Карта лояльности">
+            <ClientLoyaltyCard client={client} key={client.id}/>
+          </Disclosure>
         </>}
 
-        {activeTab === "visits" && <>
+        {mode === "visits" && <>
           <div className="nuar-cp-history-filter" role="group" aria-label="Фильтр визитов">
             {[["all","Все",client.appointments.length],["future","Будущие",client.upcomingVisitsCount],["past","Завершённые",client.completedVisitsCount]].map(([id,label,count])=>(
               <button type="button" key={id} className={visitHistoryFilter === id ? "is-active" : ""} aria-pressed={visitHistoryFilter === id} onClick={() => setVisitHistoryFilter(id)}>
@@ -157,57 +240,7 @@ export default function MobileClientWorkspace({
           </div>
           <Appointments appointments={filteredAppointments} client={client} formatMoney={formatMoney} handleRepeatVisit={handleRepeatVisit} onOpenAppointment={onOpenAppointment}/>
         </>}
-
-        {activeTab === "payments" && <>
-          <dl className="nuar-cp-finance-summary">
-            <ProfileRow label="Сумма по учёту">{formatMoney(client.totalIncome)}</ProfileRow>
-            <ProfileRow className={client.hasDebt ? "nuar-cp-debt-row" : ""} label="Текущий долг">{client.hasDebt ? formatMoney(client.totalDebt) : "0 zł"}</ProfileRow>
-          </dl>
-          <section className="nuar-cp-section"><h3>История расчётов</h3>
-            {payments.map(appointment => <div className="nuar-cp-payment-row" key={appointment.id}>
-              <div><strong>{appointment.date}</strong><small>{appointment.service} · {appointment.payment}</small></div><b>{formatMoney(appointment.total)}</b>
-            </div>)}
-            {!payments.length && <p className="nuar-cp-empty">Оплат по клиенту пока не зафиксировано.</p>}
-          </section>
-        </>}
-
-        {activeTab === "packages" && <>
-          <section className="nuar-cp-section"><h3>Абонементы и пакеты ({client.activePackages.length})</h3>
-            {client.activePackages.map(pkg => <div className="nuar-cp-payment-row" key={pkg.id}>
-              <div><strong>{pkg.packageName || "Пакет"}</strong><small>Осталось сеансов</small></div>
-              <b>{pkg.remainingVisits} из {pkg.totalVisits || pkg.visitsCount || "—"}</b>
-            </div>)}
-            {!client.activePackages.length && <p className="nuar-cp-empty">Активных пакетов нет.</p>}
-          </section>
-          <section className="nuar-cp-section"><h3>Сертификаты ({client.activeCertificates.length})</h3>
-            {client.activeCertificates.map(cert => <div className="nuar-cp-payment-row" key={cert.id}>
-              <div><strong>{cert.code || "Сертификат"}</strong><small>Остаток баланса</small></div><b>{getCertificateBalanceLabel(cert)}</b>
-            </div>)}
-            {!client.activeCertificates.length && <p className="nuar-cp-empty">Активных сертификатов нет.</p>}
-          </section>
-        </>}
-
-        {activeTab === "notes" && <section className="nuar-cp-section">
-          <div className="nuar-cp-section-head"><h3>Заметки и особенности клиента</h3>{noteSavedFeedback && <span className="nuar-cp-saved">Сохранено</span>}</div>
-          <p className="nuar-cp-empty">{onUpdateClientNote ? "Сохраняется автоматически при снятии фокуса." : "Только просмотр."}</p>
-          <Textarea aria-label="Заметка о клиенте" key={`${client.id}-${client.note || ""}-mobile`}
-            defaultValue={client.note || ""} readOnly={!onUpdateClientNote}
-            placeholder="Пожелания, противопоказания, особенности визитов..." rows={8} onBlur={handleNoteBlur}/>
-        </section>}
-
-        {activeTab === "messages" && <section className="nuar-cp-section"><h3>История коммуникаций</h3>
-          {clientCommunications.map(entry => <div className="nuar-cp-payment-row" key={entry.id}>
-            <div><strong>{entry.channel}</strong><small>{entry.templateName}</small></div>
-            <small>{new Date(entry.createdAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})}</small>
-          </div>)}
-          {!clientCommunications.length && <p className="nuar-cp-empty">История сообщений пуста.</p>}
-        </section>}
       </div>
-
-      {(onAddVisit || onMessageClient) && <footer className="nuar-cp-footer" style={!onAddVisit||!onMessageClient?{gridTemplateColumns:"minmax(0,1fr)"}:undefined}>
-        {onAddVisit && <Button className="nuar-cp-add" leftIcon="calendarPlus" variant="primary" onClick={addVisit}>Новый визит</Button>}
-        {onMessageClient && <Button className="nuar-cp-message" leftIcon="message" variant="ghost" onClick={() => onMessageClient(client)}>Написать</Button>}
-      </footer>}
     </div>
   );
 }

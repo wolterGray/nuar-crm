@@ -100,3 +100,19 @@ test('package earnings are serialized only for authorized payroll reads and neve
   const sanitized = stripPackageEarningFields({recordedEmployeePayout: '9999', price: 500, payload: {employeeEarning: {amount: '1'}}});
   assert.deepEqual(sanitized, {price: 500, payload: {}});
 });
+
+test('payout period uses Warsaw calendar dates at winter and summer month boundaries',()=>{
+  const {buildEmployeeEarningsSummaryRows}=employeePayoutsRouter._private;
+  const employees=[{id:1,name:'Master'}];
+  const earnings=[
+    {employeeId:1,amount:'80',payoutId:1,payout:{status:'PAID',paidAt:'2026-12-31T23:15:00Z'},visit:{payload:{date:'2026-12-31'}}},
+    {employeeId:1,amount:'112',payoutId:2,payout:{status:'PAID',paidAt:'2027-01-01T10:00:00Z'},visit:{scheduledAt:'2026-12-31T23:30:00Z'}},
+    {employeeId:1,amount:'80',payoutId:3,payout:{status:'PAID',paidAt:'2027-06-30T22:15:00Z'},visit:{payload:{date:'2027-06-30'}}},
+  ];
+  const january=buildEmployeeEarningsSummaryRows({employees,earnings,startDate:'2027-01-01',endDate:'2027-01-31'})[0];
+  assert.equal(january.earned,'112');
+  assert.equal(january.paid,'192');
+  assert.equal(january.unpaid,'0');
+  const july=buildEmployeeEarningsSummaryRows({employees,earnings,startDate:'2027-07-01',endDate:'2027-07-31'})[0];
+  assert.equal(july.paid,'80');
+});

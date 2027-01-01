@@ -43,6 +43,7 @@
 }
 .periodDates {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2);}
 .periodDates input {min-width: 0; width: 100%;}
+.periodLabel {margin:0; color:var(--color-text-muted);font-size:var(--text-xs);text-align:center;font-variant-numeric:tabular-nums;}
 .masters {display: grid; gap: var(--space-2); min-width: 0;}
 .master {
   display: block;
