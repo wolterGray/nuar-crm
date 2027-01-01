@@ -5,7 +5,6 @@ import {
   findClientAppointments,
   normalizeTemplate,
   normalizeTemplateList,
-  NUAR_STARTER_TEMPLATES,
   substituteVariables,
   TEMPLATE_CATEGORIES,
   TEMPLATE_LANGUAGES,
@@ -79,11 +78,9 @@ describe("templateManager", () => {
     });
   });
 
-  it("builds starter templates when list is empty", () => {
-    const list = normalizeTemplateList([]);
-    expect(list.length).toBeGreaterThanOrEqual(NUAR_STARTER_TEMPLATES.length);
-    expect(list.some((t) => t.category === "booking_confirmation")).toBe(true);
-    expect(list.some((t) => t.category === "reminders")).toBe(true);
+  it("never resurrects deleted templates", () => {
+    expect(normalizeTemplateList([])).toEqual([]);
+    expect(normalizeTemplateList([{id:1,name:"Actual",body:"a"}])).toHaveLength(1);
   });
 
   it("builds client context from client profile and calendar entry", () => {
@@ -96,7 +93,7 @@ describe("templateManager", () => {
       duration: 45,
       price: 180,
     };
-    const settings = {studioAddress: "ul. Złota 44", studioName: "NUAR"};
+    const settings = {studioAddress: "ul. Świętojerska 5/7, Warszawa", studioName: "NUAR"};
 
     const context = buildClientContext(client, appointment, settings);
     expect(context.client_name).toBe("Катерина");
@@ -105,7 +102,7 @@ describe("templateManager", () => {
     expect(context.master_name).toBe("Natali");
     expect(context.duration).toBe("45 мин");
     expect(context.price).toBe("180 zł");
-    expect(context.studio_address).toBe("ul. Złota 44");
+    expect(context.studio_address).toBe("ul. Świętojerska 5/7, Warszawa");
     expect(context.studio_name).toBe("NUARR");
   });
 

@@ -102,7 +102,7 @@ export default function VisitDetailsProvider({children,user,routeProps}) {
       onNoShow={canCancel && canCloseVisit(model.calendar) ? run(()=>routeProps.updateCalendarEntryStatus(model.calendar,"no_show")):undefined}
       onCancel={canCancel ? run(()=>routeProps.updateCalendarEntryStatus(model.calendar,"cancelled")):undefined}
       onAdd={canAdd ? run(()=>routeProps.openCreateCalendarEntry({kind:"visit",client:model.client.name,clientId:model.client.id})):undefined}
-      onRemind={canMessage ? run(()=>routeProps.openClientMessageTemplates(model.client)):undefined}
+      onRemind={canMessage ? run(()=>model.calendar && routeProps.remindCalendarClient ? routeProps.remindCalendarClient(model.calendar) : routeProps.openClientMessageTemplates(model.client)):undefined}
       onOpenProfile={canViewProfile ? ()=>setShowProfile(true):undefined}
     />}
     {model && showProfile && canViewProfile && <Suspense fallback={<JournalClientProfileSurface>

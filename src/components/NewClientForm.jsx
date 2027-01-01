@@ -3,6 +3,7 @@ import {useEffect, useMemo, useRef} from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {z} from "zod";
 import {FieldLabel} from "./HintIcon.jsx";
+import {resolveQuickMessageName} from "../utils/quickClientMessages.js";
 import {AppIcon, Button, Field, Input, Select, Textarea} from "./ui/index.js";
 import {CLIENT_SOURCES, getSourceOptions, UNKNOWN_SOURCE} from "../utils/acquisitionSources.js";
 import {findClientDuplicateCandidates} from "../utils/clientDuplicates.js";
@@ -94,6 +95,7 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
     control,
     name: ["name", "phone", "instagram", "telegram", "email"],
   });
+  const messageName = useWatch({control,name:"messageName"});
   const duplicateCandidates = useMemo(
     () =>
       findClientDuplicateCandidates(
@@ -151,15 +153,12 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
             ))}
           </div>
         ) : null}
-        <label>
-          <FieldLabel hint="Как обращаться в сообщениях. Пусто — возьмём первое слово или часть до «от …».">
-            Имя для SMS
-          </FieldLabel>
-          <Input
-            {...register("messageName")}
-            placeholder="Например: Анастасия"
-          />
-        </label>
+        <details className="client-message-name-options" open={Boolean(client?.messageName) || undefined}>
+          <summary>Обращение в сообщениях: {resolveQuickMessageName({name: duplicateDraft[0], messageName}) || "без имени"}</summary>
+          <Field label="Другое обращение (необязательно)">
+            <Input {...register("messageName")} placeholder={resolveQuickMessageName({name: duplicateDraft[0]}) || "Например: Анастасия"}/>
+          </Field>
+        </details>
         {showContactFields ? (
           <>
             <Field label="Телефон">

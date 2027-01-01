@@ -93,15 +93,17 @@ test('ledger source dates and owner/employee payout responses do not leak privat
   const record=entry();
   const {tx,earnings}=fixture();
   await accrueCalendarEarnings(tx,record,now);
-  const pending={...earnings[0],calendarEntry:{date:record.date,time:record.time,payload:record.payload}};
+  const pending={...earnings[0],calendarEntry:{date:record.date,time:record.time,payload:{...record.payload,clientId:123}}};
   const response=earningResponse(pending,{role:'owner'});
   assert.equal(response.settlementPending,true);
   assert.equal(response.visit.payload.client,'Guest');
+  assert.equal(response.visit.payload.clientId,123);
   assert.equal(response.visit.payload.date,record.date);
   assert.equal(response.visit.payload.time,record.time);
   assert.doesNotMatch(JSON.stringify(response),/private/);
   const denied=earningResponse(pending,{role:'readonly',effectivePermissions:{}});
   assert.equal(denied.visit.payload.client,undefined);
+  assert.equal(denied.visit.payload.clientId,undefined);
   const [row]=buildEmployeeEarningsSummaryRows({employees:[employee],earnings:[pending],startDate:record.date,endDate:record.date});
   assert.equal(row.earned,'80');assert.equal(row.unpaid,'80');assert.equal(row.unpaidCount,1);
 });

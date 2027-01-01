@@ -1,6 +1,9 @@
 import {toDisplayDate} from "./formatters.jsx";
 
 import {updateStudioBrand} from "./studioBrand.js";
+import {getClientMessageName} from "./clientMessageName.js";
+import {quickStudioAddress} from "./quickClientMessages.js";
+import {findClientByName} from "./clientLinks.js";
 
 export const TEMPLATE_CATEGORIES = [
   {id: "all", label: "Все", shortLabel: "Все", icon: "messageText"},
@@ -28,7 +31,7 @@ export const DYNAMIC_VARIABLES = [
   {key: "{master_name}", label: "Мастер", sample: "Natali", hint: "Имя массажиста"},
   {key: "{duration}", label: "Длительность", sample: "60 мин", hint: "Продолжительность сеанса"},
   {key: "{price}", label: "Стоимость", sample: "220 zł", hint: "Стоимость процедуры"},
-  {key: "{studio_address}", label: "Адрес студии", sample: "Warszawa, ul. Złota 44", hint: "Адрес массажной студии"},
+  {key: "{studio_address}", label: "Адрес студии", sample: "ul. Świętojerska 5/7, Warszawa", hint: "Адрес массажной студии"},
   {key: "{studio_name}", label: "Студия", sample: "NUARR", hint: "Название студии"},
 ];
 
@@ -50,155 +53,9 @@ export const DEFAULT_DEMO_CONTEXT = {
   master_name: "Natali",
   duration: "60 мин",
   price: "220 zł",
-  studio_address: "Warszawa, ul. Złota 44",
+  studio_address: "ul. Świętojerska 5/7, Warszawa",
   studio_name: "NUARR",
 };
-
-export const NUAR_STARTER_TEMPLATES = [
-  {
-    id: "nuar-booking-confirm",
-    name: "Подтверждение записи",
-    category: "booking_confirmation",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Dzień dobry, {client_name}! Potwierdzamy wizytę w NUARR na {service_name}: {appointment_date} o {appointment_time}. Masażysta: {master_name}. Adres: {studio_address}. Czekamy na Ciebie! 🖤",
-      ru: "Здравствуйте, {client_name}! Подтверждаем вашу запись в студию NUARR на {service_name}: {appointment_date} в {appointment_time}. Мастер: {master_name}. Адрес: {studio_address}. Ждём вас! 🖤",
-      ua: "Доброго дня, {client_name}! Підтверджуємо ваш запис у студію NUARR на {service_name}: {appointment_date} о {appointment_time}. Майстер: {master_name}. Адреса: {studio_address}. Чекаємо на вас! 🖤",
-      en: "Hello {client_name}! Confirming your visit to NUARR for {service_name}: {appointment_date} at {appointment_time}. Master: {master_name}. Address: {studio_address}. Looking forward to seeing you! 🖤",
-    },
-  },
-  {
-    id: "nuar-open-slot",
-    name: "Предложение свободного времени",
-    category: "booking_confirmation",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Mamy wolny termin na masaż w NUARR: {appointment_date} o {appointment_time}. Chcesz zarezerwować dla siebie?",
-      ru: "Здравствуйте, {client_name}! У нас появилось свободное окошко на массаж в NUARR: {appointment_date} в {appointment_time}. Забронировать для вас?",
-      ua: "Вітаємо, {client_name}! З'явилося вільне віконце на масаж у NUARR: {appointment_date} о {appointment_time}. Забронювати для вас?",
-      en: "Hello {client_name}! We have an open slot for a massage at NUARR: {appointment_date} at {appointment_time}. Would you like to book it?",
-    },
-  },
-  {
-    id: "nuar-reminder-24h",
-    name: "Напоминание о визите (за 24ч)",
-    category: "reminders",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Dzień dobry, {client_name}! Przypominamy o jutrzejszej wizycie w NUARR: {appointment_date} o {appointment_time}. Usługa: {service_name} ({duration}). Jeśli plany uległy zmianie, prosimy o informację. Do zobaczenia!",
-      ru: "Здравствуйте, {client_name}! Напоминаем о вашей записи в студию NUARR завтра, {appointment_date} в {appointment_time}. Услуга: {service_name} ({duration}). Если ваши планы изменятся, пожалуйста, предупредите нас. До встречи!",
-      ua: "Доброго дня, {client_name}! Нагадуємо про ваш візит до NUARR завтра, {appointment_date} о {appointment_time}. Послуга: {service_name} ({duration}). Якщо плани змінилися, будь ласка, попередьте нас. До зустрічі!",
-      en: "Hello {client_name}! Reminder about your appointment at NUARR tomorrow, {appointment_date} at {appointment_time}. Service: {service_name} ({duration}). Please let us know if your plans change. See you!",
-    },
-  },
-  {
-    id: "nuar-reminder-2h",
-    name: "Напоминание о визите (за 2ч)",
-    category: "reminders",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Dzień dobry, {client_name}! Czekamy na Ciebie za 2 godziny w NUARR o {appointment_time}. Masażysta {master_name} już przygotowuje gabinet. Adres: {studio_address}.",
-      ru: "Здравствуйте, {client_name}! Ждём вас через 2 часа в студии NUARR к {appointment_time}. Мастер {master_name} уже готовит кабинет. Наш адрес: {studio_address}.",
-      ua: "Доброго дня, {client_name}! Чекаємо на вас через 2 години в студії NUARR о {appointment_time}. Майстер {master_name} вже готує кабінет. Наша адреса: {studio_address}.",
-      en: "Hello {client_name}! We look forward to seeing you in 2 hours at NUARR at {appointment_time}. Master {master_name} is preparing your room. Address: {studio_address}.",
-    },
-  },
-  {
-    id: "nuar-reschedule-offer",
-    name: "Перенос записи на другое время",
-    category: "reschedule_cancel",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Dzień dobry, {client_name}! Zgodnie z ustaleniami przenosimy Twoją wizytę w NUARR. Nowy termin: {appointment_date} o {appointment_time}. Usługa: {service_name}. Dziękujemy za elastyczność!",
-      ru: "Здравствуйте, {client_name}! Перенесли вашу запись в студию NUARR на {appointment_date} в {appointment_time}. Услуга: {service_name}. Спасибо за понимание!",
-      ua: "Доброго дня, {client_name}! Перенесли ваш запис до студії NUARR на {appointment_date} о {appointment_time}. Послуга: {service_name}. Дякуємо за розуміння!",
-      en: "Hello {client_name}! Your appointment at NUARR has been rescheduled to {appointment_date} at {appointment_time}. Service: {service_name}. Thank you for your flexibility!",
-    },
-  },
-  {
-    id: "nuar-cancel-confirm",
-    name: "Подтверждение отмены записи",
-    category: "reschedule_cancel",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Potwierdzamy anulowanie Twojej wizyty na {appointment_date}. Będzie nam miło powitać Cię w innym dogodnym terminie. Dobrego dnia!",
-      ru: "Здравствуйте, {client_name}! Запись на {appointment_date} отменена. Будем рады подобрать для вас другое удобное время, когда будете готовы. Хорошего дня!",
-      ua: "Доброго дня, {client_name}! Запис на {appointment_date} скасовано. Будемо раді підібрати для вас інший зручний час. Гарного дня!",
-      en: "Hello {client_name}! Your appointment on {appointment_date} has been cancelled. We'll be happy to welcome you at another convenient time. Have a great day!",
-    },
-  },
-  {
-    id: "nuar-post-visit-review",
-    name: "Благодарность и отзыв",
-    category: "post_visit",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Dziękujemy za wizytę w NUARR, {client_name}! 🖤 Mamy nadzieję, że masaż przyniósł Ci pełny relaks. Będziemy wdzięczni za krótką opinię o Twoim masażu u {master_name}.",
-      ru: "Спасибо за визит в NUARR, {client_name}! 🖤 Надеемся, что массаж подарил вам лёгкость и отдых. Будем очень благодарны за ваш отзыв о визите к мастеру {master_name}!",
-      ua: "Дякуємо за візит до NUARR, {client_name}! 🖤 Сподіваємося, масаж подарував вам легкість та відпочинок. Будемо вдячні за відгук про роботу майстра {master_name}!",
-      en: "Thank you for visiting NUARR, {client_name}! 🖤 We hope your session was deeply relaxing. We would appreciate a short review of your massage with {master_name}!",
-    },
-  },
-  {
-    id: "nuar-post-visit-care",
-    name: "Рекомендации после массажа",
-    category: "post_visit",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Pamiętaj o piciu dużej ilości wody dzisiaj po masażu, aby wspomóc regenerację mięśni. Do zobaczenia w NUARR!",
-      ru: "Здравствуйте, {client_name}! Не забудьте пить побольше чистой воды сегодня после массажа, чтобы мышцы быстрее восстановились. До новых встреч в NUARR!",
-      ua: "Вітаємо, {client_name}! Не забудьте пити більше води сьогодні після масажу для кращого відновлення м'язів. До зустрічі в NUARR!",
-      en: "Hi {client_name}! Remember to drink plenty of water today after your massage to aid muscle recovery. See you again at NUARR!",
-    },
-  },
-  {
-    id: "nuar-reactivation",
-    name: "Возвращение клиентов",
-    category: "reactivation",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Dawno nie widzieliśmy się w NUARR. Twoje ciało zasługuje na chwilę wytchnienia i głęboki relaks. Chętnie pomożemy wybrać idealny termin!",
-      ru: "Здравствуйте, {client_name}! Давно не виделись в NUARR. Ваше тело заслуживает отдыха и качественной заботы. Будем рады подобрать для вас идеальное время для сеанса!",
-      ua: "Доброго дня, {client_name}! Давно не бачилися в NUARR. Ваше тіло заслуговує на якісний відпочинок і релакс. З радістю допоможемо обрати зручний час!",
-      en: "Hello {client_name}! We haven't seen you at NUARR for a while. Your body deserves a break and deep relaxation. We would love to help you find a great time to visit!",
-    },
-  },
-  {
-    id: "nuar-promo-packages",
-    name: "Абонементы и пакеты массажей",
-    category: "promotions",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Zadbaj o regularną regenerację: pakiety masaży w NUARR to oszczędność do 20% i stała opieka Twojego ulubionego masażysty. Zapytaj nas o szczegóły!",
-      ru: "Здравствуйте, {client_name}! Для регулярной заботы о себе в NUARR действуют пакеты массажей с выгодой до 20% и закреплением за вашим любимым мастером. Напишите нам, расскажем подробнее!",
-      ua: "Вітаємо, {client_name}! Для регулярної турботи про себе в NUARR є абонементи на масаж з вигодою до 20%. Напишіть нам, з радістю розкажемо деталі!",
-      en: "Hi {client_name}! Take regular care of your body: massage packages at NUARR save up to 20% with your preferred master. Message us for details!",
-    },
-  },
-  {
-    id: "nuar-location-info",
-    name: "Как нас найти (локация и вход)",
-    category: "other",
-    channel: "SMS",
-    archived: false,
-    translations: {
-      pl: "Cześć {client_name}! Nasze studio NUARR znajduje się pod adresem: {studio_address}. Wejście od strony ulicy, domofon NUARR. Jeśli będziesz mieć problem ze znalezieniem, zadzwoń!",
-      ru: "Здравствуйте, {client_name}! Наша студия NUARR находится по адресу: {studio_address}. Вход с фасада, домофон NUARR. Если понадобится помощь с ориентиром — позвоните нам!",
-      ua: "Доброго дня, {client_name}! Студія NUARR знаходиться за адресою: {studio_address}. Вхід з фасаду, домофон NUARR. Якщо виникнуть труднощі — телефонуйте!",
-      en: "Hello {client_name}! Our NUARR studio is located at: {studio_address}. Entrance from the street, buzzer NUARR. If you need any directions, feel free to call us!",
-    },
-  },
-];
 
 export const mapPurposeToCategory = (purpose) => {
   if (!purpose) return "other";
@@ -248,24 +105,9 @@ export const normalizeTemplate = (template) => {
   };
 };
 
-export const normalizeTemplateList = (rawList = []) => {
-  const current = Array.isArray(rawList) ? rawList.map(normalizeTemplate).filter(Boolean) : [];
-
-  // If list is completely empty, supply our professional starter library
-  if (!current.length) {
-    return NUAR_STARTER_TEMPLATES.map(normalizeTemplate);
-  }
-
-  // Ensure starter templates exist if not yet created by id
-  const existingIds = new Set(current.map((t) => String(t.id)));
-  const existingNames = new Set(current.map((t) => String(t.name).toLowerCase().trim()));
-
-  const missingStarters = NUAR_STARTER_TEMPLATES.filter(
-    (starter) => !existingIds.has(String(starter.id)) && !existingNames.has(String(starter.name).toLowerCase().trim()),
-  ).map(normalizeTemplate);
-
-  return [...current, ...missingStarters];
-};
+// Do not inject virtual defaults: persisted templates remain the only source of truth.
+export const normalizeTemplateList = (rawList = []) =>
+  Array.isArray(rawList) ? rawList.map(normalizeTemplate).filter(Boolean) : [];
 
 export const substituteVariables = (text = "", context = {}) => {
   if (!text) return {text: "", missing: []};
@@ -297,8 +139,8 @@ export const substituteVariables = (text = "", context = {}) => {
 
 export const buildClientContext = (client, appointment = null, appSettings = {}) => {
   const context = {
-    client_name: client?.name ? String(client.name).trim() : "",
-    studio_address: appSettings?.studioAddress || "Warszawa, ul. Złota 44",
+    client_name: getClientMessageName(client),
+    studio_address: quickStudioAddress(appSettings),
     studio_name: updateStudioBrand(appSettings?.studioName) || "NUARR",
   };
 
@@ -315,7 +157,7 @@ export const buildClientContext = (client, appointment = null, appSettings = {})
   return context;
 };
 
-export const findClientAppointments = (client, calendarEntries = []) => {
+export const findClientAppointments = (client, calendarEntries = [], clients = [client]) => {
   if (!client || !Array.isArray(calendarEntries)) return [];
   const clientName = String(client.name || "").trim().toLowerCase();
   const clientId = client.id ? String(client.id) : null;
@@ -323,9 +165,10 @@ export const findClientAppointments = (client, calendarEntries = []) => {
   return calendarEntries
     .filter((entry) => {
       if (!entry) return false;
-      if (clientId && String(entry.clientId) === clientId) return true;
+      if (entry.restricted) return false;
+      if (clientId && entry.clientId != null && String(entry.clientId) !== "") return String(entry.clientId) === clientId;
       const entryClient = String(entry.client || entry.clientName || "").trim().toLowerCase();
-      return Boolean(clientName && entryClient === clientName);
+      return Boolean(clientName && entryClient === clientName && String(findClientByName(clients, entry.client || entry.clientName)?.id) === clientId);
     })
     .sort((a, b) => {
       const dateA = String(a.date || "");

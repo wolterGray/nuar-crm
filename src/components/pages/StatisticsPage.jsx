@@ -17,6 +17,7 @@ import {
 import {
   formatAppDate,
   getPeriodDays,
+  getEndOfMonth,
   getStartOfMonth,
   getUpcomingVisitsWithinHours,
   shiftAppDate,
@@ -178,6 +179,7 @@ function StatisticsFilters({
   startDate,
   onApplyCurrentMonthRange,
   onApplyPreviousMonthRange,
+  onApplyFullMonthRange,
 }) {
   if (mobile) {
     const monthStart = getMonthStart();
@@ -185,17 +187,19 @@ function StatisticsFilters({
     const prevRange = getPreviousMonthRange();
     const isCurrentMonthActive = startDate === monthStart && endDate === today;
     const isPrevMonthActive = startDate === prevRange.start && endDate === prevRange.end;
+    const isFullMonthActive = startDate === monthStart && endDate === formatAppDate(getEndOfMonth(new Date()), "yyyy-MM-dd");
 
     return (
       <div className="statistics-mobile-filters flex flex-col gap-2.5 w-full p-3 rounded-xl border border-border/60 bg-card/30">
-        <div className="statistics-mobile-periods grid grid-cols-2 gap-2">
+        <div className="statistics-mobile-periods grid grid-cols-3 gap-1.5">
           <Button
             className={`min-h-[38px] ${isCurrentMonthActive ? "statistics-filter-btn-active" : ""}`}
             size="sm"
             variant={isCurrentMonthActive ? "subtle" : "secondary"}
             onClick={onApplyCurrentMonthRange}>
-            Этот месяц
+            До сегодня
           </Button>
+          <Button className={`min-h-[38px] ${isFullMonthActive ? "statistics-filter-btn-active" : ""}`} size="sm" variant={isFullMonthActive ? "subtle" : "secondary"} onClick={onApplyFullMonthRange}>Весь месяц</Button>
           <Button
             className={`min-h-[38px] ${isPrevMonthActive ? "statistics-filter-btn-active" : ""}`}
             size="sm"
@@ -257,8 +261,9 @@ function StatisticsFilters({
           size="sm"
           variant="secondary"
           onClick={onApplyCurrentMonthRange}>
-          Этот месяц
+          До сегодня
         </Button>
+        <Button className="h-[34px] min-h-[34px] whitespace-nowrap" size="sm" variant="secondary" onClick={onApplyFullMonthRange}>Весь месяц</Button>
         <Button
           className="h-[34px] min-h-[34px] whitespace-nowrap"
           size="sm"
@@ -490,7 +495,7 @@ function StatisticsPage({
     String(authUser?.employeeName || authUser?.displayName || authUser?.login || "").trim();
 
   const [startDate, setStartDate] = useState(getMonthStart);
-  const [endDate, setEndDate] = useState(getTodayInput);
+  const [endDate, setEndDate] = useState(() => formatAppDate(getEndOfMonth(new Date()), "yyyy-MM-dd"));
   const [selectedMaster, setMaster] = useState("");
   const master = canViewSalonStats ? selectedMaster : ownMasterName;
   const visibleEmployees = useMemo(() => {
@@ -549,10 +554,12 @@ function StatisticsPage({
 
   const analytics = useMemo(() => {
     const periodDays = getPeriodDays(startDate, endDate);
-    const daysCount = periodDays.length;
+    const now = new Date();
+    const today = formatAppDate(now, "yyyy-MM-dd");
+    const actualDays = periodDays.filter(date => date <= today);
+    const daysCount = actualDays.length;
     const previousStart = shiftAppDate(startDate, -daysCount);
     const previousEnd = shiftAppDate(startDate, -1);
-    const now = new Date();
 
     const lifecycleRecords = buildClientAppointmentRecords({clients, visits, calendarEntries, now});
     const visibleLifecycleRecords = canViewSalonStats ? lifecycleRecords : lifecycleRecords.filter((record) => record.masters.includes(master));
@@ -579,7 +586,7 @@ function StatisticsPage({
       startDate: previousStart,
       visits,
     }));
-    const dates = periodDays.map((date) => {
+    const dates = actualDays.map((date) => {
       const dailyStats = buildStatisticsAnalytics(buildFinanceStats({
         calendarEntries,
         certificates: scopedCertificates,
@@ -603,7 +610,7 @@ function StatisticsPage({
       ...currentStats,
       dates,
       acquisitionReport: canViewSalonStats ? buildAcquisitionReport({records: lifecycleRecords, clients, employees, startDate, endDate, master}) : null,
-      previousPeriodIncome: previousStats.totalIncome,
+      previousPeriodIncome: daysCount ? previousStats.totalIncome : 0,
     };
   }, [
     calendarEntries,
@@ -784,6 +791,12 @@ function StatisticsPage({
       text: `${analytics.unlinkedCertificates.length} карточек. Номинал не считается оплатой без операции продажи; проверьте журнал.`,
     });
   }
+  if (analytics.unsettledVisits.length > 0) {
+    attentionItems.push({tone: "warning", title: "Визиты без расчёта", text: `${analytics.unsettledVisits.length} записей · ${formatIncome(analytics.unsettledRevenue)} по записи. Оплата не подтверждена журналом.`});
+  }
+  if (analytics.unclassifiedVisits.length > 0) {
+    attentionItems.push({tone: "warning", title: "Проверьте время визита", text: `${analytics.unclassifiedVisits.length} записей не удалось отнести к прогнозу или прошедшим визитам.`});
+  }
   if (analytics.provisionalPayoutCount > 0) {
     attentionItems.push({
       tone: "warning",
@@ -805,6 +818,10 @@ function StatisticsPage({
     setEndDate(getTodayInput());
   };
 
+  const applyFullMonthRange = () => {
+    setStartDate(getMonthStart());
+    setEndDate(formatAppDate(getEndOfMonth(new Date()), "yyyy-MM-dd"));
+  };
   const applyPreviousMonthRange = () => {
     const range = getPreviousMonthRange();
     setStartDate(range.start);
@@ -826,11 +843,13 @@ function StatisticsPage({
         valuePln: analytics.totalReceived,
       },
       {
-        metric: "Прогноз",
+        metric: "Ожидаемая выручка по открытым будущим визитам",
         section: "Итог",
         value: formatIncome(analytics.forecastIncome),
         valuePln: analytics.forecastIncome,
       },
+      {metric: "Прошедшие визиты без расчёта (по записи)", section: "Итог", value: formatIncome(analytics.unsettledRevenue), valuePln: analytics.unsettledRevenue},
+      {metric: "Начисления за незакрытые визиты (уже включены в расходы на мастеров)", section: "Итог", value: formatIncome(analytics.pendingEmployeePayouts), valuePln: analytics.pendingEmployeePayouts},
       {
         metric: "Долги клиентов",
         section: "Сигналы",
@@ -923,6 +942,7 @@ function StatisticsPage({
       onStartDateChange={setStartDate}
       onApplyCurrentMonthRange={applyCurrentMonthRange}
       onApplyPreviousMonthRange={applyPreviousMonthRange}
+      onApplyFullMonthRange={applyFullMonthRange}
     />
   );
 
@@ -1095,6 +1115,17 @@ function StatisticsPage({
         ))}
       </div>
       {canViewSalonStats ? (
+        <div className="statistics-booking-outlook border-b border-border/60 pb-3 flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-muted-foreground m-0">По записям за выбранный период</h3>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="min-w-0 flex flex-col gap-1"><span className="text-muted-foreground">Ожидаемая выручка</span><strong className="text-base tabular-nums">{formatIncome(analytics.forecastIncome)}</strong><small className="text-muted-foreground">{analytics.forecastVisits.length} предстоящих / текущих</small></div>
+            <div className="min-w-0 flex flex-col gap-1"><span className="text-muted-foreground">Без расчёта</span><strong className="text-base tabular-nums">{formatIncome(analytics.unsettledRevenue)}</strong><small className="text-muted-foreground">{analytics.unsettledVisits.length} прошедших</small></div>
+          </div>
+          {analytics.pendingEmployeePayouts > 0 && <div className="flex justify-between items-baseline gap-2 text-xs"><span className="text-muted-foreground">Из начислений — за незакрытые визиты</span><strong className="shrink-0 tabular-nums">{formatIncome(analytics.pendingEmployeePayouts)}</strong></div>}
+          <p className="text-xs text-muted-foreground m-0">Суммы по записям не входят в поступления; пакеты, сертификаты и бартер не создают новую оплату. Прогноз не учитывает будущие расходы.</p>
+        </div>
+      ) : null}
+      {canViewSalonStats ? (
         <p className="statistics-finance-note text-xs" role="status">
           {analytics.provisionalPayoutCount > 0 ? `Предварительно: ${analytics.provisionalPayoutCount} записей без полного начисления. ` : ""}
           {master
@@ -1190,6 +1221,7 @@ function StatisticsPage({
             onStartDateChange={setStartDate}
             onApplyCurrentMonthRange={applyCurrentMonthRange}
             onApplyPreviousMonthRange={applyPreviousMonthRange}
+      onApplyFullMonthRange={applyFullMonthRange}
           />
 
           {incomeCard}

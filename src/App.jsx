@@ -7,6 +7,7 @@ import AppShell from "./components/AppShell.jsx";
 import AppNavigation from "./components/AppNavigation.jsx";
 import NotificationDrawer from "./components/NotificationDrawer.jsx";
 import AppModals from "./components/AppModals.jsx";
+import QuickClientMessage from "./components/QuickClientMessage.jsx";
 import WaitlistFreedSlotDialog from "./components/WaitlistFreedSlotDialog.jsx";
 import ClientSearchDialog from "./components/ClientSearchDialog.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -275,6 +276,7 @@ function App() {
   const [notificationSlot, setNotificationSlot] = useState(null);
   const [, setActiveClientAlertId] = useState(null);
   const [preferredMessageClientId, setPreferredMessageClientId] = useState("");
+  const [quickClientMessage,setQuickClientMessage] = useState(null);
   const contentRef = useRef(null);
   const taskEditorDirtyRef = useRef(false);
   const onSessionLostRef = useRef(() => {});
@@ -317,6 +319,8 @@ function App() {
   }, [authSession?.user, initialRouteReady]);
 
   const handleAppLogout = useCallback(async () => {
+    setQuickClientMessage(null);
+    setPreferredMessageClientId("");
     await detachWebPushOnLogout().catch(() => {});
     await handleLogout();
   }, [handleLogout]);
@@ -997,6 +1001,7 @@ function App() {
       clientPackageModalOpen ||
       certificateModalOpen ||
       messageTemplateModalOpen ||
+      Boolean(quickClientMessage) ||
       calendarEntryModalOpen ||
       taskModalOpen ||
       supplyModalOpen ||
@@ -1016,6 +1021,7 @@ function App() {
     clientPackageModalOpen,
     certificateModalOpen,
     messageTemplateModalOpen,
+    quickClientMessage,
     calendarEntryModalOpen,
     taskModalOpen,
     supplyModalOpen,
@@ -1480,7 +1486,7 @@ function App() {
     setCertificates,
     setEditingCalendarEntry,
     setEditingJournalVisit,
-    setPreferredMessageClientId,
+    setQuickClientMessage,
     setVisits,
     visits,
   });
@@ -2342,6 +2348,7 @@ function App() {
             taskEditorDirtyRef.current = false;
             setTaskModalOpen(false);
             setEditingTask(null);
+            setPreferredMessageClientId("");
             setActivePage(page);
           }}
           onSidebarVisibleChange={(sidebarVisible) =>
@@ -2496,6 +2503,11 @@ function App() {
             onWaitlistSubmit={waitlist.saveWaitlistEntry}
             onTaskSubmit={handleTaskSubmit}
           />
+          {quickClientMessage && hasPermission(authSession?.user,PERMISSIONS.CLIENTS_VIEW_CONTACTS) && canViewPage("templates",authSession?.user) && <QuickClientMessage
+            key={`${quickClientMessage.clientId}:${quickClientMessage.appointmentId}`}
+            clients={clientProfiles} calendarEntries={calendarEntries} settings={appSettings} services={serviceCatalog}
+            preferredClientId={quickClientMessage.clientId} appointmentId={quickClientMessage.appointmentId}
+            setMessageTemplates={setMessageTemplates} onClose={()=>setQuickClientMessage(null)}/>}
           <ClientSearchDialog
             clients={clientSearchIndex}
             isOpen={clientSearch.isOpen}
