@@ -6,6 +6,8 @@ import {
   findCatalogService,
 } from "./siteBookingBuffers.js";
 import {getEmployeeShiftForDate, isEmployeeAvailableOnDate} from "./employeeAvailability.js";
+import {getCalendarOccupiedInterval,isCalendarOccupyingEntry} from "./calendarOccupancy.js";
+import {getEntryMasters} from "./parallelVisits.js";
 
 const DEFAULT_SITE_MASTERS = ["Ольга", "Максим"];
 
@@ -128,43 +130,18 @@ export const normalizeBookingCrmDate = (value) => {
 const entryMatchesBookingDate = (entryDate, inputDate) =>
   normalizeBookingInputDate(entryDate) === inputDate;
 
-const isBlockingCalendarEntry = (entry, inputDate) => {
-  if (!entryMatchesBookingDate(entry?.date, inputDate)) {
-    return false;
-  }
+const isBlockingCalendarEntry = (entry,inputDate) =>
+  entryMatchesBookingDate(entry?.date,inputDate) &&
+  isCalendarOccupyingEntry({...entry,kind:entry.kind??"visit"});
 
-  const kind = String(entry?.kind ?? "visit");
-
-  if (kind === "visit") {
-    return !["cancelled", "no_show"].includes(String(entry.status ?? ""));
-  }
-
-  if (kind === "reserved" || kind === "task") {
-    return true;
-  }
-
-  return false;
+const getEntryOccupiedInterval = (entry,step,serviceCatalog) => {
+  const interval = getCalendarOccupiedInterval(entry,Math.max(step,60));
+  if (!interval) return null;
+  if (entry.kind==="reserved" || entry.kind==="task") return interval;
+  return extendIntervalWithServiceBuffers(interval,serviceCatalog,{
+    serviceId:entry.serviceId,serviceName:entry.service,
+  });
 };
-
-const getEntryOccupiedInterval = (entry, step, serviceCatalog) =>
-  extendIntervalWithServiceBuffers(
-    (() => {
-      const start = toMinutes(entry.time);
-      const duration = Number(entry.duration) || 0;
-      let end = start + Math.max(duration, step);
-
-      if (duration <= 0 && entry.endTime) {
-        end = Math.max(start + step, toMinutes(entry.endTime));
-      }
-
-      return {start, end};
-    })(),
-    serviceCatalog,
-    {
-      serviceId: entry.serviceId,
-      serviceName: entry.service,
-    },
-  );
 
 const getPendingBookingOccupiedInterval = (
   booking,
@@ -292,9 +269,9 @@ export const buildBookableSlots = ({
         .filter(
           (entry) =>
             isBlockingCalendarEntry(entry, inputDate) &&
-            resolveSiteBookingMaster(entry.master, employees) === master,
+            getEntryMasters(entry).some(name=>resolveSiteBookingMaster(name,employees)===master),
         )
-        .map((entry) => getEntryOccupiedInterval(entry, step, serviceCatalog)),
+        .map((entry) => getEntryOccupiedInterval(entry, step, serviceCatalog)).filter(Boolean),
       ...pendingBookings
         .filter((booking) => {
           const bookingDate = normalizeBookingInputDate(booking.preferred_date);

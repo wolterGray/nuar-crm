@@ -202,6 +202,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             clientProfiles={props.clientProfiles}
             closeDay={props.closeDay}
             completedVisits={props.visits}
+            employees={props.employees}
             dayCloseRecords={props.dayCloseRecords}
             filters={props.paymentFilters}
             masters={props.masters}

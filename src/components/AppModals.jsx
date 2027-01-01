@@ -1,22 +1,25 @@
-import {useCallback, useRef} from "react";
+import {lazy, useCallback, useRef} from "react";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import FormModalShell from "./FormModalShell.jsx";
 import {getEntityDeleteDialogContent} from "../utils/entityDeleteDialog.js";
-import EmployeeForm from "./EmployeeForm.jsx";
 import NewClientForm from "./NewClientForm.jsx";
-import ServiceForm from "./ServiceForm.jsx";
-import PackageForm from "./PackageForm.jsx";
-import ClientPackageForm from "./ClientPackageForm.jsx";
-import CertificateForm from "./CertificateForm.jsx";
-import MessageTemplateForm from "./MessageTemplateForm.jsx";
 import CalendarEntryForm from "./CalendarEntryForm.jsx";
 import VisitCompletionForm from "./VisitCompletionForm.jsx";
-import WaitlistForm from "./WaitlistForm.jsx";
-import TaskForm from "./TaskForm.jsx";
-import SupplyForm from "./SupplyForm.jsx";
-import FinancialOperationForm from "./FinancialOperationForm.jsx";
+// Secondary forms are used on demand; the calendar, client and visit checkout remain eager.
+const EmployeeForm = lazy(() => import("./EmployeeForm.jsx"));
+const ServiceForm = lazy(() => import("./ServiceForm.jsx"));
+const PackageForm = lazy(() => import("./PackageForm.jsx"));
+const ClientPackageForm = lazy(() => import("./ClientPackageForm.jsx"));
+const CertificateForm = lazy(() => import("./CertificateForm.jsx"));
+const MessageTemplateForm = lazy(() => import("./MessageTemplateForm.jsx"));
+const WaitlistForm = lazy(() => import("./WaitlistForm.jsx"));
+const TaskForm = lazy(() => import("./TaskForm.jsx"));
+const SupplyForm = lazy(() => import("./SupplyForm.jsx"));
+const FinancialOperationForm = lazy(() => import("./FinancialOperationForm.jsx"));
+
 export default function AppModals({
   canManageEmployeeCompensation,
+  canViewStandbyCompensation,
   canViewClientContacts,
   employeeModalOpen,
   clientModalOpen,
@@ -243,7 +246,8 @@ export default function AppModals({
               : "Добавить в календарь"
         }
         onClose={onCloseCalendarEntryModal}>
-        {calendarEntryDefaults.manualCompletion && editingCalendarEntry ? <VisitCompletionForm entry={editingCalendarEntry} clients={clientProfiles} clientPackages={clientPackages} certificates={certificates} onSubmit={onCalendarEntrySubmit}/> : <CalendarEntryForm
+        {calendarEntryDefaults.manualCompletion && editingCalendarEntry ? <VisitCompletionForm canViewStandbyCompensation={canViewStandbyCompensation} entry={editingCalendarEntry} clients={clientProfiles} clientPackages={clientPackages} certificates={certificates} onSubmit={onCalendarEntrySubmit}/> : <CalendarEntryForm
+          canViewStandbyCompensation={canViewStandbyCompensation}
           calendarEntries={calendarEntries}
           certificates={calendarEntryDefaults.waitlistEntryId ? certificates.filter((item) => [item.clientId, item.recipientId].some((id) => id != null && String(id) === String(calendarEntryDefaults.clientId))) : certificates}
           clientPackages={calendarEntryDefaults.waitlistEntryId ? clientPackages.filter((item) => item.clientId != null && String(item.clientId) === String(calendarEntryDefaults.clientId)) : clientPackages}

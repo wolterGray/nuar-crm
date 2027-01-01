@@ -4,11 +4,21 @@ import {
 } from "./booksyGmailParser.js";
 import {parseImportDocument} from "./invoiceParser.js";
 import {matchExtractedEventToCalendar} from "./matching.js";
+import {parseBooksyTimeReservation} from "./reserveImport.js";
 import {syncGmailMessages} from "../gmail.js";
+
+// The invoice queries also retrieve unrelated messages. The body mentioning
+// Booksy is not evidence that a booking email originated with Booksy.
+export const isBooksySender = (from) => {
+  const value = String(from ?? "").trim();
+  const address = value.match(/<([^<>]+)>\s*$/)?.[1] ?? value;
+  return /^[^\s<>@]+@(?:[a-z0-9-]+\.)*booksy\.com$/i.test(address.trim());
+};
 
 const toPendingEvent = (email, extracted, matchResult) => ({
   id: `local-${email.id}`,
   source: extracted.source,
+  kind:extracted.kind??"visit",
   client_name: extracted.client_name,
   client_phone: extracted.client_phone,
   client_email: extracted.client_email,
@@ -33,13 +43,14 @@ const toPendingEvent = (email, extracted, matchResult) => ({
     from_address: email.from,
     received_at: email.receivedAt,
   },
-  sync_match_candidates: matchResult.candidates.map((candidate, index) => ({
+  sync_match_candidates: matchResult.candidates.map((candidate) => ({
     calendar_entry_id: candidate.calendar_entry_id,
     match_score: candidate.match_score,
     match_reason: candidate.match_reason,
-    is_recommended: index === 0,
+    is_recommended: candidate.calendar_entry_id === matchResult.recommendedMatch?.calendar_entry_id,
+    reviewed_updated_at: candidate.entry.updatedAt ?? null,
   })),
-  linked_calendar_entry_id: matchResult.bestMatch?.calendar_entry_id ?? null,
+  linked_calendar_entry_id: matchResult.recommendedMatch?.calendar_entry_id ?? null,
 });
 
 export const syncBooksyGmailClient = async ({
@@ -78,31 +89,27 @@ export const syncBooksyGmailClient = async ({
         return;
       }
 
+      if (!isBooksySender(email.from)) {
+        unparsed += 1;
+        return;
+      }
+
       if (skippedVisitIds.has(email.id)) {
         skippedAsProcessed += 1;
         return;
       }
 
-      const extracted = parseBooksyGmailMessage(
-        {
-          subject: email.subject,
-          body_text: email.text,
-          from_address: email.from,
-          reply_to: email.replyTo,
-        },
-        {employees, services},
-      );
+      const message={subject:email.subject,body_text:email.text,from_address:email.from,reply_to:email.replyTo};
+      const extracted = parseBooksyTimeReservation(message,{employees}) ?? parseBooksyGmailMessage(message,{employees,services});
 
       if (!extracted) {
         unparsed += 1;
         return;
       }
 
-      const matchResult = matchExtractedEventToCalendar(
-        extracted,
-        calendarEntries,
-        clientProfiles,
-      );
+      const matchResult = extracted.kind==="reserved" ? {
+        reviewKind:extracted.status==="new"?"reserve_new":"needs_review",candidates:[],recommendedMatch:null
+      } : matchExtractedEventToCalendar(extracted,calendarEntries,clientProfiles);
 
       pendingEvents.push(toPendingEvent(email, extracted, matchResult));
     } catch (error) {

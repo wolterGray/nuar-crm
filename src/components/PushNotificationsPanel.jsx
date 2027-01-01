@@ -16,8 +16,6 @@ const PREFERENCE_OPTIONS = [
   {key: "pushNewVisits", label: "Новые записи"},
   {key: "pushVisitCancelled", label: "Отмены"},
   {key: "pushVisitRescheduled", label: "Переносы"},
-  {key: "pushImportantTasks", label: "Важные задачи на сегодня"},
-  {key: "pushOverdueTasks", label: "Просроченные важные задачи"},
 ];
 
 const STATUS = {
@@ -175,7 +173,9 @@ export default function PushNotificationsPanel({pushNotification}) {
         <p className="m-0 text-xs text-accentError">{state.reason || "Проверьте соединение с сервером."}</p>
       ) : null}
       {isIosDevice() && state.state === "connected" ? (
-        <p className="m-0 text-[11px] text-text-faint">Подключено для установленного приложения NUARR CRM на этом устройстве.</p>
+        <p className="m-0 text-[11px] text-text-faint">Подключено для установленного приложения NUARR CRM на этом устройстве.
+          {" "}Индикатор на иконке показывает непрочитанные уведомления. Если число не отображается, проверьте Настройки iPhone → Уведомления → NUARR CRM → Наклейки (Badges). Система не позволяет CRM проверить эту настройку напрямую.
+        </p>
       ) : null}
       {preferences ? (
         <div className="border-t border-border-soft pt-2.5">

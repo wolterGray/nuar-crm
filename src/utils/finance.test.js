@@ -4,6 +4,7 @@ import {buildOperatingResultRows} from "./financeReport.js";
 import {
   buildFinanceStats,
   getVisitReceivedAmount,
+  getVisitPayoutEstimate,
   normalizePaymentMethod,
 } from "./finance.js";
 
@@ -572,4 +573,9 @@ it("never counts a completed synthetic calendar row as a receipt without a journ
   const stats = buildStats({calendarEntries:[entry],visits:buildPaymentRows([entry],[],[])});
   expect(stats.receivedRevenue).toBe(0);
   expect(stats.unsettledVisits).toHaveLength(1);
+});
+
+it("counts manual standby cost once with saved regular primary salary, without guessing a second master",()=>{
+  const {amount,provisional}=getVisitPayoutEstimate(completedVisit({service:"Masaż dla dwojga",secondMasterMode:"standby",standbyCompensation:125,parallelParticipants:2,employeeEarnings:[{employeeId:1,amount:80}]}),[]);
+  expect({amount,provisional}).toEqual({amount:205,provisional:false});
 });

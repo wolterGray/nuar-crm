@@ -155,6 +155,7 @@ const isPairService = (serviceName = '') => {
 };
 
 const getExpectedParticipantCountForVisitPayload = (visitPayload = {}) => {
+  if(visitPayload.secondMasterMode === "standby") return 1;
   const serviceName = String(visitPayload?.service ?? visitPayload?.serviceName ?? '');
   const savedParticipants = Array.isArray(visitPayload?.parallelEmployees)
     ? visitPayload.parallelEmployees
@@ -458,14 +459,15 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
     return [];
   }
 
-  const useIndividualPairRates = catalogPairRates && isPairService(visitPayload.service);
+  const standby = visitPayload.secondMasterMode === "standby";
+  const useIndividualPairRates = standby || (catalogPairRates && isPairService(visitPayload.service));
   const { participantCount, participants } = await normalizeVisitParticipants(tx, visitPayload, {
-    allowLegacyPairInference: !useIndividualPairRates && !strictParticipants,
+    allowLegacyPairInference: !standby && !useIndividualPairRates && !strictParticipants,
   });
-  if (strictParticipants && participants.length !== getExpectedParticipantCountForVisitPayload(visitPayload)) {
+  if (strictParticipants && participants.length !== (standby ? 1 : getExpectedParticipantCountForVisitPayload(visitPayload))) {
     throw Object.assign(new Error('Укажите всех мастеров визита.'), {status: 422});
   }
-  if (useIndividualPairRates && participants.length !== 2) {
+  if (useIndividualPairRates && participants.length !== (standby ? 1 : 2)) {
     throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
   }
   // Load the CRM catalogue only when the new pair needs a new earning. Existing
@@ -535,7 +537,7 @@ const buildEmployeeEarningSnapshots = async (tx, visit, existingEarnings = [], {
     }),
   );
 
-  if ((useIndividualPairRates || strictParticipants) && new Set(snapshots.map((snapshot) => snapshot?.employeeId)).size !== (useIndividualPairRates ? 2 : participantCount)) {
+  if ((useIndividualPairRates || strictParticipants) && new Set(snapshots.map((snapshot) => snapshot?.employeeId)).size !== (standby ? 1 : useIndividualPairRates ? 2 : participantCount)) {
     throw Object.assign(new Error('Для парного массажа выберите двух разных мастеров.'), {status: 422});
   }
   return snapshots.filter(Boolean);

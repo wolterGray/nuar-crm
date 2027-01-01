@@ -58,4 +58,13 @@ describe("communication log mutation safety", () => {
     expect(fetchMock.mock.calls[0][1].headers["X-Expected-Updated-At"]).toBe(updatedAt);
     expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBeTruthy();
   });
+  it("uses the same caller-provided contact key and records only the manual contact event", async () => {
+    const fetchMock=vi.fn().mockResolvedValue({json:async()=>({success:true,data:{id:123}}),ok:true});
+    vi.stubGlobal("fetch",fetchMock);
+    const entry={clientId:7,clientName:"Synthetic",channel:"Вручную",templateName:"Контакт по возврату",status:"contacted"};
+    await createCommunicationLogEntry(entry,"synthetic-contact-id");
+    await createCommunicationLogEntry(entry,"synthetic-contact-id");
+    expect(fetchMock.mock.calls.every(([,options])=>options.headers["Idempotency-Key"]==="synthetic-contact-id")).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(entry);
+  });
 });

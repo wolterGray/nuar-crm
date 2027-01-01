@@ -66,3 +66,43 @@ test('worker unread snapshot is read-only and excludes expired events before cle
   const counts=await getNotificationCountsForUser(prisma,7,{now,skipAutoResolve:true});
   assert.equal(counts.unread,1);
 });
+
+test('real website statuses keep the unread badge and notification list aligned without historical writes', async()=>{
+  const now=new Date('2027-01-01T12:00:00Z');
+  const ids=['a','b','c','d','e'];
+  const events=ids.map((entityId,i)=>({id:i+1,entityId,entityType:'site_booking_request',type:'site_booking_request',status:'new',createdAt:now,payload:{}}));
+  const rows=[
+    {id:'a',status:'applied',hasQueue:true,hasOpenQueue:false},
+    {id:'b',status:'rejected',hasQueue:false,hasOpenQueue:false},
+    {id:'c',status:'pending',hasQueue:true,hasOpenQueue:false},
+    {id:'d',status:'pending',hasQueue:true,hasOpenQueue:true},
+    {id:'e',status:'pending',hasQueue:false,hasOpenQueue:false},
+  ];
+  let queryCount=0;
+  const prisma={
+    $queryRaw:async(_strings,...values)=>{queryCount++;assert.ok(values.length);return rows;},
+    notificationEvent:{findMany:async()=>events,updateMany:async()=>assert.fail('read-only badge must not mutate')},
+    notificationRecipient:{findMany:async()=>[]},
+    user:{findUnique:async()=>({role:'owner'})},
+  };
+  const counts=await getNotificationCountsForUser(prisma,7,{now,skipAutoResolve:true});
+  assert.equal(counts.unread,2);
+  assert.equal(counts.attention,2);
+  assert.equal(counts.stale,3);
+  assert.equal(queryCount,1);
+});
+
+test('notification reconciliation dry run never changes stored data', async()=>{
+  const {reconcileNotificationEventLifecycle}=require('../services/notificationEventsService');
+  const prisma={
+    $queryRaw:async()=>[{id:'old',status:'rejected',hasQueue:false,hasOpenQueue:false}],
+    notificationEvent:{
+      findMany:async()=>[{id:1,entityId:'old',entityType:'site_booking_request',type:'site_booking_request',status:'new'}],
+      updateMany:async()=>assert.fail('dry run must not update notification'),
+    },
+    notificationRecipient:{updateMany:async()=>assert.fail('dry run must not update recipients')},
+    $transaction:async()=>assert.fail('dry run must not write'),
+  };
+  const result=await reconcileNotificationEventLifecycle(prisma,{commit:false});
+  assert.deepEqual(result,{byType:{site_booking_request:1},commit:false,count:1});
+});

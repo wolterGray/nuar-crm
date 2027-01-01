@@ -1981,6 +1981,16 @@ function ClientCalendarCard({
           <span>Долг: {formatMoney(getVisitDebt(currentEntry))} (стоимость услуги: {serviceAmount})</span>
         </div>
       ) : null}
+      {currentEntry.secondMasterMode === "standby" && (
+        <div className="calendar-client-card-note">
+          <strong>Второй мастер</strong>
+          <p>На подхвате{Object.hasOwn(currentEntry, "standbyCompensation") ? (
+            currentEntry.standbyCompensation == null || currentEntry.standbyCompensation === ""
+              ? " · выплата не указана"
+              : " · выплата " + formatMoney(currentEntry.standbyCompensation)
+          ) : ""}</p>
+        </div>
+      )}
       {getEntryMasters(currentEntry).length > 1 ? (
         <div className="calendar-client-card-note">
           <strong>Парная услуга</strong>

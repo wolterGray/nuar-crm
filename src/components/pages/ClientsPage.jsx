@@ -9,6 +9,7 @@ import {getTodayInput} from "../../utils/dateHelpers.js";
 import { getVisitTotal } from "../../utils/visits.jsx";
 import {buildClientAppointmentRecords, makeClientIdentityResolver, matchesLifecycleClient, summarizeClientLifecycle} from "../../utils/clientLifecycle.js";
 import { buildClientQualityReport } from "../../utils/clientQuality.js";
+import {compareReactivationPriority, latestRecordedContact} from "../../utils/clientReactivation.js";
 import {matchesClientListFilters} from "../../utils/clientListFilters.js";
 import {
   isActiveClientPackage,
@@ -232,6 +233,7 @@ function ClientsPage({
           completedVisitsCount: lifecycle.completedCount,
           upcomingVisitsCount: lifecycle.upcomingCount,
           reactivationEligible: lifecycle.reactivationEligible,
+          lastContactDays: latestRecordedContact(communicationLog, client.id, now),
           lastMaster: lifecycle.last?.masters?.join(" / ") || lifecycle.last?.master || "",
           lastMasters: lifecycle.last?.masters ?? [],
           needsVisitReview: lifecycle.needsReview,
@@ -256,7 +258,7 @@ function ClientsPage({
           hasNote,
         };
       });
-  }, [calendarEntries, certificates, clientPackages, clients, employees, inactiveClientDays, visits]);
+  }, [calendarEntries, certificates, clientPackages, clients, communicationLog, employees, inactiveClientDays, visits]);
 
   const clientQualityReport = useMemo(
     () => buildClientQualityReport(clientsData),
@@ -350,6 +352,7 @@ function ClientsPage({
 
     return matchesClientListFilters(client, {statusFilter, segmentFilter, isReactivation, lastMasterFilter});
   }).sort((first, second) => {
+    if (sortOrder === "priority" && isReactivation) return compareReactivationPriority(first, second);
     if (sortOrder === "name") return String(first.name || "").localeCompare(String(second.name || ""), "ru");
     if (sortOrder === "income") return second.totalIncome - first.totalIncome;
     if (sortOrder === "oldest") {
@@ -552,6 +555,7 @@ function ClientsPage({
           onScopeChange={(reactivate) => {
             if (reactivate && isReactivation) return;
             setIsReactivation(reactivate);
+            setSortOrder(reactivate ? "priority" : "recent");
             setStatusFilter("all");
             setSegmentFilter("all");
             setLastMasterFilter("");

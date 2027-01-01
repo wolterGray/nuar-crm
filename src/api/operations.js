@@ -28,7 +28,7 @@ const handleResponse = async (response, label) => {
   return response.json();
 };
 
-const request = async (path, {body, idempotent = false, label, method = "GET", updatedAt} = {}) => {
+const request = async (path, {body, idempotent = false, idempotencyKey, label, method = "GET", updatedAt} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}${path}`, {
     method,
@@ -37,7 +37,7 @@ const request = async (path, {body, idempotent = false, label, method = "GET", u
       "Content-Type": "application/json",
       ...headers,
       ...(updatedAt ? {"X-Expected-Updated-At": updatedAt} : {}),
-      ...(idempotent ? {"Idempotency-Key": getMutationKey(`${method}:${path}`, body ?? {updatedAt})} : {}),
+      ...(idempotent ? {"Idempotency-Key": idempotencyKey || getMutationKey(`${method}:${path}`, body ?? {updatedAt})} : {}),
     },
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
@@ -75,10 +75,11 @@ export const deleteMessageTemplate = (id, updatedAt) =>
     updatedAt,
   });
 
-export const createCommunicationLogEntry = (entry) =>
+export const createCommunicationLogEntry = (entry, idempotencyKey) =>
   request("/api/communication-log", {
     body: entry,
     idempotent: true,
+    idempotencyKey,
     label: "Create communication log entry",
     method: "POST",
   });

@@ -24,6 +24,14 @@ describe("installed app icon badge",()=>{
     await syncAppIconBadge(null,null,navigator);
     expect(postMessage).toHaveBeenLastCalledWith({type:"NUARR_ICON_BADGE_SYNC",accountId:null,snapshot:null});
   });
+  it("binds the authenticated worker even if the foreground does not expose the Badging API",async()=>{
+    const postMessage=vi.fn();
+    const browser={serviceWorker:{getRegistration:async()=>({active:{postMessage}})}};
+    await syncAppIconBadge(45,{badgeUserId:"45",unread:2,badgeUpdatedAt:now},browser);
+    expect(postMessage).toHaveBeenLastCalledWith({type:"NUARR_ICON_BADGE_SYNC",accountId:"45",snapshot:{count:2,updatedAt:Date.parse(now)}});
+    await syncAppIconBadge(null,null,browser);
+    expect(postMessage).toHaveBeenLastCalledWith({type:"NUARR_ICON_BADGE_SYNC",accountId:null,snapshot:null});
+  });
   it("feature detects badge API, clears zero and tolerates OS rejection",async()=>{
     const navigator={setAppBadge:vi.fn().mockRejectedValue(new Error("blocked")),clearAppBadge:vi.fn()};
     await syncAppIconBadge(99,{badgeUserId:"99",unread:3,badgeUpdatedAt:now},navigator);

@@ -158,3 +158,11 @@ test('day-close uses the complete saved paired ledger; estimates only missing pa
   assert.equal(full.provisionalPayoutCount, 0);
   assert.equal(full.netProfit, 360);
 });
+
+test('day-close report adds standby cost exactly once without an external employee',()=>{
+  const {buildServerDayCloseJournal} = require('../utils/financeHelpers');
+  const visit={id:1,status:'completed',date:'2027-01-01',service:'Masaż dla dwojga',master:'Oksana',isParallel:true,parallelParticipants:2,secondMasterMode:'standby',standbyCompensation:120,amount:500,paidAmount:500,payment:'Наличные'};
+  const report=buildServerDayCloseJournal({visits:[visit],visitEarnings:new Map([[1,80]])});
+  assert.equal(report.employeePayouts,200);
+  assert.equal(report.netProfit,300);
+});

@@ -141,3 +141,15 @@ describe("financialQuality", () => {
   });
 
 });
+
+it("does not demand wage rows from an owner or a standby therapist outside CRM",()=>{
+  const roster=[{id:1,name:"Ольга",payrollSettings:{compensationMode:"owner"}},{id:2,name:"Оксана"}];
+  const base={id:1,kind:"visit",date:"2027-01-02",status:"completed",visitId:11};
+  const report=(entry,visit)=>buildFinancialQualityReport({employees:roster,calendarEntries:[{...base,...entry}],completedVisits:[{id:11,...visit}]});
+  expect(report({master:"Ольга"},{employeeEarnings:[]}).issues).toEqual([]);
+  expect(report({master:"Оксана",parallelParticipants:2,secondMasterMode:"standby",standbyCompensation:120},{
+    employeeEarnings:[{employeeId:2,amount:80}]}).issues).toEqual([]);
+  expect(report({master:"Ольга",parallelParticipants:2,secondMasterMode:"standby",standbyCompensation:120},{employeeEarnings:[]}).issues).toEqual([]);
+  expect(report({master:"Оксана",parallelParticipants:2,secondMasterMode:"standby"},{employeeEarnings:[{employeeId:2,amount:80}]}).issues.map(i=>i.type)).toEqual(["missing_standby_compensation"]);
+  expect(report({master:"Ольга",secondaryMaster:"Оксана",parallelParticipants:2},{employeeEarnings:[{employeeId:1,amount:0}]}).issues.map(i=>i.type)).toEqual(["missing_earning"]);
+});

@@ -35,6 +35,8 @@ export const buildJournalVisitEntry = (visit, {clientProfiles, serviceCatalog}) 
     serviceId: visit.serviceId ?? service?.id ?? "",
     status: visit.status ?? "completed",
     secondaryMaster: visit.secondaryMaster ?? "",
+    secondMasterMode: visit.secondMasterMode ?? "",
+    ...(Object.hasOwn(visit,"standbyCompensation") ? {standbyCompensation:visit.standbyCompensation ?? null} : {}),
     parallelEmployees: visit.parallelEmployees ?? [],
     parallelParticipants: visit.parallelParticipants ?? 1,
     comboItems: visit.comboItems ?? [],

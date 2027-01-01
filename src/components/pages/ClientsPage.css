@@ -2435,3 +2435,16 @@
     max-width: 100%;
   }
 }
+
+/* Retention is an actionable review list, not a duplicate revenue table. */
+.client-return-row {display:flex;align-items:center;gap:8px;min-width:0;padding:9px 12px;border-bottom:1px solid var(--color-border);}
+.client-return-row.is-selected {background:var(--color-accent-soft);}
+.client-return-details {display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:3px;flex:1;min-width:0;background:transparent;border:0;padding:3px;color:inherit;cursor:pointer;}
+.client-return-name {font-size:14px;font-weight:650;overflow-wrap:anywhere;}
+.client-return-meta {font-size:12px;line-height:1.35;color:var(--color-text-muted);overflow-wrap:anywhere;}
+.client-return-reason {font-size:12px;line-height:1.35;color:var(--color-accent);overflow-wrap:anywhere;}
+.client-return-message {flex:0 0 auto;min-height:44px;}
+@media (max-width:768px) {
+  .client-return-row {border:1px solid var(--color-border);border-radius:8px;padding:8px;gap:6px;}
+  .client-return-message {padding-inline:9px;}
+}

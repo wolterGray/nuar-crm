@@ -13,6 +13,7 @@ const ISSUE_FILTERS = [
   {id: "all", label: "Все"},
   {id: "missing_paired_earning", label: "Парные"},
   {id: "missing_earning", label: "Начисления"},
+  {id: "missing_standby_compensation",label:"На подхвате"},
   {id: "missing_completed_visit", label: "Фин. визиты"},
   {id: "missing_package_link", label: "Пакеты"},
   {id: "missing_certificate_link", label: "Сертификаты"},
@@ -22,6 +23,7 @@ const ISSUE_TONE = {
   missing_certificate_link: "Сертификат",
   missing_completed_visit: "Финансы",
   missing_earning: "Начисление",
+  missing_standby_compensation:"На подхвате",
   missing_package_link: "Пакет",
   missing_paired_earning: "Парный",
 };
@@ -125,6 +127,7 @@ function PaymentsPage({
   clientProfiles,
   closeDay,
   completedVisits,
+  employees=[],
   dayCloseRecords,
   filters,
   masters,
@@ -172,9 +175,9 @@ function PaymentsPage({
     () =>
       buildFinancialQualityReport({
         calendarEntries,
-        completedVisits,
+        completedVisits,employees,
       }),
-    [calendarEntries, completedVisits],
+    [calendarEntries, completedVisits,employees],
   );
 
   const issueCount =

@@ -75,9 +75,11 @@ const isEventCurrent = (event, linked = {}, now = new Date()) => {
   }
 
   if (event.type === 'site_booking_request') {
-    if (linked.siteBookingRequest && TERMINAL_ENTITY_STATUSES.has(normalizeStatus(linked.siteBookingRequest.status))) {
+    if (linked.siteBookingRequest && (normalizeStatus(linked.siteBookingRequest.status) === 'applied' || TERMINAL_ENTITY_STATUSES.has(normalizeStatus(linked.siteBookingRequest.status)))) {
       return false;
     }
+    // A surviving active queue wins over any deleted historical duplicates.
+    if (linked.siteBookingRequest?.hasQueue === true && linked.siteBookingRequest.hasOpenQueue === false) return false;
     if (linked.waitlistEntry && TERMINAL_ENTITY_STATUSES.has(normalizeStatus(linked.waitlistEntry.status))) {
       return false;
     }

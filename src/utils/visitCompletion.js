@@ -15,13 +15,14 @@ export const agreedVisitAmount = (entry) => {
   if (!Number.isFinite(discount) || discount < 0 || discount > 100) throw Error('Проверьте скидку в записи.');
   return Math.round(gross*(1-discount/100))/100;
 };
-export const buildCompletionPayment = (entry, fields, {packages=[],certificates=[]}={}) => {
+export const buildCompletionPayment = (entry, fields, {packages=[],certificates=[],canViewStandbyCompensation=true}={}) => {
   const due = Math.round(agreedVisitAmount(entry)*100);
   const method = fields.method;
   if (!COMPLETION_METHODS.includes(method)) throw Error('Выберите фактический способ оплаты.');
   if(entry.packageUsageId&&entry.certificateUsageId)throw Error("Сначала проверьте смешанную оплату пакетом и сертификатом в записи.");
   const pair=entry.isParallel||entry.secondaryMaster||/dwojga|двоих|парн|pair|couple|dla 2/i.test(entry.service||"");
-  if (getEntryMasters(entry).length < Math.max(pair?2:1, Number(entry.parallelParticipants)||1)) throw Error('Укажите всех мастеров в записи перед завершением.');
+  if(entry.secondMasterMode === "standby" && canViewStandbyCompensation) money(entry.standbyCompensation, "выплата мастеру на подхвате");
+  if (getEntryMasters(entry).length < (entry.secondMasterMode === "standby" ? 1 : Math.max(pair?2:1, Number(entry.parallelParticipants)||1))) throw Error('Укажите всех мастеров в записи перед завершением.');
   const tip = money(fields.tip || '0','чаевые');
   const extra = money(fields.extra || '0','доплата');
   const special = ['Пакет','Сертификат','Бартер','Долг'].includes(method);
@@ -58,5 +59,6 @@ export const buildCompletionVisit=(entry,payment,id)=>({
   id,calendarEntryId:entry.id,date:toDisplayDate(entry.date),inputDate:entry.date,time:entry.time,duration:entry.duration,
   client:entry.client,clientId:entry.clientId,master:entry.master,employeeId:entry.employeeId,serviceId:entry.serviceId,service:entry.service,
   secondaryMaster:entry.secondaryMaster||'',secondaryEmployeeId:entry.secondaryEmployeeId,parallelEmployees:Array.isArray(entry.parallelEmployees)?entry.parallelEmployees:[],parallelParticipants:entry.parallelParticipants||1,isParallel:entry.isParallel,
+  secondMasterMode:entry.secondMasterMode||"",...(Object.hasOwn(entry,"standbyCompensation")?{standbyCompensation:entry.standbyCompensation??null}:{}),
   comboItems:Array.isArray(entry.comboItems)?entry.comboItems:[],amount:Number(entry.amount),discount:Number(entry.discount||0),commission:0,commissionType:entry.commissionType||'Без комиссии',bookingChannel:entry.bookingChannel,externalSource:entry.externalSource,externalMessageId:entry.externalMessageId,externalBookingId:entry.externalBookingId,note:entry.note||'',...payment,
 });

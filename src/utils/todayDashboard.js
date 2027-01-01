@@ -222,8 +222,7 @@ export const buildTodayDashboard = ({
     date: today,
   });
   const financialQuality = buildFinancialQualityReport({
-    calendarEntries,
-    completedVisits,
+    calendarEntries,completedVisits,employees,
   });
   const todayBirthdays = clientProfiles
     .map((client) => ({

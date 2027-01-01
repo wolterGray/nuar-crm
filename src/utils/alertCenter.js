@@ -5,10 +5,8 @@ import {
   isActiveCertificate,
   isCertificateExpired,
 } from "./certificates.js";
-import {matchesClientRecord} from "./clientLinks.js";
+import {buildClientAppointmentRecords, summarizeClientLifecycle} from "./clientLifecycle.js";
 import {
-  getDaysSinceDisplayDate,
-  getLatestDisplayDate,
   toDisplayDate,
   toInputDate,
 } from "./formatters.jsx";
@@ -17,7 +15,7 @@ import {normalizeCalendarEntryDate, shiftAppDate} from "./dateUtils.js";
 import {isAlertHidden} from "./alertSnooze.js";
 import {aggregateDisplayAlerts} from "./alertAggregation.js";
 import {isSupplyLowStock, isSupplyOutOfStock} from "./supplyStock.js";
-import {getMinutesFromTime, isCalendarVisitCompleted} from "./calendarVisitStatus.js";
+import {getMinutesFromTime} from "./calendarVisitStatus.js";
 import {toVisitNumber} from "./visits.jsx";
 import {buildFinancialQualityReport} from "./financialQuality.js";
 import {
@@ -70,48 +68,26 @@ export const isUnclosedPastVisit = (entry, now = new Date()) => {
   return endMinutes <= currentMinutes;
 };
 
+// Use the same attended/uncertain timeline as the Clients page. A cancelled,
+// future or unclosed appointment must never look like an attended visit.
 export const buildInactiveClients = ({
-  calendarEntries,
-  clientProfiles,
-  inactiveClientDays,
-  visits,
-}) =>
-  clientProfiles
-    .map((client) => {
-      const completedCalendarDates = calendarEntries
-        .filter(
-          (entry) =>
-            matchesClientRecord(entry, clientProfiles, client) &&
-            isCalendarVisitCompleted(entry),
-        )
-        .map((entry) => toDisplayDate(entry.date));
-      const lastVisit =
-        getLatestDisplayDate([
-          ...visits
-            .filter(
-              (visit) =>
-                matchesClientRecord(visit, clientProfiles, client) &&
-                visit.recordType !== "operation",
-            )
-            .map((visit) => visit.date),
-          ...completedCalendarDates,
-        ]) || "";
-
-      return {
-        ...client,
-        lastVisit,
-        daysAbsent: getDaysSinceDisplayDate(lastVisit),
-      };
-    })
-    .filter(
-      (client) =>
-        client.daysAbsent !== null && client.daysAbsent >= inactiveClientDays,
-    )
-    .sort(
-      (firstClient, secondClient) =>
-        (secondClient.daysAbsent ?? Number.MAX_SAFE_INTEGER) -
-        (firstClient.daysAbsent ?? Number.MAX_SAFE_INTEGER),
-    );
+  calendarEntries = [],
+  clientProfiles = [],
+  inactiveClientDays = 14,
+  visits = [],
+  now = new Date(),
+  includeUpcoming = false,
+}) => {
+  const records = buildClientAppointmentRecords({clients: clientProfiles, visits, calendarEntries, now});
+  return clientProfiles.flatMap(client => {
+    const key = `id:${client.id}`;
+    const related = records.filter(record => record.clientKey === key);
+    const uncertain = records.filter(record => !record.clientKey && record.candidateKeys.includes(key));
+    const state = summarizeClientLifecycle(related, now, inactiveClientDays, uncertain);
+    if (!state.last || state.daysAbsent < inactiveClientDays || state.needsReview || (!includeUpcoming && state.next)) return [];
+    return [{...client, lastVisit: toDisplayDate(state.last.date), daysAbsent: state.daysAbsent, hasUpcomingVisit: Boolean(state.next)}];
+  }).sort((a,b) => b.daysAbsent - a.daysAbsent);
+};
 
 export const buildAlertCenter = ({
   appSettings,
@@ -120,6 +96,7 @@ export const buildAlertCenter = ({
   clientPackages,
   clientProfiles,
   defaultAppSettings,
+  employees=[],
   dismissedAlertIds = [],
   inactiveClientDays,
   notificationInbox = [],
@@ -147,7 +124,7 @@ export const buildAlertCenter = ({
 
   buildFinancialQualityReport({
     calendarEntries,
-    completedVisits: visits,
+    completedVisits: visits,employees,
   }).issues.slice(0, 12).forEach((issue) => {
     const alertId = `financial-quality-${issue.id}`;
 
@@ -448,6 +425,7 @@ export const buildAlertCenter = ({
       clientProfiles,
       inactiveClientDays,
       visits,
+      now,
     }).forEach((client) => {
       const alertId = `inactive-${client.id}`;
 

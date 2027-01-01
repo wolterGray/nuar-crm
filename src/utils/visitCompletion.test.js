@@ -15,3 +15,15 @@ describe('Explicit visit completion',()=>{
  it('rejects invalid numbers and overpayment',()=>{for(const paidAmount of ['',-1,252.001,253,'NaN'])expect(()=>buildCompletionPayment(entry,{method:'Карта',paidAmount})).toThrow();});
  it('does not replace a historical unknown payment with cash or drop split fields',()=>{const journal={id:1,client:'Test',service:'Test',date:'30.12.2026',duration:60,amount:200,paidAmount:190,cashAmount:90,cardAmount:100,secondaryMaster:'Max',parallelParticipants:2};const form=buildJournalVisitEntry(journal,{clientProfiles:[],serviceCatalog:[]});expect(form.payment).toBe('Не указано');expect(form).toMatchObject({paidAmount:190,cashAmount:90,cardAmount:100,secondaryMaster:'Max'});expect(buildJournalVisitUpdateFromEntry(journal,{...form,payment:'Наличные + карта'},[])).toMatchObject({paidAmount:190,cashAmount:90,cardAmount:100});});
 });
+it('settles explicit standby compensation without a fictitious second employee',()=>{
+  const pair={...entry,service:'Masaż dla dwojga',isParallel:true,parallelParticipants:2,secondMasterMode:'standby',standbyCompensation:125};
+  expect(buildCompletionVisit(pair,buildCompletionPayment(pair,{method:'Карта',paidAmount:'252'}),'temp')).toMatchObject({secondMasterMode:'standby',standbyCompensation:125,secondaryMaster:''});
+  expect(()=>buildCompletionPayment({...pair,standbyCompensation:null},{method:'Карта',paidAmount:'252'})).toThrow();
+});
+it('restricted settlement omits hidden compensation; server will validate stored amount',()=>{
+  const pair={...entry,service:'Masaż dla dwojga',isParallel:true,parallelParticipants:2,secondMasterMode:'standby'};
+  const result=buildCompletionVisit(pair,buildCompletionPayment(pair,{method:'Карта',paidAmount:'252'},{canViewStandbyCompensation:false}),'temp');
+  expect(result).toMatchObject({secondMasterMode:'standby',secondaryMaster:''});
+  expect(result).not.toHaveProperty('standbyCompensation');
+  expect(buildJournalVisitUpdateFromEntry({},pair,[])).not.toHaveProperty('standbyCompensation');
+});

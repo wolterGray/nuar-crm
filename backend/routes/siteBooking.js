@@ -10,6 +10,7 @@ const { upsertNotificationEvent } = require('../services/notificationEventsServi
 const { telegramDigest } = require('../services/telegramService');
 const { getHttpErrorResponse } = require('../utils/httpErrors');
 const { ensureSiteBookingTables } = require('../utils/siteCmsTables');
+const {getEntryInterval,getEntryMasters,getCalendarLockKeys,isActiveCalendarEntry} = require('../domain/calendarScheduling');
 
 const publicSiteBookingRouter = express.Router();
 
@@ -482,31 +483,27 @@ const acquireBookingLock = (tx, lockKey) => tx.$queryRaw`
 const getCalendarIntervals = (rows, date, master, employees = [], services = []) =>
   rows
     .filter((row) => cleanString(row.date) === date)
-    .filter((row) => !['cancelled', 'no_show'].includes(cleanString(row.status)))
-    .filter((row) => {
-      if (!master) return true;
-      const rowMaster = cleanString(readPayload(row).master ?? row.master);
-      if (!rowMaster) return false;
-      return (
-        resolveMaster(rowMaster, employees) === master ||
-        normalizeText(rowMaster) === normalizeText(master)
-      );
-    })
+    .filter(isActiveCalendarEntry)
+    .filter((row) => !master || getEntryMasters(row).some(rowMaster =>
+      resolveMaster(rowMaster, employees) === resolveMaster(master, employees) ||
+      normalizeText(rowMaster) === normalizeText(master)))
     .map((row) => {
+      const interval = getEntryInterval(row);
+      if (!interval) return null;
       const payload = readPayload(row);
-      const start = toMinutes(row.time ?? payload.time);
-      const duration = Math.max(15, Number(payload.duration) || 60);
+      const kind = cleanString(row.kind ?? payload.kind);
       const employee = employees.find(
         (item) => resolveMaster(item.name, employees) === resolveMaster(master, employees),
       );
-      const buffers = getServiceBuffers(findPreferredService({
-        employee,
-        serviceId: payload.serviceId,
-        serviceName: payload.service,
-        services,
-      }));
-      return { ...buffers, start, end: start + duration };
-    });
+      // A time reservation is already the whole occupied interval. It is
+      // not a treatment and must not inherit stale treatment buffers.
+      const buffers = kind === 'reserved' || kind === 'task' || row.status === 'reserved'
+        ? {before:0,after:0}
+        : getServiceBuffers(findPreferredService({
+          employee, serviceId:payload.serviceId, serviceName:payload.service, services,
+        }));
+      return {...buffers,...interval};
+    }).filter(Boolean);
 
 const getPendingIntervals = (rows, date, master, employees = [], services = []) =>
   rows
@@ -609,7 +606,7 @@ const buildSlots = async ({
   const couplesBooking =
     normalizeText(serviceSlug) === 'masaz-dla-dwojga' || /(?:dwojga|couples|парн|двоих)/i.test(normalizeText(serviceName));
 
-  if (preferredMaster && !couplesBooking) {
+  if (preferredMaster) {
     const resolved = resolveMaster(preferredMaster, masterDirectory);
     employees = employees.filter((employee) => resolveMaster(employee.name, masterDirectory) === resolved);
   }
@@ -625,7 +622,7 @@ const buildSlots = async ({
   const warsawNow = getWarsawNow();
 
   const requestedSlug = cleanString(serviceSlug);
-  let slots = employees.flatMap((employee) => {
+  const slots = employees.flatMap((employee) => {
     const master = cleanString(employee.name);
     const group = findBookingService(getBookingServices(employee, services), {
       serviceId,
@@ -658,6 +655,7 @@ const buildSlots = async ({
         serviceId: preferredService.id,
         serviceName: preferredService.name,
         serviceSlug: group.slug,
+        ...(couplesBooking ? {requiresSecondMasterConfirmation:true} : {}),
         startTime,
         ...calculatePrice({ basePrice, date: preferredDate, durationMinutes: duration, employee, time: startTime }),
       });
@@ -666,20 +664,9 @@ const buildSlots = async ({
     return employeeSlots;
   });
 
-  if (couplesBooking) {
-    const mastersByTime = new Map();
-    slots.forEach((slot) => {
-      const time = cleanString(slot.startTime);
-      const masters = mastersByTime.get(time) || new Set();
-      masters.add(resolveMaster(slot.master, masterDirectory));
-      mastersByTime.set(time, masters);
-    });
-    const preferred = preferredMaster ? resolveMaster(preferredMaster, masterDirectory) : '';
-    slots = slots.filter((slot) => {
-      const hasTwoMasters = (mastersByTime.get(cleanString(slot.startTime))?.size || 0) >= 2;
-      return hasTwoMasters && (!preferred || resolveMaster(slot.master, masterDirectory) === preferred);
-    });
-  }
+  // The selected primary therapist is the booking anchor. The owner
+  // assigns a second therapist manually (including standby outside the CRM).
+  // Do not infer the availability of an unassigned second from the roster.
 
   return { slots, masters: availableMasters };
 };
@@ -720,6 +707,7 @@ const notifyOwnerAboutBooking = async (booking) => {
     `${booking.preferredDate} ${booking.preferredTime}`,
     `${booking.serviceName} · ${booking.durationMinutes} min`,
     booking.preferredMaster ? `Master: ${booking.preferredMaster}` : null,
+    booking.requiresSecondMasterConfirmation ? "Drugi masażysta: do ustalenia" : null,
     booking.note ? `Uwagi: ${booking.note}` : null,
   ].filter(Boolean);
 
@@ -773,6 +761,7 @@ const createSiteBookingWaitlistEntry = (tx, booking, client) => {
         premiumAmount: booking.premiumAmount,
         premiumPercent: booking.premiumPercent,
         serviceId: booking.serviceId,
+        ...(booking.requiresSecondMasterConfirmation ? {requiresSecondMasterConfirmation:true} : {}),
         source: 'site-booking',
         siteBookingRequestId: booking.id,
       },
@@ -801,6 +790,7 @@ const createSiteBookingNotification = (tx, booking, waitlistEntry, client) =>
       preferredMasterId: booking.preferredMasterId || null,
       preferredTime: booking.preferredTime,
       serviceName: booking.serviceName,
+      ...(booking.requiresSecondMasterConfirmation ? {requiresSecondMasterConfirmation:true} : {}),
       waitlistEntryId: waitlistEntry?.id ?? null,
     },
     priority: 'high',
@@ -911,12 +901,18 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
       serviceId: requestedSlot.serviceId,
       serviceName: requestedSlot.serviceName,
       serviceSlug: requestedSlot.serviceSlug,
+      requiresSecondMasterConfirmation: requestedSlot.requiresSecondMasterConfirmation===true,
     };
     let businessEvent = null;
     let crmLinks = {};
     const rows = await prisma.$transaction(async (tx) => {
       const bookingLockKey = buildBookingLockKey(preferredDate, booking.preferredMaster);
       await acquireBookingLock(tx, bookingLockKey);
+      // Serialize against confirmed appointments and time-reservation writes
+      // on the selected primary therapist before checking availability again.
+      for (const key of getCalendarLockKeys({date:preferredDate,master:booking.preferredMaster})) {
+        await acquireBookingLock(tx,key);
+      }
 
       const {slots: lockedSlots} = await buildSlots({
         db: tx,
@@ -944,6 +940,7 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
         premiumPercent: Number(lockedSlot.premiumPercent) || 0,
         preferredMaster: cleanString(lockedSlot.master),
         preferredMasterId: Number(lockedSlot.employeeId) || null,
+        requiresSecondMasterConfirmation: lockedSlot.requiresSecondMasterConfirmation===true,
       };
 
       const insertedRows = await tx.$queryRaw`
@@ -969,6 +966,7 @@ publicSiteBookingRouter.post('/site-booking-submit', publicBookingLimiter, async
             premiumAmount: booking.premiumAmount,
             premiumPercent: booking.premiumPercent,
             source: 'site-booking',
+            ...(booking.requiresSecondMasterConfirmation ? {requiresSecondMasterConfirmation:true} : {}),
           })}::jsonb, now(), now()
         )
         returning id

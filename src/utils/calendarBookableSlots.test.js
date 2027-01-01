@@ -280,3 +280,16 @@ describe("calendarBookableSlots", () => {
     expect(slots).toEqual([]);
   });
 });
+
+it("does not offer a legacy reservation's tail or the second paired master",()=>{
+  const date="2027-01-02";
+  const employees=[{name:"Ольга",shiftStart:"09:00",shiftEnd:"22:00"},{name:"Максим",shiftStart:"09:00",shiftEnd:"22:00"}];
+  const calendarEntries=[
+    {kind:"reserved",date,master:"Ольга",time:"19:00",duration:60,endTime:"21:00"},
+    {kind:"visit",date,master:"Максим",secondaryMaster:"Ольга",status:"scheduled",time:"10:00",duration:90},
+  ];
+  const slots=buildBookableSlots({date,durationMinutes:60,employees,preferredMaster:"Ольга",calendarEntries,now:new Date("2027-01-01T10:00:00"),slotStepMinutes:15});
+  expect(slots.some(slot=>slot.startTime==="20:00")).toBe(false);
+  expect(slots.some(slot=>slot.startTime==="10:30")).toBe(false);
+  expect(slots.some(slot=>slot.startTime==="21:00")).toBe(true);
+});

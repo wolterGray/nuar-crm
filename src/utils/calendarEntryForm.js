@@ -59,8 +59,10 @@ export const buildCalendarEntryFromForm = (
   const payment = kind === "visit" ? form.get("payment") : "";
   const isMixedPayment = payment === "Наличные + карта";
   const master = String(form.get("master") ?? "").trim();
-  const secondaryMaster = String(form.get("secondaryMaster") ?? "").trim();
-  const unchangedSelection=Boolean(sameService&&master===editingCalendarEntry.master&&duration===Number(editingCalendarEntry.duration)&&secondaryMaster===String(editingCalendarEntry.secondaryMaster??editingCalendarEntry.parallelEmployees?.[1]?.name??""));
+  const standbySelected = String(form.get("secondaryMaster") ?? "") === "__standby__";
+  const secondaryMaster = standbySelected ? "" : String(form.get("secondaryMaster") ?? "").trim();
+  const standbyRaw = String(form.get("standbyCompensation") ?? "").trim();
+  const unchangedSelection=Boolean(sameService&&master===editingCalendarEntry.master&&duration===Number(editingCalendarEntry.duration)&&standbySelected===(editingCalendarEntry.secondMasterMode==="standby")&&secondaryMaster===String(editingCalendarEntry.secondaryMaster??editingCalendarEntry.parallelEmployees?.[1]?.name??""));
   const retainedParallel=unchangedSelection&&(Boolean(editingCalendarEntry.secondaryMaster)||Number(editingCalendarEntry.parallelParticipants)>1||editingCalendarEntry.parallelEmployees?.length>1);
   const isParallel = kind === "visit" && (retainedParallel||isParallelService(service));
   const comboItems = kind === "visit" ? unchangedSelection&&Array.isArray(editingCalendarEntry.comboItems)?editingCalendarEntry.comboItems:getServiceComboItems(service) : [];
@@ -98,6 +100,8 @@ export const buildCalendarEntryFromForm = (
     duration,
     master,
     secondaryMaster: isParallel ? secondaryMaster : "",
+    secondMasterMode: isParallel && standbySelected ? "standby" : "",
+    ...(form.has("standbyCompensation") || (!standbySelected && Object.hasOwn(editingCalendarEntry ?? {}, "standbyCompensation")) ? {standbyCompensation: isParallel && standbySelected && standbyRaw !== "" ? Number(standbyRaw.replace(",", ".")) : null} : {}),
     parallelEmployees,
     parallelParticipants,
     title: kind === "visit" ? "" : String(form.get("title") ?? "").trim(),
@@ -150,7 +154,7 @@ export const buildCalendarEntryFromForm = (
         : "",
     ...(kind === "visit" ? {
       bookingChannel: String(form.get("bookingChannel") ?? editingCalendarEntry?.bookingChannel ?? "").trim(),
-      ...Object.fromEntries(["externalSource", "externalMessageId", "externalBookingId"].filter((key) => editingCalendarEntry?.[key] != null).map((key) => [key, editingCalendarEntry[key]])),
+      ...Object.fromEntries(["externalSource", "externalMessageId", "externalBookingId", "externalMessageIds", "externalMessageReceivedAt"].filter((key) => editingCalendarEntry?.[key] != null).map((key) => [key, editingCalendarEntry[key]])),
     } : {}),
     commissionType:
       kind === "visit"
@@ -186,6 +190,8 @@ export const buildJournalVisitUpdateFromEntry = (
     clientId: entry.clientId,
     master: entry.master,
     secondaryMaster: entry.secondaryMaster || "",
+    secondMasterMode: entry.secondMasterMode || "",
+    ...(Object.hasOwn(entry,"standbyCompensation") ? {standbyCompensation:entry.standbyCompensation ?? null} : {}),
     parallelEmployees: Array.isArray(entry.parallelEmployees) ? entry.parallelEmployees : [],
     parallelParticipants: entry.parallelParticipants || 1,
     service: entry.service,

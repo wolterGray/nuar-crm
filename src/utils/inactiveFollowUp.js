@@ -132,6 +132,8 @@ export const buildDueInactiveFollowUps = ({
     clientProfiles,
     inactiveClientDays: 14,
     visits,
+    now,
+    includeUpcoming: true,
   });
 
   return inactiveClients
@@ -161,7 +163,7 @@ export const buildDueInactiveFollowUps = ({
       }).replaceAll("{days}", String(client.daysAbsent ?? ""));
       const telegram = String(client.telegram ?? "").trim();
 
-      if (clientHasUpcomingVisit({
+      if (client.hasUpcomingVisit || clientHasUpcomingVisit({
         calendarEntries,
         client,
         clientProfiles,

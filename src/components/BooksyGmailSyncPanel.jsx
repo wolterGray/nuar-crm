@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {formatMoney} from "../utils/formatters.jsx";
+import {normalizeBooksyText} from "../utils/booksySync/booksyGmailParser.js";
 import {AppIcon, Button, EmptyState, Select} from "./ui/index.js";
 
 const missingFieldLabels = {
@@ -17,6 +18,7 @@ function BooksyGmailSyncPanel({
   isGmailConnected,
   isLoading,
   isSyncing,
+  isApplying,
   loadError,
   onApplyDecision,
   onConnect,
@@ -30,6 +32,7 @@ function BooksyGmailSyncPanel({
   useServerSync,
 }) {
   const [linkTargetByEvent, setLinkTargetByEvent] = useState({});
+  const [commissionByEvent,setCommissionByEvent] = useState({});
 
   if (!isConfigured) {
     return (
@@ -84,16 +87,16 @@ function BooksyGmailSyncPanel({
               <Button
                 variant="primary"
                 size="sm"
-                disabled={isSyncing}
+                disabled={isSyncing || isApplying}
                 leftIcon={
                   <AppIcon name="refresh" size="sm" spin={isSyncing} />
                 }
                 onClick={onSync}>
                 {isSyncing ? "Синхронизация" : "Синхронизировать сейчас"}
               </Button>
-              <Button variant="secondary" size="sm" onClick={onRefresh}>
+              {useServerSync && <Button variant="secondary" size="sm" disabled={isApplying} onClick={onRefresh}>
                 Обновить список
-              </Button>
+              </Button>}
               {useServerSync ? (
                 <Button
                   variant="secondary"
@@ -162,6 +165,20 @@ function BooksyGmailSyncPanel({
 
             {!isLoading &&
               pendingEvents.map((event) => {
+                if(event.kind==="reserved") return (
+                  <article className="import-sync-event-card p-3.5 border border-border rounded-lg bg-field flex flex-col gap-2 min-w-0" key={event.id}>
+                    <strong className="text-sm text-text-main">Резерв времени Booksy</strong>
+                    <span className="text-sm text-text-muted">{event.staff_name || "Мастер не указан"} · {event.appointment_date || "Дата не указана"} · {event.start_time || "?"}–{event.end_time || "?"}</span>
+                    {event.status!=="new" && <span className="crm-inline-error">Проверьте перенос, отмену или неполные данные в календаре Booksy вручную.</span>}
+                    {event.decision_error && <span className="crm-inline-error">{event.decision_error}</span>}
+                    <div className="flex flex-wrap gap-2">
+                      {event.status==="new" && <Button variant="primary" size="sm" disabled={isApplying}
+                        onClick={()=>onApplyDecision(event,"create")}>Внести резерв</Button>}
+                      <Button variant="secondary" size="sm" disabled={isApplying}
+                        onClick={()=>onApplyDecision(event,"ignore")}>Игнорировать</Button>
+                    </div>
+                  </article>
+                );
                 const missingText = (event.missing_fields ?? [])
                   .map((field) => missingFieldLabels[field] || field)
                   .join(", ");
@@ -169,6 +186,11 @@ function BooksyGmailSyncPanel({
                   (item) => item.is_recommended,
                 );
 
+                const manualSelection = linkTargetByEvent[event.id];
+                const selectedTarget = manualSelection?.id || recommendedMatch?.calendar_entry_id;
+                const reviewedVersion = manualSelection?.updatedAt ?? recommendedMatch?.reviewed_updated_at;
+                const changeMail = event.status==="changed";
+                const cancellation = event.status==="cancelled";
                 return (
                   <article className="import-sync-event-card p-3.5 border border-border rounded-lg bg-field flex flex-col gap-3 min-w-0 transition-colors" key={event.id}>
                     <div className="flex items-start gap-3">
@@ -198,9 +220,10 @@ function BooksyGmailSyncPanel({
                         )}
                         {missingText && (
                           <span className="crm-inline-error leading-normal">
-                            Найден визит из Booksy, но не хватает данных ({missingText}). Внести его в график?
+                            Найден визит из Booksy, но не хватает данных ({missingText}). Проверьте его перед внесением.
                           </span>
                         )}
+                        {event.decision_error && <span className="crm-inline-error">{event.decision_error}</span>}
                         {recommendedMatch && (
                           <span className="text-accent text-[11px] font-medium mt-1 block">
                             Совпадение {recommendedMatch.match_score}% · визит {recommendedMatch.calendar_entry_id}
@@ -210,50 +233,65 @@ function BooksyGmailSyncPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border-soft/60">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon="check"
-                        onClick={() => onApplyDecision(event, "create")}>
-                        Внести в график
-                      </Button>
-                      {recommendedMatch && (
+                      {!cancellation && event.status!=="changed" && !recommendedMatch && (
+                        <div className="flex flex-wrap items-end gap-2 w-full">
+                          <label className="grid gap-1 flex-1 min-w-0 text-xs text-text-muted">
+                            Комиссия Booksy
+                            <Select value={commissionByEvent[event.id] ?? ""} disabled={isApplying}
+                              onChange={e=>setCommissionByEvent(current=>({...current,[event.id]:e.target.value}))}>
+                              <option value="">Не выбрана</option>
+                              <option value="Без комиссии">Обычная запись</option>
+                              <option value="Booksy 45%">Boost · 45%</option>
+                            </Select>
+                          </label>
+                          <Button variant="primary" size="sm" leftIcon="check" disabled={isApplying || !commissionByEvent[event.id]}
+                            onClick={() => onApplyDecision(event,"create",null,null,commissionByEvent[event.id])}>
+                            Внести в график
+                          </Button>
+                        </div>
+                      )}
+                      {changeMail && selectedTarget && (
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => onApplyDecision(event, "update")}>
+                          disabled={isApplying}
+                          onClick={() => onApplyDecision(event, "update", selectedTarget, reviewedVersion)}>
                           Обновить
                         </Button>
                       )}
-                      {event.review_kind === "visit_cancel" && (
+                      {cancellation && selectedTarget && (
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => onApplyDecision(event, "cancel")}>
+                          disabled={isApplying}
+                          onClick={() => onApplyDecision(event, "cancel", selectedTarget, reviewedVersion)}>
                           Отменить визит
                         </Button>
                       )}
                       <Button
                         variant="secondary"
                         size="sm"
+                        disabled={isApplying}
                         onClick={() => onApplyDecision(event, "ignore")}>
                         Игнорировать
                       </Button>
 
                       <div className="flex items-center gap-1.5 w-full mt-1.5">
                         <Select
-                          value={linkTargetByEvent[event.id] ?? ""}
+                          value={manualSelection?.id ?? ""}
+                          disabled={isApplying}
                           className="h-8.5 text-xs py-1"
                           onChange={(changeEvent) =>
                             setLinkTargetByEvent((current) => ({
                               ...current,
-                              [event.id]: changeEvent.target.value,
+                              [event.id]: (() => { const selected = calendarEntries.find(item => String(item.id)===changeEvent.target.value); return selected ? {id:selected.id,updatedAt:selected.updatedAt} : null; })(),
                             }))
                           }>
-                          <option value="">Связать с визитом вручную</option>
+                          <option value="">Выбрать существующий визит</option>
                           {calendarEntries
-                            .filter((entry) => entry.kind === "visit")
-                            .slice(0, 50)
+                            .filter((entry) => entry.kind === "visit" && entry.restricted !== true &&
+                              normalizeBooksyText(event.client_name) && normalizeBooksyText(entry.client)===normalizeBooksyText(event.client_name))
+                            .sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(a.time).localeCompare(String(b.time)))
                             .map((entry) => (
                               <option key={entry.id} value={entry.id}>
                                 {entry.date} {entry.time} · {entry.client}
@@ -264,16 +302,17 @@ function BooksyGmailSyncPanel({
                           variant="secondary"
                           size="sm"
                           className="h-8.5"
-                          disabled={!linkTargetByEvent[event.id]}
+                          disabled={isApplying || !selectedTarget || cancellation || event.status==="changed"}
                           leftIcon="link"
                           onClick={() =>
                             onApplyDecision(
                               event,
                               "link",
-                              linkTargetByEvent[event.id],
+                              selectedTarget,
+                              reviewedVersion,
                             )
                           }>
-                          Связать
+                          Уже в графике
                         </Button>
                       </div>
                     </div>

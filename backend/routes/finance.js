@@ -3,6 +3,7 @@ const {assertStandaloneVisitMutation} = require('../utils/visitCalendarConsisten
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {scopeVisitEarnings} = require('../utils/employeeFinanceResponse');
 const {protectVisitContacts, visitResponse} = require('../utils/visitResponse');
+const {preserveStandbyCompensation,validateStandbyTerms}=require('../utils/standbyCompensationAccess');
 const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const express = require('express');
 const router = express.Router();
@@ -1457,6 +1458,8 @@ const canManageAllJournalVisits = (auth) =>
   hasPermission(auth, PERMISSIONS.FINANCE_DAY_CLOSE);
 
 const assertJournalWriteAccess = async (db, auth, payload, current = null) => {
+  preserveStandbyCompensation(auth,payload,current);
+  validateStandbyTerms(payload,payload.status === "completed" || current?.payload?.status === "completed");
   const target = buildVisitData(payload);
   assertCashOperationAccess(auth, current, target);
   if (canManageAllJournalVisits(auth)) return;

@@ -48,14 +48,14 @@ export const fetchClientById = async (id) => {
   return handleResponse(response, "Client");
 };
 
-export const createClient = async (client) => {
+export const createClient = async (client, {idempotencyKey} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/clients`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...headers,
-      "Idempotency-Key": getMutationKey("POST:/api/clients", client),
+      "Idempotency-Key": idempotencyKey || getMutationKey("POST:/api/clients", client),
     },
     body: JSON.stringify(client),
   });

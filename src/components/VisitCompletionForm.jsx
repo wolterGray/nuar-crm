@@ -8,7 +8,7 @@ import {getActiveCertificatesForClient} from '../utils/certificates.js';
 import {agreedVisitAmount,buildCompletionPayment,COMPLETION_METHODS} from '../utils/visitCompletion.js';
 import '../styles/visit-completion.css';
 
-export default function VisitCompletionForm({entry,clients,clientPackages,certificates,onSubmit}) {
+export default function VisitCompletionForm({entry,clients,clientPackages,certificates,onSubmit,canViewStandbyCompensation=false}) {
   let agreed=0, priceError='';
   try {agreed=agreedVisitAmount(entry);} catch(error) {priceError=error.message;}
   const [values,setValues]=useState(()=>({method:'',paidAmount:String(entry.paidAmount!==undefined&&entry.paidAmount!==null&&String(entry.paidAmount).trim()!==''?entry.paidAmount:agreed),cashAmount:String(entry.cashAmount??''),cardAmount:String(entry.cardAmount??''),tip:String(entry.tip||''),extra:String(entry.extra||''),packageId:entry.packageUsageId??'',certificateId:entry.certificateUsageId??''}));
@@ -17,11 +17,11 @@ export default function VisitCompletionForm({entry,clients,clientPackages,certif
   const packages=client?clientPackages.filter(item=>matchesClientRecord(item,clients,client)&&isRedeemableClientPackage(item,entry.date)):[];
   const activeCerts=client?getActiveCertificatesForClient(certificates,clients,client,entry.date):[];
   const update=(key,v)=>{setValues(current=>({...current,[key]:v}));setError('');};
-  let preview;try{preview=buildCompletionPayment(entry,values,{packages,certificates:activeCerts});}catch{preview=null;}
+  let preview;try{preview=buildCompletionPayment(entry,values,{packages,certificates:activeCerts,canViewStandbyCompensation});}catch{preview=null;}
   const primaryMethods=['Наличные','Карта','BLIK','Пакет','Сертификат','Долг'];
   const chooseMethod=method=>{setValues(current=>({...current,method,...(method==='Пакет'&&packages.length===1?{packageId:packages[0].id}:{}),...(method==='Сертификат'&&activeCerts.length===1?{certificateId:activeCerts[0].id}:{})}));setError('');};
   const ordinary=values.method&&!['Долг','Пакет','Сертификат','Бартер','Наличные + карта'].includes(values.method);
-  const submit=async(e)=>{e.preventDefault();if(pending.current||priceError)return;let payment;try{payment=buildCompletionPayment(entry,values,{packages,certificates:activeCerts});}catch(err){setError(err.message);return;}
+  const submit=async(e)=>{e.preventDefault();if(pending.current||priceError)return;let payment;try{payment=buildCompletionPayment(entry,values,{packages,certificates:activeCerts,canViewStandbyCompensation});}catch(err){setError(err.message);return;}
     pending.current=true;setBusy(true);try {const success=await onSubmit({completionPayment:payment});if(!success)setError('Визит не завершён. Проверьте сообщение CRM и обновите запись при необходимости.');}catch(err){setError(err.message||'Не удалось завершить визит.');}finally{pending.current=false;setBusy(false);}};
   return <form className="visit-completion-form" onSubmit={submit}><div className="visit-completion-content">
     <section className="visit-completion-summary"><span>{toDisplayDate(entry.date)} · {entry.time} · {entry.duration} мин</span><h3>{entry.client}</h3><span>{entry.service} · {getEntryMasters(entry).join(' / ')}</span><div><span>Согласованная стоимость{Number(entry.discount)>0?` · скидка ${entry.discount}%`:''}</span><strong>{priceError?'—':formatMoney(agreed)}</strong></div></section>

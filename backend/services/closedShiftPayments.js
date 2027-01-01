@@ -40,6 +40,8 @@ const visitImpact = (record) => {
       visit.secondaryMaster,
     ],
     isParallel: Boolean(visit.isParallel),
+    secondMasterMode: visit.secondMasterMode || "",
+    standbyCompensation: visit.standbyCompensation ?? null,
     parallelParticipants: Number(visit.parallelParticipants) || 1,
     discountedAmount: getDayCloseDiscountedAmount(visit),
     participants: (Array.isArray(participants) ? participants : [])

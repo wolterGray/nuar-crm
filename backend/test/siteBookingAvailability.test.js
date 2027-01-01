@@ -178,7 +178,7 @@ describe('public booking service catalog', () => {
     assert.ok(slots.length);
   });
 
-  it('does not expose a couples time unless two visible specialists share it', async () => {
+  it('exposes couples times with only the chosen primary therapist and leaves the second unassigned', async () => {
     const couples = {
       id: 14,
       siteVisible: true,
@@ -205,7 +205,19 @@ describe('public booking service catalog', () => {
       ...couplesDb,
       employee: {findMany: async () => [{id: 1, name: 'Olha'}, {id: 2, name: 'Oksana', siteVisible: false}]},
     };
-    assert.deepEqual((await _test.buildSlots({...request, db: oneVisibleMasterDb})).slots, []);
+    const solo = (await _test.buildSlots({...request, db:oneVisibleMasterDb})).slots;
+    assert.ok(solo.length);
+    assert.ok(solo.every(slot=>slot.master==='Olha' && slot.requiresSecondMasterConfirmation===true));
+    const otherPrimary = (await _test.buildSlots({...request,preferredMaster:'Oksana'})).slots;
+    assert.ok(otherPrimary.length);
+    assert.ok(otherPrimary.every(slot=>slot.master==='Oksana' && slot.requiresSecondMasterConfirmation===true));
+    const blockedDb={...oneVisibleMasterDb,calendarEntry:{findMany:async()=>[
+      {kind:'reserved',date:request.preferredDate,time:'10:00',payload:{master:'Olha',endTime:'12:00',duration:60},status:'scheduled'}
+    ]}};
+    const blocked=(await _test.buildSlots({...request,db:blockedDb})).slots;
+    assert.ok(blocked.some(slot=>slot.startTime==='12:00'));
+    assert.ok(!blocked.some(slot=>slot.startTime==='11:00'));
+    assert.deepEqual((await _test.buildSlots({...request,db:oneVisibleMasterDb,preferredMaster:'Oksana'})).slots,[]);
   });
 });
 
@@ -250,4 +262,17 @@ it('keeps new CRM treatments with overlapping names separate without website tra
   assert.deepEqual((await lookup({serviceId: 34, preferredMaster: 'Olha'})).slots, []);
   const {slots: childMassage} = await lookup({serviceName: 'Masaż klasyczny dla dzieci', durationMinutes: 45});
   assert.equal(childMassage[0]?.serviceId, 31);
+});
+
+it('public availability respects exact reserve end, cancellation and all parallel participants',()=>{
+  const date='2027-01-02';
+  const reserve={kind:'reserved',date,time:'19:00',status:'reserved',payload:{master:'Olha',duration:60,endTime:'21:00'}};
+  const pair={kind:'visit',date,time:'10:00',status:'scheduled',payload:{master:'Max',secondaryMaster:'Olha',duration:90}};
+  const rows=[reserve,pair,{...reserve,time:'17:00',status:'cancelled'}];
+  assert.deepEqual(_test.getCalendarIntervals(rows,date,'Olha',employees),[
+    {start:1140,end:1260,before:0,after:0},{start:600,end:690,before:0,after:0},
+  ]);
+  assert.deepEqual(_test.getCalendarIntervals(rows,date,'Max',employees),[
+    {start:600,end:690,before:0,after:0},
+  ]);
 });
