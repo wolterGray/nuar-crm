@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {
   fetchSmsReminderStatus,
-  previewSmsReminders,
   processSmsReminders,
 } from "../utils/smsRemindersApi.js";
 import {buildDueSmsReminders} from "../utils/smsReminders.js";
@@ -24,6 +23,8 @@ export function useSmsReminders({
 }) {
   const [status, setStatus] = useState({
     configured: false,
+    checked: false,
+    error: "",
     dueCount: 0,
     enabled: false,
     lastRunAt: "",
@@ -35,20 +36,7 @@ export function useSmsReminders({
   const processingRef = useRef(false);
 
   const refreshStatus = useCallback(async () => {
-    if (
-      !authSession ||
-      !isSmsChannelEnabled(appSettings) ||
-      !appSettings.smsRemindersEnabled
-    ) {
-      setStatus((current) => ({
-        ...current,
-        dueCount: 0,
-        enabled: false,
-        loading: false,
-        skippedCount: 0,
-      }));
-      return;
-    }
+    if (!authSession) return false;
 
     setStatus((current) => ({...current, loading: true}));
 
@@ -56,6 +44,8 @@ export function useSmsReminders({
       const remote = await fetchSmsReminderStatus();
       setStatus({
         configured: Boolean(remote.configured),
+        checked: true,
+        error: "",
         dueCount: Number(remote.dueCount) || 0,
         enabled: remote.enabled !== false,
         lastRunAt: remote.lastRunAt || appSettings.smsRemindersLastRunAt || "",
@@ -63,7 +53,8 @@ export function useSmsReminders({
         recentLog: Array.isArray(remote.recentLog) ? remote.recentLog : [],
         skippedCount: Number(remote.skippedCount) || 0,
       });
-    } catch {
+      return true;
+    } catch (error) {
       const due = buildDueSmsReminders({
         appSettings,
         calendarEntries,
@@ -74,11 +65,14 @@ export function useSmsReminders({
       setStatus((current) => ({
         ...current,
         configured: false,
+        checked: false,
+        error: error?.message || "Не удалось проверить сервер",
         dueCount: due.filter((item) => item.status === "pending").length,
         loading: false,
         skippedCount: due.filter((item) => item.status === "skipped").length,
       }));
       setLocalDue(due);
+      return false;
     }
   }, [
     appSettings,
@@ -89,7 +83,7 @@ export function useSmsReminders({
     smsReminderLog,
   ]);
 
-  const runProcess = useCallback(async () => {
+  const runProcess = useCallback(async ({silent = false} = {}) => {
     if (processingRef.current || !authSession) {
       return null;
     }
@@ -116,6 +110,7 @@ export function useSmsReminders({
       const reminders = due
         .filter((item) => item.status === "pending")
         .map((item) => ({
+          key: item.key,
           message: item.message,
           phone: item.phone,
           sendAt: item.sendAt,
@@ -123,7 +118,7 @@ export function useSmsReminders({
       setLocalDue(due);
 
       if (reminders.length === 0) {
-        pushNotification({
+        if (!silent) pushNotification({
           title: "SMS-напоминания",
           message: "Сейчас нет напоминаний к отправке",
         });
@@ -132,6 +127,8 @@ export function useSmsReminders({
 
       const result = await processSmsReminders({reminders});
       const sentCount = Array.isArray(result.sent) ? result.sent.length : 0;
+      const scheduledCount = Array.isArray(result.scheduled) ? result.scheduled.length : 0;
+      const duplicateCount = Number(result.duplicateCount || 0);
       const failedCount = Array.isArray(result.failed) ? result.failed.length : 0;
       const resultError = String(result?.error ?? "").trim();
 
@@ -145,6 +142,10 @@ export function useSmsReminders({
           title: "SMS-напоминания отправлены",
           message: `Успешно: ${sentCount}${failedCount ? ` · ошибок: ${failedCount}` : ""}`,
         });
+      } else if (scheduledCount > 0) {
+        pushNotification({title: "Сообщения поставлены в очередь", message: `${scheduledCount} · ошибок: ${failedCount}`});
+      } else if (duplicateCount > 0 && failedCount === 0) {
+        if (!silent) pushNotification({title: "Повторная отправка не нужна", message: `Уже в очереди или обработаны: ${duplicateCount}`});
       } else if (failedCount > 0) {
         pushNotification({
           title: "SMS не отправились",
@@ -183,47 +184,10 @@ export function useSmsReminders({
   ]);
 
   const runPreview = useCallback(async () => {
-    if (!isSmsChannelEnabled(appSettings) || !appSettings.smsRemindersEnabled) {
-      setLocalDue([]);
-      return [];
-    }
-
-    if (!authSession) {
-      const due = buildDueSmsReminders({
-        appSettings,
-        calendarEntries,
-        clientProfiles,
-        messageTemplates,
-        smsReminderLog,
-      });
-      setLocalDue(due);
-      return due;
-    }
-
-    try {
-      const result = await previewSmsReminders();
-      const due = Array.isArray(result?.due) ? result.due : [];
-      setLocalDue(due);
-      return due;
-    } catch {
-      const due = buildDueSmsReminders({
-        appSettings,
-        calendarEntries,
-        clientProfiles,
-        messageTemplates,
-        smsReminderLog,
-      });
-      setLocalDue(due);
-      return due;
-    }
-  }, [
-    appSettings,
-    authSession,
-    calendarEntries,
-    clientProfiles,
-    messageTemplates,
-    smsReminderLog,
-  ]);
+    const due = isSmsChannelEnabled(appSettings) && appSettings.smsRemindersEnabled ? buildDueSmsReminders({appSettings, calendarEntries, clientProfiles, messageTemplates, smsReminderLog}) : [];
+    setLocalDue(due);
+    return due;
+  }, [appSettings, calendarEntries, clientProfiles, messageTemplates, smsReminderLog]);
 
   useEffect(() => {
     if (
@@ -265,7 +229,7 @@ export function useSmsReminders({
       Number(appSettings.smsAutoProcessMinutes) || 10,
     );
     const timer = window.setInterval(() => {
-      runProcess();
+      runProcess({silent: true});
     }, intervalMinutes * 60 * 1000);
 
     return () => window.clearInterval(timer);

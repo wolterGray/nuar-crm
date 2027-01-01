@@ -1,5 +1,5 @@
 import {useCallback} from "react";
-import {parseSettingsForm, parseSiteBookingNotifyForm} from "../utils/settingsForm.js";
+import {parseSettingsForm, parseSiteBookingNotifyForm, resetAppearanceSettings} from "../utils/settingsForm.js";
 
 export function useAppSettingsHandlers({
   appSettings,
@@ -40,42 +40,16 @@ export function useAppSettingsHandlers({
       typeof window !== "undefined" &&
       typeof window.confirm === "function" &&
       !window.confirm(
-        "Сбросить параметры интерфейса, календаря и уведомлений CRM к стандартным значениям? Подключения интеграций и доступы не изменятся.",
+        "Сбросить цветовую тему и компактный режим? Календарь, уведомления, сообщения и интеграции не изменятся.",
       )
     ) {
       return false;
     }
 
-    setAppSettings((current) => ({
-      ...defaultAppSettings,
-      studioName: current?.studioName || defaultAppSettings.studioName,
-      studioAddress: current?.studioAddress || defaultAppSettings.studioAddress,
-      ownerName: current?.ownerName || defaultAppSettings.ownerName,
-      smsEnabled: current?.smsEnabled ?? defaultAppSettings.smsEnabled,
-      smsSenderName: current?.smsSenderName || defaultAppSettings.smsSenderName,
-      smsRemindersLastRunAt: current?.smsRemindersLastRunAt ?? "",
-      telegramEnabled: current?.telegramEnabled ?? defaultAppSettings.telegramEnabled,
-      telegramChatId: current?.telegramChatId ?? "",
-      telegramDigestLastRunAt: current?.telegramDigestLastRunAt ?? "",
-      siteBookingNotifyTelegramEnabled:
-        current?.siteBookingNotifyTelegramEnabled ??
-        defaultAppSettings.siteBookingNotifyTelegramEnabled,
-      siteBookingNotifyWhatsappEnabled:
-        current?.siteBookingNotifyWhatsappEnabled ??
-        defaultAppSettings.siteBookingNotifyWhatsappEnabled,
-      ownerNotifyPhone: current?.ownerNotifyPhone ?? "",
-      gmailBooksySyncEnabled:
-        current?.gmailBooksySyncEnabled ?? defaultAppSettings.gmailBooksySyncEnabled,
-      gmailClientId: current?.gmailClientId ?? "",
-      reviewGoogleUrl: current?.reviewGoogleUrl ?? "",
-      reviewBooksyUrl: current?.reviewBooksyUrl ?? "",
-      reviewPrimaryUrl: current?.reviewPrimaryUrl ?? "",
-      reviewRequestLastRunAt: current?.reviewRequestLastRunAt ?? "",
-      inactiveFollowUpLastRunAt: current?.inactiveFollowUpLastRunAt ?? "",
-    }));
+    setAppSettings((current) => resetAppearanceSettings(current, defaultAppSettings));
     pushNotification({
       title: "Настройки интерфейса сброшены",
-      message: "Восстановлены стандартные параметры отображения. Интеграции сохранены.",
+      message: "Восстановлены тема и компактный режим. Остальные настройки сохранены.",
     });
     return true;
   }, [defaultAppSettings, pushNotification, setAppSettings]);

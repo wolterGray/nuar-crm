@@ -19,17 +19,21 @@ const isSmsAutomationEnabled = (settings = {}) =>
     settings.inactiveFollowUpEnabled === true ||
     settings.smartNotificationAutoSmsEnabled === true);
 
-const isSmsDeliveryFeatureEnabled = (settings = {}, templateKey = '') => {
+const isSmsDeliveryFeatureEnabled = (settings = {}, templateKey = '', deduplicationKey = '') => {
   if (settings.smsEnabled !== true) return false;
 
   const key = String(templateKey ?? '').trim();
-  if (key === 'review-request') return settings.reviewRequestsEnabled === true;
-  if (key === 'inactive-follow-up') return settings.inactiveFollowUpEnabled === true;
+  if (key === 'review-request' || key === 'review-request-test') return settings.reviewRequestsEnabled === true;
+  if (key === 'inactive-follow-up' || key === 'inactive-follow-up-test') {
+    const tier = /^automation-sms:inactive:\d+:(14|30|60)d$/.exec(deduplicationKey)?.[1];
+    return settings.inactiveFollowUpEnabled === true && (!tier || settings[`inactiveFollowUp${tier}Enabled`] !== false);
+  }
   if (key === 'package_ending' || key.startsWith('certificate_')) {
     return settings.smartNotificationAutoSmsEnabled === true;
   }
 
-  return settings.smsRemindersEnabled === true;
+  const reminder = /^automation-sms:\d+:(24h|2h):/.exec(deduplicationKey)?.[1];
+  return settings.smsRemindersEnabled === true && (!reminder || settings[`smsReminder${reminder}Enabled`] !== false);
 };
 
 // Normalizes Polish phone numbers to E.164 format without '+' (e.g., 48xxxxxxxxx)
@@ -76,8 +80,8 @@ const sendSms = async ({ to, message, from }) => {
     }
     const messageId = String((parsed.list?.[0]?.id ?? parsed.id ?? '').trim()) || undefined;
     return { ok: true, messageId, providerResponse: parsed };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'SMS send failed' };
+  } catch {
+    return {ok:false, uncertain:true, error: 'SMSAPI: результат отправки не подтверждён. Проверьте историю провайдера; автоматический повтор остановлен.'};
   }
 };
 
@@ -202,7 +206,20 @@ const markDeliverySkipped = (delivery, reason) =>
     },
   });
 
+// A durable, atomic claim prevents an API invocation and worker from racing.
+// A crash after provider acceptance is ambiguous; leave processing rows for review.
+const claimSmsDelivery = async (db, delivery) => {
+  const claimed = await db.notificationDelivery.updateMany({
+    where: {id: delivery.id, status: {in: ['pending', 'retrying']}},
+    data: {status: 'processing'},
+  });
+  return claimed.count === 1;
+};
+
+const shouldRetrySmsDelivery = (result, nextAttempts) => result?.uncertain !== true && nextAttempts < MAX_DELIVERY_ATTEMPTS;
+
 const sendQueuedSmsDelivery = async (delivery) => {
+  if (!await claimSmsDelivery(prisma, delivery)) return {deliveryId: delivery.id, phone: delivery.recipient, status: 'duplicate'};
   const result = await sendSms({
     message: delivery.messageText,
     to: delivery.recipient,
@@ -219,17 +236,14 @@ const sendQueuedSmsDelivery = async (delivery) => {
   }
 
   const nextAttempts = Number(delivery.attempts || 0) + 1;
-  await markDeliveryFailed(
-    delivery,
-    result.error || 'SMS send failed',
-    nextAttempts < MAX_DELIVERY_ATTEMPTS,
-  );
+  const retrying = shouldRetrySmsDelivery(result, nextAttempts);
+  await markDeliveryFailed(delivery, result.error || 'SMS send failed', retrying);
 
   return {
     deliveryId: delivery.id,
     error: result.error || 'SMS send failed',
     phone: delivery.recipient,
-    status: nextAttempts < MAX_DELIVERY_ATTEMPTS ? 'retrying' : 'failed',
+    status: retrying ? 'retrying' : 'failed',
   };
 };
 
@@ -337,12 +351,13 @@ const processDueSmsDeliveries = async ({limit = 50} = {}) => {
   const results = [];
   let skippedDisabled = 0;
   for (const delivery of dueDeliveries) {
-    if (!isSmsDeliveryFeatureEnabled(settings, delivery.templateKey)) {
+    if (!isSmsDeliveryFeatureEnabled(settings, delivery.templateKey, delivery.deduplicationKey)) {
       skippedDisabled += 1;
       await markDeliverySkipped(delivery, 'SMS delivery feature is disabled');
       continue;
     }
-    results.push(await sendQueuedSmsDelivery(delivery));
+    const result = await sendQueuedSmsDelivery(delivery);
+    if (result.status !== 'duplicate') results.push(result);
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
@@ -355,6 +370,8 @@ const processDueSmsDeliveries = async ({limit = 50} = {}) => {
 
 module.exports = {
   MAX_RECIPIENTS,
+  claimSmsDelivery,
+  shouldRetrySmsDelivery,
   isSmsDeliveryFeatureEnabled,
   isSmsAutomationEnabled,
   normalizePhone,

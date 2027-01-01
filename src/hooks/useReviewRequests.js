@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {
   fetchReviewRequestStatus,
-  previewReviewRequests,
   processReviewRequests,
 } from "../utils/reviewRequestsApi.js";
 import {buildDueReviewRequests} from "../utils/reviewRequests.js";
@@ -24,6 +23,8 @@ export function useReviewRequests({
 }) {
   const [status, setStatus] = useState({
     configured: false,
+    checked: false,
+    error: "",
     dueCount: 0,
     lastRunAt: "",
     loading: false,
@@ -34,13 +35,7 @@ export function useReviewRequests({
   const processingRef = useRef(false);
 
   const refreshStatus = useCallback(async () => {
-    if (
-      !authSession ||
-      !isSmsChannelEnabled(appSettings) ||
-      !appSettings.reviewRequestsEnabled
-    ) {
-      return;
-    }
+    if (!authSession) return false;
 
     setStatus((current) => ({...current, loading: true}));
 
@@ -48,6 +43,9 @@ export function useReviewRequests({
       const remote = await fetchReviewRequestStatus();
       setStatus({
         configured: Boolean(remote.configured),
+        checked: true,
+        error: "",
+        enabled: remote.enabled === true,
         dueCount: Number(remote.dueCount) || 0,
         lastRunAt:
           remote.lastRunAt || appSettings.reviewRequestLastRunAt || "",
@@ -55,7 +53,8 @@ export function useReviewRequests({
         recentLog: Array.isArray(remote.recentLog) ? remote.recentLog : [],
         skippedCount: Number(remote.skippedCount) || 0,
       });
-    } catch {
+      return true;
+    } catch (error) {
       const due = buildDueReviewRequests({
         appSettings,
         calendarEntries,
@@ -66,11 +65,14 @@ export function useReviewRequests({
       setStatus((current) => ({
         ...current,
         configured: false,
+        checked: false,
+        error: error?.message || "Не удалось проверить сервер",
         dueCount: due.filter((item) => item.status === "pending").length,
         loading: false,
         skippedCount: due.filter((item) => item.status === "skipped").length,
       }));
       setLocalDue(due);
+      return false;
     }
   }, [
     appSettings,
@@ -81,7 +83,7 @@ export function useReviewRequests({
     reviewRequestLog,
   ]);
 
-  const runProcess = useCallback(async () => {
+  const runProcess = useCallback(async ({silent = false} = {}) => {
     if (processingRef.current || !authSession) {
       return null;
     }
@@ -109,7 +111,7 @@ export function useReviewRequests({
       setLocalDue(due);
 
       if (requests.length === 0) {
-        pushNotification({
+        if (!silent) pushNotification({
           title: "Запросы отзывов",
           message: "Сейчас нет запросов к отправке",
         });
@@ -118,6 +120,8 @@ export function useReviewRequests({
 
       const result = await processReviewRequests({requests});
       const sentCount = Array.isArray(result.sent) ? result.sent.length : 0;
+      const scheduledCount = Array.isArray(result.scheduled) ? result.scheduled.length : 0;
+      const duplicateCount = Number(result.duplicateCount || 0);
       const failedCount = Array.isArray(result.failed) ? result.failed.length : 0;
 
       if (sentCount > 0) {
@@ -125,6 +129,10 @@ export function useReviewRequests({
           title: "Запросы отзывов отправлены",
           message: `Успешно: ${sentCount}${failedCount ? ` · ошибок: ${failedCount}` : ""}`,
         });
+      } else if (scheduledCount > 0) {
+        pushNotification({title: "Сообщения поставлены в очередь", message: `${scheduledCount} · ошибок: ${failedCount}`});
+      } else if (duplicateCount > 0 && failedCount === 0) {
+        if (!silent) pushNotification({title: "Повторная отправка не нужна", message: `Уже в очереди или обработаны: ${duplicateCount}`});
       } else if (failedCount > 0) {
         pushNotification({
           title: "Запросы отзывов не отправились",
@@ -158,42 +166,10 @@ export function useReviewRequests({
   ]);
 
   const runPreview = useCallback(async () => {
-    if (!authSession) {
-      const due = buildDueReviewRequests({
-        appSettings,
-        calendarEntries,
-        clientProfiles,
-        messageTemplates,
-        reviewRequestLog,
-      });
-      setLocalDue(due);
-      return due;
-    }
-
-    try {
-      const result = await previewReviewRequests();
-      const due = Array.isArray(result?.due) ? result.due : [];
-      setLocalDue(due);
-      return due;
-    } catch {
-      const due = buildDueReviewRequests({
-        appSettings,
-        calendarEntries,
-        clientProfiles,
-        messageTemplates,
-        reviewRequestLog,
-      });
-      setLocalDue(due);
-      return due;
-    }
-  }, [
-    appSettings,
-    authSession,
-    calendarEntries,
-    clientProfiles,
-    messageTemplates,
-    reviewRequestLog,
-  ]);
+    const due = isSmsChannelEnabled(appSettings) && appSettings.reviewRequestsEnabled ? buildDueReviewRequests({appSettings, calendarEntries, clientProfiles, messageTemplates, reviewRequestLog}) : [];
+    setLocalDue(due);
+    return due;
+  }, [appSettings, calendarEntries, clientProfiles, messageTemplates, reviewRequestLog]);
 
   useEffect(() => {
     if (
@@ -235,7 +211,7 @@ export function useReviewRequests({
       Number(appSettings.reviewRequestAutoProcessMinutes) || 15,
     );
     const timer = window.setInterval(() => {
-      runProcess();
+      runProcess({silent: true});
     }, intervalMinutes * 60 * 1000);
 
     return () => window.clearInterval(timer);

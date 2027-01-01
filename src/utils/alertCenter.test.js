@@ -1,4 +1,6 @@
 import {describe, expect, it} from "vitest";
+import {dailyTasksForUser} from "./permissions.js";
+import {buildTodayDashboard} from "./todayDashboard.js";
 import {defaultAppSettings} from "../constants/appDefaults.js";
 import {buildAlertCenter, filterAlertsByMode, isUnclosedPastVisit} from "./alertCenter.js";
 
@@ -33,6 +35,25 @@ describe("alertCenter", () => {
     expect(result.totalCount).toBe(2);
     expect(result.urgentCount).toBe(2);
     expect(result.alerts.map((alert) => alert.type)).toEqual(["task", "supply"]);
+  });
+
+  it("retired owner planner is absent from both alert centre and Today without suppressing stock or request alerts", () => {
+    const storedTasks = [{id: 2, type: "task", title: "Старая задача", dueDate: "2026-06-10", status: "active"},
+      {id: 3, type: "note", title: "Заметка"}];
+    const common = {appSettings: baseSettings, calendarEntries: [], clientPackages: [], clientProfiles: [], defaultAppSettings,
+      inactiveClientDays: 14, notificationInbox: [], supplies: [{id: 4, name: "Масло", stock: 0, minStock: 2, unit: "шт."}],
+      visits: [], now: new Date("2026-06-11T10:00:00")};
+    const ownerTasks = dailyTasksForUser(storedTasks, {role: "owner", id: 1});
+    const ownerAlerts = buildAlertCenter({...common, tasks: ownerTasks});
+    expect(ownerAlerts.alerts.map(item=>item.type)).toEqual(["supply"]);
+    const today = buildTodayDashboard({...common, tasks: ownerTasks, alerts:[...ownerAlerts.alerts,
+      {id:"r1",type:"site_booking",page:"operations",priority:"action",title:"Заявка"}]});
+    expect(today.actionItems.some(item=>item.type === "task")).toBe(false);
+    expect(today.actionItems.some(item=>item.action === "requests")).toBe(true);
+    expect(today.actionItems.some(item=>item.action === "inventory")).toBe(true);
+    const managerTasks = dailyTasksForUser(storedTasks, {role: "manager", id: 5});
+    expect(buildAlertCenter({...common,tasks:managerTasks}).alerts.some(item=>item.type === "task")).toBe(true);
+    expect(storedTasks).toHaveLength(2);
   });
 
   it("respects snooze and dismiss filters", () => {

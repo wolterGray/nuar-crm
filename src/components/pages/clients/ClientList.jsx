@@ -24,8 +24,7 @@ function ClientList({
   search,
   onSearchChange,
   onClearSearch,
-  quickFilter,
-  onQuickFilterChange,
+  onScopeChange,
   indicatorCounts,
   isReactivation,
   lastMasterOptions = [],
@@ -57,48 +56,27 @@ function ClientList({
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const listRef = useRef(null);
 
-  const mobileSegment = segmentFilter !== "all" && segmentFilter !== "reactivate"
-    ? segmentFilter
-    : ["vip", "note", "debt"].includes(quickFilter) ? quickFilter : "all";
-  const mobileStatus = quickFilter === "active" && statusFilter === "all" ? "Активный" : statusFilter;
   const hasActiveCustomFilters =
-    mobileStatus !== "all" || mobileSegment !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter)
-    || quickFilter === "active";
+    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter);
 
-  const changeMobileSegment = (event) => {
-    // When resizing from desktop the retention scope can be stored in the
-    // old segment dropdown. Move it to the quick tab before refining it.
-    if (segmentFilter === "reactivate") {
-      onQuickFilterChange("reactivate");
-      onStatusFilterChange({target:{value:statusFilter}});
-      onSegmentFilterChange(event);
-      onLastMasterFilterChange?.(lastMasterFilter);
-      return;
-    }
-    if (["vip", "note", "debt"].includes(quickFilter)) onQuickFilterChange(null);
-    onSegmentFilterChange(event);
-  };
-
-  const changeMobileStatus = (event) => {
-    if (quickFilter === "active") onQuickFilterChange(null);
-    onStatusFilterChange(event);
-  };
-
-  const selectAllMobile = () => {
-    onQuickFilterChange(null);
-    onStatusFilterChange({target:{value:"all"}});
-    onSegmentFilterChange({target:{value:"all"}});
-    onLastMasterFilterChange?.("");
-  };
-
-  const resetMobileFilters = () => {
-    if (isReactivation) onQuickFilterChange("reactivate");
-    else onQuickFilterChange(null);
+  const resetFilters = () => {
     onStatusFilterChange({target:{value:"all"}});
     onSegmentFilterChange({target:{value:"all"}});
     onLastMasterFilterChange?.("");
     onSortOrderChange({target:{value:"recent"}});
   };
+
+  const statusOptions = [
+    ["all", "Все статусы"], ["Активный", "Активные"], ["Новый", "Новые"],
+    ["Редко", "Редко"], ["Давно", "Давно"],
+  ];
+  const segmentOptions = [
+    ["all", "Все сегменты"], ["vip", `VIP клиенты (${indicatorCounts.vip})`],
+    ["note", `С заметкой (${indicatorCounts.withNote})`], ["debt", `С долгом (${indicatorCounts.withDebt})`],
+    ["packages", "С пакетами"], ["certificates", "С сертификатами"], ["inactive_30", "> 30 дней"],
+    ["inactive_90", "> 90 дней"], ["new", "Без визитов"],
+  ];
+  const renderOptions = (options) => options.map(([value, label]) => <option key={value} value={value}>{label}</option>);
 
   return (
     <div className="clients-list-pane flex flex-col h-full w-full min-h-0 bg-surface border border-border rounded-card overflow-hidden">
@@ -138,7 +116,7 @@ function ClientList({
           </button>
         </div>
       ) : (
-        <div className="clients-toolbar-primary flex items-center justify-between gap-3 px-3.5 py-2.5 border-b border-border/50 shrink-0 bg-surface flex-wrap sm:flex-nowrap">
+        <div className="clients-toolbar-primary flex items-center justify-between gap-3 px-3.5 py-2.5 border-b border-border/50 shrink-0 bg-surface flex-wrap">
           {/* Search Field */}
           <div className="clients-search-box flex items-center flex-1 min-w-[200px] max-w-[340px]">
             <AppIcon className="clients-search-icon" name="search" size="xs" />
@@ -162,7 +140,7 @@ function ClientList({
           </div>
 
           {/* Dropdown Filters (Sort, Status, Segment) */}
-          <div className="clients-filter-dropdown-group flex items-center gap-2 shrink-0">
+          <div className="clients-filter-dropdown-group flex flex-wrap items-center gap-2 min-w-0">
             <select
               aria-label="Сортировка"
               className="clients-filter-dropdown"
@@ -179,11 +157,7 @@ function ClientList({
               className="clients-filter-dropdown"
               value={statusFilter}
               onChange={onStatusFilterChange}>
-              <option value="all">Все статусы</option>
-              <option value="Активный">Активные</option>
-              <option value="Новый">Новые</option>
-              <option value="Редко">Редко</option>
-              <option value="Давно">Давно</option>
+              {renderOptions(statusOptions)}
             </select>
 
             <select
@@ -191,16 +165,7 @@ function ClientList({
               className="clients-filter-dropdown"
               value={segmentFilter}
               onChange={onSegmentFilterChange}>
-              <option value="all">Все сегменты</option>
-              <option value="vip">VIP клиенты</option>
-              {segmentFilter === "note" && <option value="note">С заметкой</option>}
-              {segmentFilter === "debt" && <option value="debt">С долгом</option>}
-              <option value="packages">С пакетами</option>
-              <option value="certificates">С сертифик.</option>
-              <option value="reactivate">Кого вернуть</option>
-              <option value="inactive_30">&gt; 30 дней</option>
-              <option value="inactive_90">&gt; 90 дней</option>
-              <option value="new">Без визитов</option>
+              {renderOptions(segmentOptions)}
             </select>
           </div>
         </div>
@@ -210,9 +175,9 @@ function ClientList({
       <div className={`clients-toolbar-secondary flex items-center gap-1.5 px-3.5 py-2 border-b border-border/50 shrink-0 bg-transparent overflow-x-auto scrollbar-none ${isMobile ? "clients-mobile-scope-tabs" : ""}`}>
         <button
           type="button"
-          aria-pressed={isMobile ? !isReactivation : !quickFilter && !isReactivation}
-          className={`clients-quick-pill ${(isMobile ? !isReactivation : !quickFilter && !isReactivation) ? "is-active" : ""}`}
-          onClick={isMobile ? selectAllMobile : () => {onQuickFilterChange(null); if (isReactivation) onSegmentFilterChange({target: {value: "all"}});}}>
+          aria-pressed={!isReactivation}
+          className={`clients-quick-pill ${!isReactivation ? "is-active" : ""}`}
+          onClick={() => onScopeChange(false)}>
           <AppIcon name="users" size="xs" />
           <span>Все</span>
           <span className="pill-count">{indicatorCounts?.all ?? totalFilteredCount}</span>
@@ -222,55 +187,11 @@ function ClientList({
           type="button"
           aria-pressed={isReactivation}
           className={`clients-quick-pill ${isReactivation ? "is-active" : ""}`}
-          onClick={() => {
-            if (isReactivation) {
-              if (isMobile) return;
-              onQuickFilterChange(null);
-              onSegmentFilterChange({target: {value: "all"}});
-            } else onQuickFilterChange("reactivate");
-          }}>
+          onClick={() => onScopeChange(true)}>
           <AppIcon name="rotateCcw" size="xs" />
           <span>Кого вернуть</span>
           <span className="pill-count">{indicatorCounts.reactivate ?? 0}</span>
         </button>
-
-        {!isMobile && <>
-        <button
-          type="button"
-          className={`clients-quick-pill ${quickFilter === "vip" ? "is-active" : ""}`}
-          onClick={() => onQuickFilterChange(quickFilter === "vip" ? null : "vip")}>
-          <AppIcon name="crown" size="xs" className="text-amber-400" />
-          <span>VIP</span>
-          <span className="pill-count">{indicatorCounts.vip}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`clients-quick-pill ${quickFilter === "note" ? "is-active" : ""}`}
-          onClick={() => onQuickFilterChange(quickFilter === "note" ? null : "note")}>
-          <AppIcon name="fileText" size="xs" className="text-textMuted" />
-          <span>С заметкой</span>
-          <span className="pill-count">{indicatorCounts.withNote}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`clients-quick-pill ${quickFilter === "debt" ? "is-active" : ""}`}
-          onClick={() => onQuickFilterChange(quickFilter === "debt" ? null : "debt")}>
-          <AppIcon name="alert" size="xs" className="text-rose-400" />
-          <span>С долгом</span>
-          <span className="pill-count">{indicatorCounts.withDebt}</span>
-        </button>
-
-          <button
-            type="button"
-            className={`clients-quick-pill ${quickFilter === "active" ? "is-active" : ""}`}
-            onClick={() => onQuickFilterChange(quickFilter === "active" ? null : "active")}>
-            <span className="pill-dot pill-dot-green" />
-            <span>Активные</span>
-            <span className="pill-count">{indicatorCounts.active}</span>
-          </button>
-        </>}
       </div>
 
       {isReactivation && (
@@ -504,7 +425,7 @@ function ClientList({
               <Button
                 variant="outline"
                 size="md"
-                onClick={resetMobileFilters}>
+                onClick={resetFilters}>
                 Сбросить
               </Button>
               <Button
@@ -524,24 +445,12 @@ function ClientList({
               <option value="name">По имени</option>
             </select>
             <label htmlFor="clients-mobile-status">Статус</label>
-            <select id="clients-mobile-status" value={mobileStatus} onChange={changeMobileStatus}>
-              <option value="all">Все статусы</option>
-              <option value="Активный">Активные</option>
-              <option value="Новый">Новые</option>
-              <option value="Редко">Редко</option>
-              <option value="Давно">Давно</option>
+            <select id="clients-mobile-status" value={statusFilter} onChange={onStatusFilterChange}>
+              {renderOptions(statusOptions)}
             </select>
             <label htmlFor="clients-mobile-segment">Сегмент</label>
-            <select id="clients-mobile-segment" value={mobileSegment} onChange={changeMobileSegment}>
-              <option value="all">Все сегменты</option>
-              <option value="vip">VIP клиенты ({indicatorCounts.vip})</option>
-              <option value="note">С заметкой ({indicatorCounts.withNote})</option>
-              <option value="debt">С долгом ({indicatorCounts.withDebt})</option>
-              <option value="packages">С пакетами</option>
-              <option value="certificates">С сертификатами</option>
-              <option value="inactive_30">&gt; 30 дней</option>
-              <option value="inactive_90">&gt; 90 дней</option>
-              <option value="new">Без визитов</option>
+            <select id="clients-mobile-segment" value={segmentFilter} onChange={onSegmentFilterChange}>
+              {renderOptions(segmentOptions)}
             </select>
           </div>
         </MobileSheet>

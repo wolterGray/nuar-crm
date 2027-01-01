@@ -56,7 +56,7 @@ This pass introduced shared primitives and completed full migration across shell
 - `MobileSheet` close action.
 - `ToastStack` status/close icons.
 - `SearchControl` search/clear icons.
-- `NotificationDrawer`, `NotificationAlertRow`, and `NotificationAggregateRow`.
+- `NotificationDrawer` and `NotificationAlertRow`.
 - `PageHeader` collapsible affordance.
 - `WaitlistFreedSlotDialog` actions.
 - `VisitMobileCard` swipe/inline actions and calendar visit/reserved sheet actions.

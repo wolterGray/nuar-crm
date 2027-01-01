@@ -107,6 +107,7 @@ function ClientRowActions({
                 <AppIcon name="user" size="xs" />
                 <span>Профиль</span>
               </button>
+              {handleMessageClient && (
               <button
                 className="clients-row-menu-item"
                 role="menuitem"
@@ -115,6 +116,7 @@ function ClientRowActions({
                 <AppIcon name="message" size="xs" />
                 <span>Написать</span>
               </button>
+              )}
               <button
                 className="clients-row-menu-item"
                 role="menuitem"

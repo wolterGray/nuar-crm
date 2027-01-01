@@ -76,3 +76,13 @@
 .template-check input { accent-color:var(--color-accent); }
 .quick-message-languages button,.quick-message-presets button { transition:none; }
 .quick-message-languages button[aria-pressed="true"] { color:var(--color-text); font-weight:750; background:var(--color-card-muted); box-shadow:inset 0 -2px var(--color-accent); }
+
+/* The shared mobile navigation stays visible; keep the entire composer above it. */
+@media (max-width: 768px) {
+  .crm-shell .mobile-sheet-backdrop:has(.quick-message-sheet) {
+    padding-bottom: var(--mobile-nav-total, 72px) !important;
+  }
+  .crm-shell .quick-message-sheet.mobile-sheet {
+    max-height: calc(100dvh - var(--mobile-nav-total, 72px) - max(12px, env(safe-area-inset-top, 0px))) !important;
+  }
+}

@@ -1,9 +1,9 @@
+import {resolveStudioAddress, resolveStudioPhone} from "../constants/studioContacts.js";
 import { normalizeCategory } from "./serviceCategories.js";
 import {
   getTranslatedCategory,
   getTranslatedService,
   UI_LABELS,
-  STUDIO_DEFAULT_CONTACTS,
 } from "./priceListTranslations.js";
 
 /**
@@ -231,11 +231,9 @@ export function preparePriceListData(services = [], appSettings = null) {
   const baseLabels = UI_LABELS.pl;
 
   // Resolve studio contacts
-  const resolvedAddress =
-    appSettings?.studioAddress?.trim() || STUDIO_DEFAULT_CONTACTS.address;
+  const resolvedAddress = resolveStudioAddress(appSettings);
 
-  const resolvedPhone =
-    appSettings?.ownerNotifyPhone?.trim() || STUDIO_DEFAULT_CONTACTS.phone;
+  const resolvedPhone = resolveStudioPhone(appSettings);
 
   const labels = {
     ...baseLabels,

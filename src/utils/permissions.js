@@ -146,6 +146,21 @@ export function hasPermission(user, permissionKey) {
   return Boolean(defaults[permissionKey]);
 }
 
+// The owner retired the old planner from daily work. Other roles retain their
+// existing task permissions; records are not deleted or rewritten.
+export const isLegacyTaskWorkspaceRetired = (user) => Boolean(user && (
+  String(user.role || "").toLowerCase() === "owner" || user.id === "local-admin"
+));
+
+export const resolveLegacyOperationsPage = (page, user) =>
+  page === "operations" && isLegacyTaskWorkspaceRetired(user) ? "requests" : page;
+
+export const canUseLegacyTaskWorkspace = (user) => !isLegacyTaskWorkspaceRetired(user) &&
+  hasPermission(user, PERMISSIONS.TASKS_MANAGE);
+
+const NO_DAILY_TASKS = Object.freeze([]);
+export const dailyTasksForUser = (tasks, user) => canUseLegacyTaskWorkspace(user) ? (tasks ?? NO_DAILY_TASKS) : NO_DAILY_TASKS;
+
 /**
  * Determines whether a user has permission to view a specific page.
  */
@@ -187,7 +202,7 @@ export function canViewPage(page, user) {
       return hasPermission(user, PERMISSIONS.PAYOUTS_VIEW_OWN);
 
     case "requests":
-      return canViewPage("operations",user) && hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ALL) && hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL);
+      return hasPermission(user, PERMISSIONS.CALENDAR_VIEW_ALL) && hasPermission(user, PERMISSIONS.CALENDAR_MANAGE_ALL);
     case "inventory":
     case "notes":
       return canViewPage("operations", user);
@@ -216,7 +231,7 @@ export function canViewPage(page, user) {
       return hasPermission(user, PERMISSIONS.EMPLOYEES_MANAGE);
 
     case "templates":
-      if (role === "staff") return false;
+      if (role === "staff" || !hasPermission(user, PERMISSIONS.TASKS_MANAGE)) return false;
       return (
         hasPermission(user, PERMISSIONS.CLIENTS_MANAGE) ||
         hasPermission(user, PERMISSIONS.USERS_MANAGE) ||

@@ -10,6 +10,7 @@ import {
   unlockUserLogin,
   updateUser,
 } from "../../api/users.js";
+import {resolveStudioAddress, resolveStudioPhone} from "../../constants/studioContacts.js";
 import {COLOR_THEME_OPTIONS} from "../../constants/colorThemes.js";
 import {useBreakpoint} from "../../hooks/useBreakpoint.js";
 import {useRowActionMenu} from "../../hooks/useRowActionMenu.js";
@@ -39,6 +40,8 @@ import BackupStatusPanel from "../BackupStatusPanel.jsx";
 import DataIntegrityPanel from "../DataIntegrityPanel.jsx";
 import ActiveSessionsPanel from "../ActiveSessionsPanel.jsx";
 import "./SettingsPage.css";
+import SettingsNavigation from "./SettingsNavigation.jsx";
+import {EDITABLE_SETTINGS_SECTIONS, getSettingsGroups} from "../../utils/settingsNavigation.js";
 import {
   AppIcon,
   Badge,
@@ -56,8 +59,6 @@ import {
   PageHeader,
   SearchControl,
   Select,
-  TabButton,
-  Tabs,
 } from "../ui/index.js";
 import {
   PERMISSIONS,
@@ -70,7 +71,7 @@ function SettingsMobileSection({children, isMobile, title}) {
   }
 
   return (
-    <section className="settings-mobile-section flex flex-col gap-3 p-3.5 border border-border/60 bg-surface/50 rounded-card mb-3">
+    <section className="settings-mobile-section flex flex-col gap-3">
       <h3 className="m-0 text-text-main text-sm font-semibold tracking-tight border-b border-border-soft pb-2">{title}</h3>
       <div className="flex flex-col gap-3">{children}</div>
     </section>
@@ -106,7 +107,7 @@ function IntegrationHealthPanel({actions = {}, report}) {
     overallState === "warning"
       ? "Требуется проверка параметров"
       : overallState === "ok"
-        ? "Активные каналы работают"
+        ? "Активные каналы настроены"
         : "Автоматические каналы выключены";
 
   return (
@@ -141,8 +142,6 @@ function IntegrationHealthPanel({actions = {}, report}) {
       </div>
       <div className="flex flex-col gap-2">
         {report.items.map((item) => {
-          const itemActions = actions.itemActions?.[item.id] ?? [];
-
           return (
             <article
               key={item.id}
@@ -163,22 +162,7 @@ function IntegrationHealthPanel({actions = {}, report}) {
               </div>
               <div className="integration-health-item-actions flex flex-col sm:items-end gap-1.5 shrink-0">
                 <em className="text-text-faint text-[11px] not-italic font-medium">{item.lastRunLabel}</em>
-                {itemActions.length ? (
-                  <div className="flex items-center gap-1.5">
-                    {itemActions.map((action) => (
-                      <Button
-                        variant={action.primary ? "primary" : "secondary"}
-                        size="sm"
-                        type="button"
-                        disabled={action.disabled}
-                        key={action.label}
-                        onClick={action.onClick}
-                      >
-                        {action.label}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
+
               </div>
             </article>
           );
@@ -1687,7 +1671,7 @@ function StaffAccountCard({ authUser, employees = [] }) {
   );
 }
 
-function StaffDisplayCard({ settings, onSubmit, onReset }) {
+function StaffDisplayCard({ settings, onSubmit }) {
   const selectedColorTheme = resolveColorTheme(settings);
   const formRef = useRef(null);
 
@@ -1720,7 +1704,7 @@ function StaffDisplayCard({ settings, onSubmit, onReset }) {
                 <input
                   defaultChecked={selectedColorTheme.id === themeOption.id}
                   name="colorTheme"
-                  onChange={() => applyColorTheme({colorTheme: themeOption.id})}
+                  
                   type="radio"
                   value={themeOption.id}
                 />
@@ -1751,12 +1735,12 @@ function StaffDisplayCard({ settings, onSubmit, onReset }) {
             size="sm"
             type="button"
             onClick={() => {
-              onReset?.();
               formRef.current?.reset();
+              applyColorTheme(settings);
             }}
           >
             <AppIcon name="rotateCcw" size="sm" />
-            Сбросить вид
+            Отменить изменения
           </Button>
           <Button
             variant="primary"
@@ -1776,7 +1760,7 @@ function StaffDisplayCard({ settings, onSubmit, onReset }) {
 function SettingsPage({
   authUser = null,
   employees = [],
-  initialTab = "interface",
+  initialTab = "",
   pageTitle = "Настройки",
   pageDescription = "Управление студией, доступами, уведомлениями и интеграциями",
   settings,
@@ -1786,20 +1770,9 @@ function SettingsPage({
   smsReminders = null,
   telegramDigest = null,
   pushNotification,
-  cloudConflict = null,
-  cloudEnabled = false,
-  cloudHydrated = false,
-  cloudLoadError = "",
-  cloudSyncing = false,
-  lastCloudSyncAt = "",
-  lastCloudSyncError = "",
-  onApplyRemoteSnapshot,
-  onForceCloudSave,
-  onOverwriteRemoteSnapshot,
   onSubmit,
   onReset,
   onExportData,
-  onImportData,
 }) {
   const {isMobile} = useBreakpoint();
   const selectedColorTheme = resolveColorTheme(settings);
@@ -1811,74 +1784,41 @@ function SettingsPage({
   const isSalonAdmin = isOwner || userRole === "admin" || canManageUsers;
   const canViewLogs = hasPermission(authUser, PERMISSIONS.LOGS_VIEW);
 
-  const staffTabs = [
-    {id: "account", label: "Профиль", mobileLabel: "Профиль", icon: "user"},
-    {id: "display", label: "Оформление", mobileLabel: "Тема", icon: "sliders"},
-    {id: "notifications", label: "Push-уведомления", mobileLabel: "Push", icon: "bell"},
-  ];
-
-  const adminTabs = [
-    {id: "interface", label: "Интерфейс", mobileLabel: "UI", icon: "sliders"},
-    {id: "access", label: "Доступы", mobileLabel: "Доступ", icon: "shield"},
-    {id: "notifications", label: "Уведомления", mobileLabel: "Уведом.", icon: "bell"},
-    {id: "calendar", label: "Календарь", mobileLabel: "Календ.", icon: "calendar"},
-    {id: "integrations", label: "Интеграции", mobileLabel: "Интегр.", icon: "link"},
-    {id: "data", label: "Данные", mobileLabel: "Данные", icon: "database"},
-    ...(canViewLogs ? [{id: "audit", label: "История", mobileLabel: "История", icon: "history"}] : []),
-  ];
-
-  const settingsTabs = !isSalonAdmin ? staffTabs : adminTabs;
-  const defaultTab = !isSalonAdmin ? "account" : (initialTab || "interface");
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const settingsGroups = getSettingsGroups({isSalonAdmin, canViewLogs});
+  const validTabs = settingsGroups.flatMap(group => group.items);
+  const [requestedTab, setRequestedTab] = useState(initialTab);
+  const activeTab = validTabs.some(tab => tab.id === requestedTab) ? requestedTab : "";
+  const [hasChanges, setHasChanges] = useState(false);
+  const [resetRevision, setResetRevision] = useState(0);
+  const detailsRef = useRef(null);
+  const setActiveTab = (next) => {
+    setRequestedTab(next);
+    requestAnimationFrame(() => {
+      const detail = detailsRef.current;
+      if (next && detail) {
+        detail.querySelector(".settings-detail-heading h2")?.focus({preventScroll: true});
+        detail.querySelector(".settings-editor-sections")?.scrollTo({top: 0});
+        if (isMobile) detail.scrollIntoView({block: "start"});
+      } else {
+        detail?.previousElementSibling?.querySelector("input")?.focus({preventScroll: true});
+        if (isMobile) detail?.previousElementSibling?.scrollIntoView({block: "start"});
+      }
+    });
+  };
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [integrationDiagnosticsRunning, setIntegrationDiagnosticsRunning] = useState(false);
 
   const resetSettings = () => {
     const didReset = onReset?.();
     if (didReset !== false) {
-      formRef.current?.reset();
+      setResetRevision(value => value + 1);
+      setHasChanges(false);
     }
+    return didReset;
   };
 
-  const formatCloudSyncTime = (value) => {
-    if (!value) {
-      return "синхронизируется автоматически";
-    }
-
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime())
-      ? "синхронизируется автоматически"
-      : date.toLocaleString("ru-RU", {
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-        });
-  };
-
-  const cloudStatusMessage = !cloudEnabled
-    ? "Все изменения сохраняются напрямую в базу PostgreSQL на сервере Hetzner."
-    : cloudLoadError
-      ? cloudLoadError
-      : cloudConflict
-        ? "На сервере более свежая версия. Выберите, какую версию оставить."
-        : !cloudHydrated
-          ? "Загрузка состояния с сервера..."
-          : lastCloudSyncError
-            ? lastCloudSyncError
-            : "Изменения автоматически синхронизируются с сервером.";
-
-  const cloudKpiLabel =
-    !cloudEnabled
-      ? "Hetzner"
-      : cloudConflict || cloudLoadError || lastCloudSyncError
-        ? "!"
-        : cloudHydrated
-          ? "OK"
-          : "...";
-
+  const smsStatusChecked = [smsReminders, reviewRequests, inactiveFollowUp].some(item => item?.status?.checked === true);
+  const telegramStatusChecked = telegramDigest?.status?.checked === true;
   const smsServerConfigured = Boolean(
     smsReminders?.status?.configured ||
       reviewRequests?.status?.configured ||
@@ -1889,16 +1829,12 @@ function SettingsPage({
     String(settings.telegramChatId ?? "").trim() ||
       telegramDigest?.status?.telegramChatIdConfigured,
   );
-  const telegramServerReady = telegramTokenConfigured && telegramChatIdConfigured;
 
   const getSmsScenarioBadge = (scenarioEnabled) => {
-    if (!smsServerConfigured) {
-      return {label: "Недоступен без подключения SMS", tone: "warning"};
-    }
-    if (settings.smsEnabled && scenarioEnabled) {
-      return {label: "Активен", tone: "success"};
-    }
-    return {label: "Выключен", tone: "neutral"};
+    if (!settings.smsEnabled || !scenarioEnabled) return {label:"Выключен", tone:"neutral"};
+    if (!smsStatusChecked && !smsServerConfigured) return {label:"Статус не проверен", tone:"neutral"};
+    if (!smsServerConfigured) return {label:"SMS-шлюз не настроен", tone:"warning"};
+    return {label:"Включён", tone:"success"};
   };
 
   const integrationHealth = useMemo(
@@ -1929,7 +1865,7 @@ function SettingsPage({
 
     try {
       const results = await Promise.allSettled(refreshers.map((refresh) => refresh()));
-      const failedCount = results.filter((result) => result.status === "rejected").length;
+      const failedCount = results.filter((result) => result.status === "rejected" || result.value === false).length;
 
       pushNotification?.({
         title: failedCount ? "Диагностика завершена с ошибками" : "Диагностика завершена",
@@ -1949,336 +1885,74 @@ function SettingsPage({
     telegramDigest,
   ]);
 
-  const runIntegrationPreview = useCallback(
-    async (title, preview) => {
-      try {
-        const result = await preview?.();
-        const count = Array.isArray(result) ? result.length : String(result ?? "").length;
+  const integrationHealthActions = {
+    onRefreshAll: runIntegrationDiagnostics,
+    refreshingAll: integrationDiagnosticsRunning,
+  };
+  // Only load connection status while the relevant settings screen is open;
+  // no automatic sends or global startup status requests are added.
+  const statusReadersRef = useRef([]);
+  useEffect(() => {
+    statusReadersRef.current = [
+      telegramDigest?.refreshStatus, smsReminders?.refreshStatus,
+      reviewRequests?.refreshStatus, inactiveFollowUp?.refreshStatus,
+    ].filter(Boolean);
+  }, [telegramDigest, smsReminders, reviewRequests, inactiveFollowUp]);
+  useEffect(() => {
+    if (!isSalonAdmin || !["automation", "integrations"].includes(activeTab)) return;
+    void Promise.allSettled(statusReadersRef.current.map(read => read()));
+  }, [activeTab, isSalonAdmin]);
 
-        pushNotification?.({
-          title: `${title}: предпросмотр готов`,
-          message: Array.isArray(result)
-            ? `Найдено элементов: ${count}`
-            : "Сообщение собрано без отправки",
-        });
-      } catch (error) {
-        pushNotification?.({
-          title: `${title}: предпросмотр не выполнен`,
-          message: error?.message || "Проверьте настройки интеграции",
-        });
-      }
-    },
-    [pushNotification],
-  );
+  const discardChanges = () => {
+    formRef.current?.reset();
+    applyColorTheme(settings);
+    setHasChanges(false);
+  };
 
-  const integrationHealthActions = useMemo(
-    () => ({
-      itemActions: {
-        "inactive-follow-up": [
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.inactiveFollowUpEnabled ||
-              inactiveFollowUp?.status?.loading,
-            label: "Обновить",
-            onClick: () => inactiveFollowUp?.refreshStatus?.(),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.inactiveFollowUpEnabled,
-            label: "Предпросмотр",
-            onClick: () =>
-              runIntegrationPreview("Follow-up", inactiveFollowUp?.runPreview),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.inactiveFollowUpEnabled ||
-              inactiveFollowUp?.status?.loading ||
-              !inactiveFollowUp?.status?.configured,
-            label: "Отправить",
-            onClick: () => inactiveFollowUp?.runProcess?.(),
-            primary: true,
-          },
-        ],
-        "review-requests": [
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.reviewRequestsEnabled ||
-              reviewRequests?.status?.loading,
-            label: "Обновить",
-            onClick: () => reviewRequests?.refreshStatus?.(),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.reviewRequestsEnabled,
-            label: "Предпросмотр",
-            onClick: () =>
-              runIntegrationPreview("Запросы отзывов", reviewRequests?.runPreview),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.reviewRequestsEnabled ||
-              reviewRequests?.status?.loading ||
-              !reviewRequests?.status?.configured,
-            label: "Отправить",
-            onClick: () => reviewRequests?.runProcess?.(),
-            primary: true,
-          },
-        ],
-        "sms-reminders": [
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.smsRemindersEnabled ||
-              smsReminders?.status?.loading,
-            label: "Обновить",
-            onClick: () => smsReminders?.refreshStatus?.(),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.smsRemindersEnabled,
-            label: "Предпросмотр",
-            onClick: () => runIntegrationPreview("SMS-напоминания", smsReminders?.runPreview),
-          },
-          {
-            disabled:
-              settings.smsEnabled !== true ||
-              !settings.smsRemindersEnabled ||
-              smsReminders?.status?.loading ||
-              !smsReminders?.status?.configured,
-            label: "Отправить",
-            onClick: () => smsReminders?.runProcess?.(),
-            primary: true,
-          },
-        ],
-        "telegram-digest": [
-          {
-            disabled:
-              settings.telegramEnabled !== true ||
-              !settings.telegramDigestEnabled ||
-              telegramDigest?.status?.loading,
-            label: "Обновить",
-            onClick: () => telegramDigest?.refreshStatus?.(),
-          },
-          {
-            disabled:
-              settings.telegramEnabled !== true ||
-              !settings.telegramDigestEnabled,
-            label: "Предпросмотр",
-            onClick: () =>
-              runIntegrationPreview("Telegram-дайджест", telegramDigest?.runPreview),
-          },
-          {
-            disabled:
-              settings.telegramEnabled !== true ||
-              !settings.telegramDigestEnabled ||
-              telegramDigest?.status?.loading ||
-              !telegramDigest?.status?.configured,
-            label: "Отправить",
-            onClick: () => telegramDigest?.runSend?.(),
-            primary: true,
-          },
-        ],
-      },
-      onRefreshAll: runIntegrationDiagnostics,
-      refreshingAll: integrationDiagnosticsRunning,
-    }),
-    [
-      inactiveFollowUp,
-      integrationDiagnosticsRunning,
-      reviewRequests,
-      runIntegrationDiagnostics,
-      runIntegrationPreview,
-      settings.inactiveFollowUpEnabled,
-      settings.reviewRequestsEnabled,
-      settings.smsEnabled,
-      settings.smsRemindersEnabled,
-      settings.telegramEnabled,
-      settings.telegramDigestEnabled,
-      smsReminders,
-      telegramDigest,
-    ],
-  );
+  const submitSettings = (event) => {
+    if (event.target !== event.currentTarget) return;
+    const invalid = Array.from(event.currentTarget.elements).find(field => field.name && field.willValidate && !field.validity?.valid);
+    if (invalid) {
+      event.preventDefault();
+      const section = invalid.closest("[data-settings-section]")?.dataset.settingsSection;
+      if (section) setActiveTab(section);
+      const disclosure = invalid.closest("details");
+      if (disclosure) disclosure.open = true;
+      requestAnimationFrame(() => invalid.reportValidity());
+      return;
+    }
+    onSubmit?.(event);
+    setHasChanges(false);
+  };
 
-  const settingsTabsRow = (
-    <Tabs className="club-tabs settings-tabs-row mb-3">
-      {settingsTabs.map((tab) => (
-        <TabButton
-          active={activeTab === tab.id}
-          key={tab.id}
-          type="button"
-          onClick={() => setActiveTab(tab.id)}
-        >
-          {isMobile ? tab.mobileLabel : tab.label}
-        </TabButton>
-      ))}
-    </Tabs>
-  );
-
-  const settingsMobileSummary = (
-    <div className="settings-mobile-summary">
-      <article>
-        <span>Колокол</span>
-        <strong>{settings.notificationsEnabled ?? true ? "Вкл" : "Выкл"}</strong>
-      </article>
-      <article>
-        <span>SMS</span>
-        <strong>{smsServerConfigured && settings.smsEnabled ? "Вкл" : "Выкл"}</strong>
-      </article>
-      <article>
-        <span>Telegram</span>
-        <strong>{telegramServerReady && settings.telegramEnabled ? "Вкл" : "Выкл"}</strong>
-      </article>
-      <article>
-        <span>Сервер</span>
-        <strong>{cloudKpiLabel}</strong>
-      </article>
-      <article>
-        <span>Компакт</span>
-        <strong>{settings.compactMode ?? true ? "Вкл" : "Выкл"}</strong>
-      </article>
-    </div>
-  );
-
-  const saveBar =
-    activeTab === "access" ? null : (
-      <div className="settings-save-bar flex-shrink-0 flex items-center justify-between gap-3 pt-3 pb-1.5 border-t border-border-soft bg-background mt-auto">
-        <span className="text-xs text-text-faint hidden sm:inline">
-          Нажмите «Сохранить настройки», чтобы применить изменения
-        </span>
-        <div className="flex items-center gap-2.5 ml-auto">
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            onClick={resetSettings}
-            className="flex items-center gap-1.5 cursor-pointer"
-          >
-            <AppIcon name="rotateCcw" size="sm" />
-            {isMobile ? "Сбросить" : "Сбросить вид"}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            type="submit"
-            className="flex items-center gap-1.5 font-bold cursor-pointer"
-          >
-            <AppIcon name="save" size="sm" />
-            Сохранить настройки
-          </Button>
-        </div>
+  const saveBar = hasChanges ? (
+    <div className="settings-draft-bar" role="region" aria-label="Несохранённые настройки">
+      <span>Есть несохранённые изменения</span>
+      <div>
+        <Button type="button" variant="secondary" onClick={discardChanges}>Отменить</Button>
+        <Button type="submit" form="studio-settings-form" variant="primary">Сохранить</Button>
       </div>
-    );
+    </div>
+  ) : null;
 
   const reminderScenarioBadge = getSmsScenarioBadge(settings.smsRemindersEnabled);
   const reviewScenarioBadge = getSmsScenarioBadge(settings.reviewRequestsEnabled);
   if (!isSalonAdmin) {
-    const effectiveStaffTab = ["account", "display", "notifications"].includes(activeTab)
-      ? activeTab
-      : "account";
-
-    const linkedMaster = authUser?.employeeId
-      ? employees.find((e) => Number(e.id) === Number(authUser.employeeId)) || null
-      : null;
-
-    const roleLabel =
-      userRole === "staff"
-        ? "Мастер / Специалист"
-        : userRole === "readonly"
-          ? "Только просмотр"
-          : userRole === "manager"
-            ? "Менеджер"
-            : userRole || "Сотрудник";
-
-    const staffMobileSummary = (
-      <div className="settings-mobile-summary">
-        <article>
-          <span>Роль</span>
-          <strong>{roleLabel}</strong>
-        </article>
-        <article>
-          <span>Мастер</span>
-          <strong>{linkedMaster?.name || "—"}</strong>
-        </article>
-        <article>
-          <span>Тема</span>
-          <strong>{selectedColorTheme.label}</strong>
-        </article>
-        <article>
-          <span>Компакт</span>
-          <strong>{settings.compactMode ?? true ? "Вкл" : "Выкл"}</strong>
-        </article>
-      </div>
-    );
-
-    const staffTabsRow = (
-      <Tabs className="club-tabs settings-tabs-row mb-3">
-        {staffTabs.map((tab) => (
-          <TabButton
-            active={effectiveStaffTab === tab.id}
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {isMobile ? tab.mobileLabel : tab.label}
-          </TabButton>
-        ))}
-      </Tabs>
-    );
-
     return (
-      <section
-        className={clsx(
-          "settings-page flex flex-col flex-1 h-full min-h-0 overflow-visible",
-          isMobile && "settings-page-mobile nuar-settings",
-        )}
-      >
-        <PageHeader
-          className="settings-page-header"
-          collapsedMeta={
-            staffTabs.find((tab) => tab.id === effectiveStaffTab)?.label ?? "Профиль"
-          }
-          collapsible={isMobile}
-          description="Личные настройки профиля, оформления и Push-уведомлений"
-          title="Личный профиль"
-        />
-
-        {isMobile ? (
-          <>
-            {staffMobileSummary}
-            {staffTabsRow}
-          </>
-        ) : (
-          staffTabsRow
-        )}
-
-        <div className="settings-scroll flex-1 overflow-y-auto pr-1 pb-3 flex flex-col gap-4">
-          {effectiveStaffTab === "account" && (
-            <>
+      <section className={clsx("settings-page settings-organized flex flex-col flex-1 min-h-0", isMobile && "settings-page-mobile")}>
+        <PageHeader title="Настройки" className="settings-page-header" />
+        <SettingsNavigation groups={settingsGroups} activeTab={activeTab} onSelect={setActiveTab} isMobile={isMobile} detailsRef={detailsRef}>
+          {activeTab === "account" && (
+            <div className="settings-independent-panel">
               <StaffAccountCard authUser={authUser} employees={employees} />
               <ActiveSessionsPanel pushNotification={pushNotification} />
-            </>
+            </div>
           )}
-
-          {effectiveStaffTab === "display" && (
-            <StaffDisplayCard
-              isMobile={isMobile}
-              onReset={resetSettings}
-              onSubmit={onSubmit}
-              settings={settings}
-            />
-          )}
-
-          {effectiveStaffTab === "notifications" && (
-            <PushNotificationsPanel pushNotification={pushNotification} />
-          )}
-        </div>
+          <div className="settings-independent-panel" hidden={activeTab !== "display"}>
+            <StaffDisplayCard onSubmit={onSubmit} settings={settings} />
+          </div>
+          {activeTab === "push" && <div className="settings-independent-panel"><PushNotificationsPanel pushNotification={pushNotification} /></div>}
+        </SettingsNavigation>
       </section>
     );
   }
@@ -2286,57 +1960,37 @@ function SettingsPage({
   const followUpScenarioBadge = getSmsScenarioBadge(settings.inactiveFollowUpEnabled);
 
   return (
-    <section
-      className={clsx(
-        "settings-page flex flex-col flex-1 h-full min-h-0 overflow-visible",
-        isMobile && "settings-page-mobile nuar-settings",
-      )}
-    >
-      <PageHeader
-        className="settings-page-header"
-        collapsedMeta={
-          settingsTabs.find((tab) => tab.id === activeTab)?.label ?? "Интерфейс"
-        }
-        collapsible={isMobile}
-        description={pageDescription}
-        title={pageTitle}
-      />
-      {isMobile ? (
-        <>
-          {settingsMobileSummary}
-          {settingsTabsRow}
-        </>
-      ) : (
-        settingsTabsRow
-      )}
-
-      <form
-        className="settings-form-shell flex-1 min-h-0 flex flex-col overflow-hidden"
-        key={`${sharedSettingsLoadRevision}-${settings.colorTheme}-${settings.compactMode}-${settings.smsEnabled}-${settings.telegramEnabled}-${settings.gmailBooksySyncEnabled}`}
-        ref={formRef}
-        onSubmit={onSubmit}
-      >
-        <div className="settings-scroll flex-1 overflow-y-auto pr-1 pb-3 flex flex-col gap-4">
+    <section className={clsx("settings-page settings-organized flex flex-col flex-1 min-h-0", isMobile && "settings-page-mobile")}>
+      <PageHeader className="settings-page-header" title={pageTitle} description={!isMobile ? pageDescription : undefined} />
+      <SettingsNavigation groups={settingsGroups} activeTab={activeTab} onSelect={setActiveTab} isMobile={isMobile} detailsRef={detailsRef}>
+        <form
+          className="settings-editor"
+          id="studio-settings-form"
+          hidden={!EDITABLE_SETTINGS_SECTIONS.has(activeTab)}
+          key={`${resetRevision}-${sharedSettingsLoadRevision}-${settings.colorTheme}-${settings.compactMode}-${settings.smsEnabled}-${settings.telegramEnabled}-${settings.gmailBooksySyncEnabled}`}
+          ref={formRef}
+          noValidate
+          onChange={event => {
+            if (event.target.form === event.currentTarget && event.target.name) setHasChanges(true);
+          }}
+          onSubmit={submitSettings}
+        >
+          <div className="settings-editor-sections">
           {/* ВКЛАДКА 1: ИНТЕРФЕЙС */}
-          <Card
-            className={clsx(
-              "p-4 sm:p-5 flex flex-col gap-4",
-              activeTab === "interface" ? "flex" : "hidden",
-            )}
-          >
+          <Card data-settings-section="interface" hidden={activeTab !== "interface"} className="settings-pane p-4 sm:p-5 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-3 border-b border-border-soft pb-3">
               <div className="flex items-center gap-2.5">
                 <AppIcon name="sliders" size="md" className="text-accent" />
                 <div>
-                  <h2 className="m-0 text-text-main text-[15px] font-bold">Профиль студии и интерфейс</h2>
+                  <h2 className="m-0 text-text-main text-[15px] font-bold">Данные студии</h2>
                   <p className="m-0 mt-0.5 text-text-muted text-xs">
-                    Название, адрес для шаблонов сообщений, цветовая схема и плотность интерфейса.
+                    Эти данные используются в CRM и шаблонах сообщений.
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
                 Название студии
                 <Input
@@ -2349,8 +2003,17 @@ function SettingsPage({
                 Адрес студии (для шаблонов)
                 <Input
                   name="studioAddress"
-                  defaultValue={settings.studioAddress ?? "Warszawa, ul. Złota 44"}
-                  placeholder="Warszawa, ul. Złota 44"
+                  defaultValue={resolveStudioAddress(settings)}
+                  placeholder="ul. Świętojerska 5/7, Warszawa"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
+                Телефон студии (для клиентов)
+                <Input
+                  type="tel"
+                  name="studioPhone"
+                  defaultValue={resolveStudioPhone(settings)}
+                  autoComplete="tel"
                 />
               </label>
               <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
@@ -2363,6 +2026,8 @@ function SettingsPage({
               </label>
             </div>
 
+          </Card>
+          <Card data-settings-section="display" hidden={activeTab !== "display"} className="settings-pane p-4 sm:p-5 flex flex-col gap-4">
             <fieldset className="flex flex-col gap-1.5 text-text-muted text-xs font-medium border-0 p-0 m-0">
               <legend className="mb-1 text-text-muted text-xs font-medium">Тема оформления</legend>
               <div className="color-theme-picker">
@@ -2375,7 +2040,7 @@ function SettingsPage({
                     <input
                       defaultChecked={selectedColorTheme.id === themeOption.id}
                       name="colorTheme"
-                      onChange={() => applyColorTheme({colorTheme: themeOption.id})}
+                      
                       type="radio"
                       value={themeOption.id}
                     />
@@ -2399,47 +2064,19 @@ function SettingsPage({
                 </span>
               </SettingsToggle>
             </div>
+            <div className="settings-reset-row">
+              <Button variant="ghost" type="button" disabled={hasChanges} onClick={resetSettings}>Сбросить оформление</Button>
+              <small>{hasChanges ? "Сначала сохраните или отмените изменения." : "Только цветовая тема и компактный режим. Другие настройки не изменятся."}</small>
+            </div>
           </Card>
 
-          {/* ВКЛАДКА 2: ДОСТУПЫ */}
-          <div
-            className={clsx(
-              "flex flex-col gap-4",
-              activeTab === "access" ? "flex" : "hidden",
-            )}
-          >
-            <ActiveSessionsPanel pushNotification={pushNotification} />
-            <UserAccessPanel authUser={authUser} pushNotification={pushNotification} />
-          </div>
-
           {/* ВКЛАДКА 3: УВЕДОМЛЕНИЯ (Блоки А, Б, В) */}
-          <div
-            className={clsx(
-              "flex flex-col gap-4",
-              activeTab === "notifications" ? "flex" : "hidden",
-            )}
-          >
+          <div data-settings-section="notifications" hidden={activeTab !== "notifications"} className="settings-pane flex flex-col gap-4">
             {/* БЛОК А — Уведомления внутри CRM */}
             <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft pb-3">
-                <div className="flex items-center gap-2.5">
-                  <AppIcon name="bell" size="md" className="text-accent" />
-                  <div>
-                    <h2 className="m-0 text-text-main text-[15px] font-bold">
-                      Уведомления внутри CRM
-                    </h2>
-                    <p className="m-0 mt-0.5 text-text-muted text-xs">
-                      События, которые отображаются в колокольчике верхней панели и всплывающих подсказках.
-                    </p>
-                  </div>
-                </div>
-                <StatusBadge tone={settings.notificationsEnabled ?? true ? "success" : "neutral"}>
-                  {settings.notificationsEnabled ?? true ? "Колокольчик включён" : "Выключен"}
-                </StatusBadge>
-              </div>
-
+              <p className="settings-section-intro">Выберите события для колокольчика и напоминаний в приложении.</p>
               <SettingsMobileSection isMobile={isMobile} title="События в колокольчике">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 rounded-control border border-border-soft bg-field p-3">
+                <div className="settings-switch-list grid grid-cols-1 sm:grid-cols-2 gap-0">
                   <SettingsToggle defaultChecked={settings.notificationsEnabled ?? true} name="notificationsEnabled">
                     <span className="labeled-hint-row labeled-hint-row-nowrap">
                       Центр уведомлений
@@ -2476,11 +2113,6 @@ function SettingsPage({
                       Клиенты, которых давно не было
                     </span>
                   </SettingsToggle>
-                  <SettingsToggle defaultChecked={settings.taskAlertsEnabled ?? true} name="taskAlertsEnabled">
-                    <span className="labeled-hint-row labeled-hint-row-nowrap">
-                      Просроченные задачи
-                    </span>
-                  </SettingsToggle>
                   <SettingsToggle defaultChecked={settings.supplyAlertsEnabled ?? true} name="supplyAlertsEnabled">
                     <span className="labeled-hint-row labeled-hint-row-nowrap">
                       Остатки расходников
@@ -2503,7 +2135,15 @@ function SettingsPage({
                   </SettingsToggle>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <details className="settings-advanced">
+                  <summary>Время и условия напоминаний <AppIcon name="chevronDown" size="sm" /></summary>
+                  <div className="settings-advanced-content">
+                  <SettingsToggle defaultChecked={settings.taskAlertsEnabled ?? true} name="taskAlertsEnabled">
+                    <span className="labeled-hint-row labeled-hint-row-nowrap">
+                      Просроченные задачи (для пользователей старого планировщика)
+                    </span>
+                  </SettingsToggle>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
                     Режим визитов дня
                     <Select
@@ -2555,7 +2195,7 @@ function SettingsPage({
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
                     Сертификат истекает за, дн.
                     <Input
@@ -2595,13 +2235,16 @@ function SettingsPage({
                   </label>
                 </div>
 
-                <div className="rounded-control border border-border-soft bg-field p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  </div>
+                </details>
+
+                <div className="settings-quiet-hours flex flex-col gap-2">
                   <SettingsToggle defaultChecked={settings.quietHoursEnabled ?? true} name="quietHoursEnabled">
                     <span className="labeled-hint-row labeled-hint-row-nowrap">
                       Тихие часы (ночью только срочные уведомления)
                     </span>
                   </SettingsToggle>
-                  <div className="flex items-center gap-2.5">
+                  <div className="settings-time-range grid grid-cols-2 gap-3">
                     <label className="flex items-center gap-1.5 text-text-muted text-xs font-medium">
                       С
                       <Input
@@ -2609,7 +2252,7 @@ function SettingsPage({
                         type="time"
                         step="3600"
                         defaultValue={settings.quietHoursStart ?? "22:00"}
-                        className="w-[110px]"
+                        className="min-w-0 w-full"
                       />
                     </label>
                     <label className="flex items-center gap-1.5 text-text-muted text-xs font-medium">
@@ -2619,7 +2262,7 @@ function SettingsPage({
                         type="time"
                         step="3600"
                         defaultValue={settings.quietHoursEnd ?? "08:00"}
-                        className="w-[110px]"
+                        className="min-w-0 w-full"
                       />
                     </label>
                   </div>
@@ -2627,12 +2270,8 @@ function SettingsPage({
               </SettingsMobileSection>
             </Card>
 
-            {/* БЛОК Б — Push-уведомления браузера */}
-            <Card className="p-4 sm:p-5 flex flex-col gap-3">
-              <PushNotificationsPanel pushNotification={pushNotification} />
-            </Card>
-
-            {/* БЛОК В — Автоматические сообщения клиентам */}
+          </div>
+          <div data-settings-section="automation" hidden={activeTab !== "automation"} className="settings-pane flex flex-col gap-4">
             <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft pb-3">
                 <div className="flex items-center gap-2.5">
@@ -2642,7 +2281,7 @@ function SettingsPage({
                       Автоматические сообщения клиентам
                     </h2>
                     <p className="m-0 mt-0.5 text-text-muted text-xs">
-                      Сценарии автоматической отправки SMS по расписанию визитов.
+                      Сценарии отправки через SMS-шлюз. Новые автоматические сообщения формируются, пока CRM открыта; сервер отправляет уже поставленные в очередь.
                     </p>
                   </div>
                 </div>
@@ -2703,7 +2342,7 @@ function SettingsPage({
                       {reminderScenarioBadge.label}
                     </StatusBadge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 pl-6">
+                  <div className="settings-switch-list grid grid-cols-1 sm:grid-cols-2 gap-0">
                     <SettingsToggle defaultChecked={settings.smsReminder24hEnabled ?? true} name="smsReminder24hEnabled">
                       <span>За 24 часа до записи</span>
                     </SettingsToggle>
@@ -2725,7 +2364,7 @@ function SettingsPage({
                       {reviewScenarioBadge.label}
                     </StatusBadge>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pl-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
                       Через сколько часов
                       <Input
@@ -2774,7 +2413,7 @@ function SettingsPage({
                       {followUpScenarioBadge.label}
                     </StatusBadge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 pl-6">
+                  <div className="settings-switch-list grid grid-cols-1 sm:grid-cols-2 gap-0">
                     <SettingsToggle defaultChecked={settings.inactiveFollowUp14Enabled ?? true} name="inactiveFollowUp14Enabled">
                       <span>Через 14 дней без визита</span>
                     </SettingsToggle>
@@ -2791,12 +2430,7 @@ function SettingsPage({
           </div>
 
           {/* ВКЛАДКА 4: КАЛЕНДАРЬ */}
-          <Card
-            className={clsx(
-              "p-4 sm:p-5 flex flex-col gap-4",
-              activeTab === "calendar" ? "flex" : "hidden",
-            )}
-          >
+          <Card data-settings-section="calendar" hidden={activeTab !== "calendar"} className="settings-pane p-4 sm:p-5 flex flex-col gap-4">
             <div className="flex items-center gap-2.5 border-b border-border-soft pb-3">
               <AppIcon name="calendarClock" size="md" className="text-accent" />
               <div>
@@ -2807,7 +2441,7 @@ function SettingsPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1 text-text-muted text-xs font-medium">
                 Начало рабочего дня
                 <Input
@@ -2839,7 +2473,7 @@ function SettingsPage({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-control border border-border-soft bg-field p-3">
+            <div className="settings-switch-list grid grid-cols-1 sm:grid-cols-2 gap-0">
               <SettingsToggle defaultChecked={settings.calendarRemindersVisible ?? true} name="calendarRemindersVisible">
                 <span>Панель визитов дня над графиком</span>
               </SettingsToggle>
@@ -2856,12 +2490,7 @@ function SettingsPage({
           </Card>
 
           {/* ВКЛАДКА 5: ИНТЕГРАЦИИ */}
-          <div
-            className={clsx(
-              "settings-integrations-tab flex flex-col gap-4",
-              activeTab === "integrations" ? "flex" : "hidden",
-            )}
-          >
+          <div data-settings-section="integrations" hidden={activeTab !== "integrations"} className="settings-pane settings-integrations-tab flex flex-col gap-4">
             {/* 1. Telegram */}
             <Card className="settings-integration-card p-4 sm:p-5 flex flex-col gap-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft pb-3">
@@ -2874,24 +2503,8 @@ function SettingsPage({
                     </p>
                   </div>
                 </div>
-                <StatusBadge
-                  tone={
-                    !telegramTokenConfigured
-                      ? "warning"
-                      : !telegramChatIdConfigured
-                        ? "warning"
-                        : settings.telegramEnabled
-                          ? "success"
-                          : "neutral"
-                  }
-                >
-                  {!telegramTokenConfigured
-                    ? "Бот не подключён на сервере"
-                    : !telegramChatIdConfigured
-                      ? "Укажите Chat ID"
-                      : settings.telegramEnabled
-                        ? "Подключено"
-                        : "Выключено"}
+                <StatusBadge tone={!telegramStatusChecked ? "neutral" : !telegramTokenConfigured || !telegramChatIdConfigured ? "warning" : settings.telegramEnabled ? "success" : "neutral"}>
+                  {!telegramStatusChecked ? "Статус не проверен" : !telegramTokenConfigured ? "Бот не подключён" : !telegramChatIdConfigured ? "Укажите Chat ID" : settings.telegramEnabled ? "Настроено" : "Выключено"}
                 </StatusBadge>
               </div>
 
@@ -2923,6 +2536,7 @@ function SettingsPage({
                       Мгновенные заявки с сайта nuarr.pl
                     </span>
                   </SettingsToggle>
+                  <input type="hidden" name="siteBookingNotifyTelegramEnabled" value="" />
                   <span className="text-text-muted text-xs pl-6">
                     Отправляет сообщение при каждой новой онлайн-брони с сайта.
                   </span>
@@ -2946,17 +2560,7 @@ function SettingsPage({
                         className="w-[104px]"
                         aria-label="Время отправки дайджеста"
                       />
-                      {telegramServerReady && settings.telegramEnabled ? (
-                        <Button
-                          size="sm"
-                          type="button"
-                          variant="secondary"
-                          disabled={telegramDigest?.status?.loading}
-                          onClick={() => telegramDigest?.runSend?.()}
-                        >
-                          Отправить
-                        </Button>
-                      ) : null}
+
                     </div>
                   </div>
                   <span className="text-text-muted text-xs pl-6">
@@ -2978,20 +2582,8 @@ function SettingsPage({
                     </p>
                   </div>
                 </div>
-                <StatusBadge
-                  tone={
-                    !smsServerConfigured
-                      ? "neutral"
-                      : settings.smsEnabled
-                        ? "success"
-                        : "neutral"
-                  }
-                >
-                  {!smsServerConfigured
-                    ? "Не подключено"
-                    : settings.smsEnabled
-                      ? "Подключено"
-                      : "Шлюз настроен (выключен)"}
+                <StatusBadge tone={!smsStatusChecked || !smsServerConfigured ? "neutral" : settings.smsEnabled ? "success" : "neutral"}>
+                  {!smsStatusChecked && !smsServerConfigured ? "Статус не проверен" : !smsServerConfigured ? "Не настроено" : settings.smsEnabled ? "Настроено" : "Шлюз настроен (выключен)"}
                 </StatusBadge>
               </div>
 
@@ -3014,27 +2606,27 @@ function SettingsPage({
               {!smsServerConfigured ? (
                 <div className="rounded-control border border-border-soft bg-surface px-3.5 py-2.5 text-xs text-text-muted flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    Токен SMSAPI сейчас не подключён на сервере. Автоматические и ручные SMS не отправляются и не создают ошибок в очереди.
+                    {smsStatusChecked ? "SMS-шлюз не настроен." : "Статус SMS-шлюза ещё не подтверждён."} Копирование и ручное открытие SMS/WhatsApp из визита не зависят от подключения SMSAPI.
                   </span>
                   <Button
                     size="sm"
                     type="button"
                     variant="ghost"
-                    onClick={() => setActiveTab("notifications")}
+                    onClick={() => setActiveTab("automation")}
                   >
-                    Сценарии в «Уведомлениях»
+                    Автосообщения клиентам
                   </Button>
                 </div>
               ) : (
                 <div className="rounded-control border border-border-soft bg-surface px-3.5 py-2.5 text-xs text-text-muted flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    В очереди сейчас: напоминания ({smsReminders?.status?.dueCount ?? 0}), отзывы ({reviewRequests?.status?.dueCount ?? 0}), follow-up ({inactiveFollowUp?.status?.dueCount ?? 0}).
+                    В очереди сейчас: напоминания ({smsReminders?.status?.checked ? smsReminders.status.dueCount : "—"}), отзывы ({reviewRequests?.status?.checked ? reviewRequests.status.dueCount : "—"}), возврат клиентов ({inactiveFollowUp?.status?.checked ? inactiveFollowUp.status.dueCount : "—"}).
                   </span>
                   <Button
                     size="sm"
                     type="button"
                     variant="secondary"
-                    onClick={() => setActiveTab("notifications")}
+                    onClick={() => setActiveTab("automation")}
                   >
                     Настроить сценарии SMS
                   </Button>
@@ -3131,7 +2723,7 @@ function SettingsPage({
                     </div>
                   )}
 
-                  {smsServerConfigured && smsReminders ? (
+                  {smsReminders ? (
                     <div className="rounded-control border border-border-soft bg-field p-3.5">
                       <SmsRemindersPanel
                         status={smsReminders.status}
@@ -3142,7 +2734,7 @@ function SettingsPage({
                     </div>
                   ) : null}
 
-                  {smsServerConfigured && reviewRequests ? (
+                  {reviewRequests ? (
                     <div className="rounded-control border border-border-soft bg-field p-3.5">
                       <ReviewRequestsPanel
                         pushNotification={pushNotification}
@@ -3154,7 +2746,7 @@ function SettingsPage({
                     </div>
                   ) : null}
 
-                  {smsServerConfigured && inactiveFollowUp ? (
+                  {inactiveFollowUp ? (
                     <div className="rounded-control border border-border-soft bg-field p-3.5">
                       <InactiveFollowUpPanel
                         pushNotification={pushNotification}
@@ -3170,136 +2762,44 @@ function SettingsPage({
             </Card>
           </div>
 
-          {/* ВКЛАДКА 6: ДАННЫЕ */}
-          <div
-            className={clsx(
-              "flex flex-col gap-4",
-              activeTab === "data" ? "flex" : "hidden",
-            )}
-          >
-            <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft pb-3">
-                <div className="flex items-center gap-2.5">
-                  <AppIcon name="cloudUpload" size="md" className="text-accent" />
-                  <div>
-                    <h2 className="m-0 text-text-main text-[15px] font-bold">База данных сервера</h2>
-                    <p className="m-0 mt-0.5 text-text-muted text-xs">
-                      Состояние синхронизации CRM с сервером Hetzner PostgreSQL.
-                    </p>
-                  </div>
-                </div>
-                <StatusBadge tone={cloudLoadError || lastCloudSyncError || cloudConflict ? "warning" : "success"}>
-                  {cloudLoadError || lastCloudSyncError || cloudConflict ? "Требует внимания" : "Подключено (Hetzner)"}
-                </StatusBadge>
-              </div>
-
-              {canViewLogs ? <BackupStatusPanel /> : null}
-              {canViewLogs ? <DataIntegrityPanel /> : null}
-
-              <div className="p-3.5 border border-border-soft rounded-control bg-field flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-text-faint text-xs">Статус синхронизации</span>
-                  <strong className="text-text-main text-sm font-semibold">
-                    {lastCloudSyncAt ? `Обновлено: ${formatCloudSyncTime(lastCloudSyncAt)}` : "Автосохранение через сервер активно"}
-                  </strong>
-                  <small
-                    className={clsx(
-                      "text-xs leading-normal mt-0.5 block",
-                      cloudLoadError || lastCloudSyncError || cloudConflict
-                        ? "settings-cloud-message is-error font-medium"
-                        : "text-text-muted",
-                    )}
-                  >
-                    {cloudStatusMessage}
-                  </small>
-                </div>
-
-                {cloudEnabled ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    type="button"
-                    disabled={!cloudHydrated || cloudSyncing || Boolean(cloudConflict)}
-                    onClick={onForceCloudSave}
-                    className="flex items-center gap-1.5 shrink-0"
-                  >
-                    <AppIcon name="cloudUpload" size="sm" />
-                    {cloudSyncing ? "Сохранение..." : "Синхронизировать"}
-                  </Button>
-                ) : null}
-              </div>
-
-              {cloudConflict && (
-                <div className="settings-cloud-conflict p-3 border rounded-control flex flex-col gap-2.5">
-                  <p className="m-0 text-xs leading-normal">
-                    В облаке более свежая версия ({formatCloudSyncTime(cloudConflict.remoteUpdatedAt)}). Выберите, какую копию сохранить.
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      disabled={cloudSyncing}
-                      onClick={onApplyRemoteSnapshot}
-                    >
-                      Загрузить с сервера
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      type="button"
-                      disabled={cloudSyncing}
-                      onClick={onOverwriteRemoteSnapshot}
-                    >
-                      Оставить текущую версию
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Card>
-
-            <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
-              <div className="flex items-center gap-2.5 border-b border-border-soft pb-3">
-                <AppIcon name="databaseBackup" size="md" className="text-accent" />
-                <div>
-                  <h2 className="m-0 text-text-main text-[15px] font-bold">Резервная копия JSON</h2>
-                  <p className="m-0 mt-0.5 text-text-muted text-xs">
-                    Выгрузка и восстановление полной копии базы CRM (клиенты, визиты, услуги, пакеты, сертификаты, сотрудники, задачи и настройки).
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3.5 border border-border-soft rounded-control bg-field flex flex-wrap items-center justify-between gap-3">
-                <span className="text-text-muted text-xs">
-                  Рекомендуется скачивать резервную копию перед массовым импортом данных.
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    type="button"
-                    onClick={onExportData}
-                    className="flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <AppIcon name="download" size="sm" />
-                    Скачать копию (.json)
-                  </Button>
-                  <label className="settings-import-button inline-flex items-center justify-center min-h-8 px-3 gap-1.5 border rounded-control text-xs font-medium transition-colors cursor-pointer">
-                    <AppIcon name="upload" size="sm" />
-                    Восстановить из файла
-                    <input
-                      accept="application/json,.json"
-                      type="file"
-                      className="hidden"
-                      onChange={onImportData}
-                    />
-                  </label>
-                </div>
-              </div>
-            </Card>
           </div>
+        </form>
+        {activeTab === "access" && <div className="settings-independent-panel">
+          <ActiveSessionsPanel pushNotification={pushNotification} />
+          <UserAccessPanel authUser={authUser} pushNotification={pushNotification} />
+        </div>}
+        {activeTab === "push" && <div className="settings-independent-panel"><PushNotificationsPanel pushNotification={pushNotification} /></div>}
+        {activeTab === "data" && <div className="settings-independent-panel">
+          <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
+            <div className="flex items-center gap-2.5 border-b border-border-soft pb-3">
+              <AppIcon name="databaseBackup" size="md" className="text-accent" />
+              <div>
+                <h2 className="m-0 text-text-main text-[15px] font-bold">Резервные копии сервера</h2>
+                <p className="m-0 mt-0.5 text-text-muted text-xs">CRM хранит данные в PostgreSQL на Hetzner. Здесь проверяются серверные резервные копии и целостность базы.</p>
+              </div>
+            </div>
+            {canViewLogs ? <BackupStatusPanel /> : <p className="m-0 text-xs text-text-muted">Статус резервирования доступен пользователям с правом просмотра журналов.</p>}
+            {canViewLogs ? <DataIntegrityPanel /> : null}
+            <p className="m-0 text-xs text-text-muted">Восстановление серверной базы выполняется отдельно, после проверки резервной копии. Импорт JSON в рабочую CRM не заменяет восстановление PostgreSQL.</p>
+          </Card>
 
-          <div className={activeTab === "audit" ? "flex flex-col gap-4" : "hidden"}>
+          <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
+            <div className="flex items-center gap-2.5 border-b border-border-soft pb-3">
+              <AppIcon name="download" size="md" className="text-accent" />
+              <div>
+                <h2 className="m-0 text-text-main text-[15px] font-bold">Экспорт данных JSON</h2>
+                <p className="m-0 mt-0.5 text-text-muted text-xs">Скачать текущие загруженные в приложение данные для просмотра. Это не полная копия базы и не файл для её восстановления.</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <small className="text-text-muted text-xs">Файл может содержать персональные данные. Храните его в безопасном месте.</small>
+              <Button variant="secondary" size="sm" type="button" onClick={onExportData}>
+                <AppIcon name="download" size="sm" /> Скачать данные (.json)
+              </Button>
+            </div>
+          </Card>
+        </div>}
+          {activeTab === "audit" && canViewLogs && <div className="settings-independent-panel">
             <Card className="p-4 sm:p-5 flex flex-col gap-3.5">
               <div className="flex items-center gap-2.5 border-b border-border-soft pb-3">
                 <AppIcon name="history" size="md" className="text-accent" />
@@ -3312,10 +2812,9 @@ function SettingsPage({
               <div className="border-t border-border-soft" />
               {canViewLogs ? <AuditLogPanel /> : null}
             </Card>
-          </div>
-        </div>
-        {saveBar}
-      </form>
+          </div>}
+      </SettingsNavigation>
+      {saveBar}
     </section>
   );
 }

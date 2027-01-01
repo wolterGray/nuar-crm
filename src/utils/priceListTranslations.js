@@ -10,13 +10,8 @@ export const PRICE_LIST_LANGUAGES = [
   { code: "ua", label: "UA", name: "Українська" },
 ];
 
-export const STUDIO_DEFAULT_CONTACTS = {
-  address: "ul. Świętojerska 5/7, Warszawa",
-  phone: "+48 572 201 114",
-  website: "nuarr.pl",
-  bookingUrl: "nuarr.pl",
-  instagram: "@nuarr_pl",
-};
+import {STUDIO_DEFAULT_CONTACTS} from "../constants/studioContacts.js";
+export {STUDIO_DEFAULT_CONTACTS};
 
 export const UI_LABELS = {
   pl: {

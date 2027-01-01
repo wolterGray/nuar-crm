@@ -40,7 +40,7 @@ describe("integrationHealth", () => {
     );
   });
 
-  it("detects disabled and stale integrations", () => {
+  it("recognizes disabled integrations without treating an empty SMS queue as a failed worker", () => {
     const report = buildIntegrationHealth({
       now: new Date("2026-06-23T10:00:00Z"),
       settings: {
@@ -65,8 +65,8 @@ describe("integrationHealth", () => {
     );
     const smsHealth = report.items.find((item) => item.id === "sms-reminders");
 
-    expect(smsHealth?.state).toBe("warning");
-    expect(smsHealth?.diagnostic).toContain("cron/PM2 worker");
+    expect(smsHealth?.state).toBe("ok");
+    expect(smsHealth?.diagnostic).toContain("не является ошибкой");
     expect(report.items.find((item) => item.id === "gmail-oauth")?.state).toBe(
       "off",
     );
@@ -84,4 +84,10 @@ describe("integrationHealth", () => {
       "warning",
     );
   });
+  it("does not interpret an unverified SMS status as a missing token", () => {
+    const report = buildIntegrationHealth({settings:{smsEnabled:true,smsRemindersEnabled:true},
+      smsReminders:{status:{checked:false,configured:false,error:""}}});
+    expect(report.items.find(item=>item.id==="sms-reminders")).toMatchObject({state:"warning",message:"Статус не проверен"});
+  });
+
 });

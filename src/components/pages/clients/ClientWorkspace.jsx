@@ -236,6 +236,7 @@ function ClientWorkspace({
             <span>{isMobile ? "Новый визит" : "+ Новый визит"}</span>
           </Button>
 
+          {onMessageClient && (
           <Button
             className="shrink-0"
             leftIcon="message"
@@ -244,6 +245,7 @@ function ClientWorkspace({
             onClick={() => onMessageClient?.(client)}>
             Написать
           </Button>
+          )}
 
           {onEditClient && <Button
             className="shrink-0"
@@ -805,6 +807,7 @@ function ClientWorkspace({
                 <p className="text-[11px] text-textMuted">SMS, Telegram и напоминания</p>
               </div>
 
+              {onMessageClient && (
               <Button
                 leftIcon="message"
                 size="sm"
@@ -812,6 +815,7 @@ function ClientWorkspace({
                 onClick={() => onMessageClient?.(client)}>
                 Написать
               </Button>
+              )}
             </div>
 
             <div className="border border-border/70 rounded-xl overflow-hidden divide-y divide-border/40 bg-surface-2">

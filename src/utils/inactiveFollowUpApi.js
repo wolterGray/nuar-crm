@@ -2,29 +2,21 @@ import {
   clearFunctionStatusCache,
   withFunctionStatusCache,
 } from "./functionStatusCache.js";
-import {bulkSms, smsReminders} from "../api/functions.js";
+import {smsReminders} from "../api/functions.js";
 
 const INACTIVE_FOLLOW_UP_STATUS_CACHE_KEY = "inactive-client-follow-up:status";
 
 const invokeInactiveFollowUp = (body) => smsReminders(body);
 
 export const fetchInactiveFollowUpStatus = () =>
-  withFunctionStatusCache(INACTIVE_FOLLOW_UP_STATUS_CACHE_KEY, () =>
-    bulkSms({action: "status"}).then((status) => ({
-      ...status,
-      dueCount: 0,
-      recentLog: [],
-      skippedCount: 0,
-    })),
-  );
-
-export const previewInactiveFollowUp = () => Promise.resolve({due: []});
+  withFunctionStatusCache(INACTIVE_FOLLOW_UP_STATUS_CACHE_KEY, () => smsReminders({action: "inactive-follow-up-status"}));
 
 export const processInactiveFollowUp = async ({followUps = []} = {}) => {
   clearFunctionStatusCache(INACTIVE_FOLLOW_UP_STATUS_CACHE_KEY);
   return invokeInactiveFollowUp({
     action: "inactive-follow-up",
     reminders: followUps.map((item) => ({
+      key: item.key,
       message: item.message,
       phone: item.phone,
     })),

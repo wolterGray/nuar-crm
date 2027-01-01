@@ -5,6 +5,10 @@ import {
   ROLE_DEFAULT_PERMISSIONS,
   canPerform,
   canViewPage,
+  canUseLegacyTaskWorkspace,
+  dailyTasksForUser,
+  isLegacyTaskWorkspaceRetired,
+  resolveLegacyOperationsPage,
   getAllowedMobileNav,
   getAllowedNavigation,
   getMoreNavigationItems,
@@ -201,6 +205,44 @@ describe("Frontend RBAC: permissions.js", () => {
         effectivePermissions: {},
       };
       expect(getDefaultPageForUser(restrictedUser)).toBe("settings");
+    });
+  });
+
+  describe("retired owner planner and independent request permissions", () => {
+    it("only retires the owner planner, not delegated task management or records", () => {
+      const records = [{id: 1, type: "note"}, {id: 2, type: "task"}];
+      const manager = {id: 5, role: "manager"};
+      expect(isLegacyTaskWorkspaceRetired(ownerUser)).toBe(true);
+      expect(isLegacyTaskWorkspaceRetired({id: "local-admin", role: "admin"})).toBe(true);
+      expect(isLegacyTaskWorkspaceRetired(adminUser)).toBe(false);
+      expect(resolveLegacyOperationsPage("operations", ownerUser)).toBe("requests");
+      expect(resolveLegacyOperationsPage("operations", staffUser)).toBe("operations");
+      expect(resolveLegacyOperationsPage("operations", adminUser)).toBe("operations");
+      expect(resolveLegacyOperationsPage("notes", ownerUser)).toBe("notes");
+      expect(canUseLegacyTaskWorkspace(manager)).toBe(true);
+      expect(dailyTasksForUser(records, ownerUser)).toEqual([]);
+      expect(dailyTasksForUser(records, adminUser)).toBe(records);
+      expect(dailyTasksForUser(records, manager)).toBe(records);
+      expect(dailyTasksForUser(records, staffUser)).toEqual([]);
+      expect(records).toHaveLength(2);
+    });
+
+    it("allows authorized booking managers without granting operations, notes or inventory", () => {
+      const bookingManager = {id: 6, role: "custom", effectivePermissions: {
+        [PERMISSIONS.CALENDAR_VIEW_ALL]: true,
+        [PERMISSIONS.CALENDAR_MANAGE_ALL]: true,
+      }};
+      expect(canViewPage("requests", bookingManager)).toBe(true);
+      expect(canViewPage("operations", bookingManager)).toBe(false);
+      expect(canViewPage("notes", bookingManager)).toBe(false);
+      expect(canViewPage("inventory", bookingManager)).toBe(false);
+      expect(getMoreNavigationItems(bookingManager).map(item=>item.page)).toContain("requests");
+      expect(canViewPage("requests", readonlyUser)).toBe(false);
+      expect(canViewPage("requests", staffUser)).toBe(false);
+      expect(canViewPage("operations", staffUser)).toBe(true);
+      expect(canViewPage("requests", ownerUser)).toBe(true);
+      expect(canViewPage("requests", adminUser)).toBe(true);
+      expect(canViewPage("requests", {id: 7, role: "manager"})).toBe(true);
     });
   });
 
