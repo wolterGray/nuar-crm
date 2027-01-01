@@ -322,85 +322,96 @@ router.post('/telegram-digest', requireIntegrationAdmin, async (req, res) => {
 
 // SMS Reminders
 router.post('/sms-reminders', requireIntegrationAdmin, async (req, res) => {
-  const payload = req.body;
-  const settings = await loadAppSettings();
-  const smsEnabled = isSmsEnabled(settings);
-  const action = payload?.action;
-  if (payload?.action === 'status') {
-    const dueCount = await prisma.notificationDelivery.count({
-      where: {
-        attempts: {lt: 3},
-        channel: 'sms',
-        scheduledAt: {lte: new Date()},
-        status: {in: ['pending', 'retrying']},
-      },
-    });
+  try {
+    const payload = req.body;
+    const settings = await loadAppSettings();
+    const smsEnabled = isSmsEnabled(settings);
+    const action = payload?.action;
+    const statusScenarios = {
+      status: ['sms-reminder', 'smsRemindersEnabled'],
+      'review-requests-status': ['review-request', 'reviewRequestsEnabled'],
+      'inactive-follow-up-status': ['inactive-follow-up', 'inactiveFollowUpEnabled'],
+    };
+    if (statusScenarios[action]) {
+      const [templateKey, feature] = statusScenarios[action];
+      const where = {channel: 'sms', templateKey};
+      const dueCount = await prisma.notificationDelivery.count({where: {...where, attempts: {lt: 3}, scheduledAt: {lte: new Date()}, status: {in: ['pending', 'retrying']}}});
+      const recentLog = await prisma.notificationDelivery.findMany({where, select: {id: true, status: true, recipient: true, sentAt: true, createdAt: true, errorMessage: true}, orderBy: {createdAt: 'desc'}, take: 10});
+      return res.json({success: true, configured: Boolean(process.env.SMSAPI_TOKEN), enabled: smsEnabled && settings[feature] === true,
+        dueCount: smsEnabled && settings[feature] === true ? dueCount : 0,
+        lastRunAt: recentLog[0]?.createdAt ?? null, recentLog, skippedCount: 0});
+    }
+    if (action && !['process','test','review-requests','review-requests-test','inactive-follow-up','inactive-follow-up-test'].includes(action)) {
+      return res.status(422).json({success:false,error:'unknown reminder action'});
+    }
 
-    return res.json({
-      success: true,
-      configured: Boolean(process.env.SMSAPI_TOKEN),
-      dueCount: smsEnabled && settings.smsRemindersEnabled === true ? dueCount : 0,
-      enabled: smsEnabled && settings.smsRemindersEnabled === true,
-      lastRunAt: null,
-      recentLog: [],
-      skippedCount: 0,
-    });
-  }
+    if (!smsEnabled) {
+      return res.json(skippedIntegrationResponse({
+        configured: Boolean(process.env.SMSAPI_TOKEN),
+        reason: 'sms_disabled',
+      }));
+    }
 
-  if (!smsEnabled) {
-    return res.json(skippedIntegrationResponse({
-      configured: Boolean(process.env.SMSAPI_TOKEN),
-      reason: 'sms_disabled',
-    }));
-  }
+    const disabledReason =
+      (action === 'review-requests' || action === 'review-requests-test') &&
+      settings.reviewRequestsEnabled !== true
+        ? 'review_requests_disabled'
+        : (action === 'inactive-follow-up' || action === 'inactive-follow-up-test') &&
+            settings.inactiveFollowUpEnabled !== true
+          ? 'inactive_follow_up_disabled'
+          : (!action || action === 'process' || action === 'test') &&
+              settings.smsRemindersEnabled !== true
+            ? 'sms_reminders_disabled'
+            : '';
 
-  const disabledReason =
-    (action === 'review-requests' || action === 'review-requests-test') &&
-    settings.reviewRequestsEnabled !== true
-      ? 'review_requests_disabled'
-      : (action === 'inactive-follow-up' || action === 'inactive-follow-up-test') &&
-          settings.inactiveFollowUpEnabled !== true
-        ? 'inactive_follow_up_disabled'
-        : (!action || action === 'process' || action === 'test') &&
-            settings.smsRemindersEnabled !== true
-          ? 'sms_reminders_disabled'
-          : '';
+    if (disabledReason) {
+      return res.json(skippedIntegrationResponse({
+        configured: Boolean(process.env.SMSAPI_TOKEN),
+        reason: disabledReason,
+      }));
+    }
 
-  if (disabledReason) {
-    return res.json(skippedIntegrationResponse({
-      configured: Boolean(process.env.SMSAPI_TOKEN),
-      reason: disabledReason,
-    }));
-  }
+    // Do not queue paid messages if the gateway is not configured. Otherwise an
+    // old browser timer could create a backlog that starts sending much later.
+    if (!String(process.env.SMSAPI_TOKEN ?? '').trim()) {
+      return res.json(skippedIntegrationResponse({configured: false, reason: 'sms_not_configured'}));
+    }
 
-  if (
-    action === 'test' ||
-    action === 'review-requests-test' ||
-    action === 'inactive-follow-up-test'
-  ) {
-    const result = await smsReminders({
-      action,
-      reminders: [
-        {
-          message: payload.message,
-          phone: payload.phone,
-        },
-      ],
-    });
-    await auditFunctionCall(req, 'send sms reminder test', {
-      action,
+    if (
+      action === 'test' ||
+      action === 'review-requests-test' ||
+      action === 'inactive-follow-up-test'
+    ) {
+      const result = await smsReminders({
+        action,
+        reminders: [
+          {
+            message: payload.message,
+            phone: payload.phone,
+          },
+        ],
+      });
+      await auditFunctionCall(req, 'send sms reminder test', {
+        action,
+        result: summarizeResult(result),
+        testPhonePresent: Boolean(payload.phone),
+      });
+      return res.json(result);
+    }
+
+    const result = await smsReminders(payload, {settings});
+    await auditFunctionCall(req, 'send sms reminders', {
+      reminderCount: countItems(payload?.reminders),
       result: summarizeResult(result),
-      testPhonePresent: Boolean(payload.phone),
     });
-    return res.json(result);
+    res.json(result);
+  } catch (error) {
+    // The status queries also use PostgreSQL. Never let a transient read failure
+    // become an unhandled promise rejection in the Express 4 process.
+    console.error('SMS reminder operation failed:', error?.name || 'Error');
+    const response = getFunctionErrorResponse(error);
+    return res.status(response.status).json({success:false,error:response.message});
   }
-
-  const result = await smsReminders(payload);
-  await auditFunctionCall(req, 'send sms reminders', {
-    reminderCount: countItems(payload?.reminders),
-    result: summarizeResult(result),
-  });
-  res.json(result);
 });
 
 // Owner email notification

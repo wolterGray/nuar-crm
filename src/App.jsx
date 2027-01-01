@@ -23,6 +23,8 @@ import {navItems, mobileNavItems} from "./constants/navigation.js";
 import {scheduleMobileRoutePreload} from "./utils/mobileRoutePreload.js";
 import {
   canViewPage,
+  canUseLegacyTaskWorkspace,
+  dailyTasksForUser,
   getDefaultPageForUser,
   hasPermission,
   PERMISSIONS,
@@ -73,7 +75,6 @@ import {resolveColorTheme} from "./utils/colorTheme.js";
 import {buildClientSearchIndex} from "./utils/clientSearch.js";
 import {useCloudSync} from "./hooks/useCloudSync.js";
 import {useScheduleStartup} from "./hooks/useScheduleStartup.js";
-import {useCloudSaveActions} from "./hooks/useCloudSaveActions.js";
 import {useDataBackup} from "./hooks/useDataBackup.js";
 import {useEntityDelete} from "./hooks/useEntityDelete.js";
 import {useAppSettingsHandlers} from "./hooks/useAppSettingsHandlers.js";
@@ -112,8 +113,6 @@ import {detachWebPushOnLogout} from "./utils/webPush.js";
 import {useClientAlerts} from "./hooks/useClientAlerts.js";
 import {useCrmLocalPersistence} from "./hooks/useCrmLocalPersistence.js";
 import {useModalScrollLock} from "./hooks/useModalScrollLock.js";
-import {useBulkSms} from "./hooks/useBulkSms.js";
-import {useCommunicationLog} from "./hooks/useCommunicationLog.js";
 import {usePullRefresh} from "./hooks/usePullRefresh.js";
 import {usePersistentState} from "./hooks/usePersistentState.js";
 import {updateNotificationEvent} from "./api/notificationEvents.js";
@@ -275,7 +274,6 @@ function App() {
   const [calendarFocusLoad,setCalendarFocusLoad]=useState(null);
   const [notificationSlot, setNotificationSlot] = useState(null);
   const [, setActiveClientAlertId] = useState(null);
-  const [preferredMessageClientId, setPreferredMessageClientId] = useState("");
   const [quickClientMessage,setQuickClientMessage] = useState(null);
   const contentRef = useRef(null);
   const taskEditorDirtyRef = useRef(false);
@@ -320,7 +318,6 @@ function App() {
 
   const handleAppLogout = useCallback(async () => {
     setQuickClientMessage(null);
-    setPreferredMessageClientId("");
     await detachWebPushOnLogout().catch(() => {});
     await handleLogout();
   }, [handleLogout]);
@@ -348,6 +345,7 @@ function App() {
     if (shouldResetCollections) {
       clearCrmCollectionsCache();
       queueMicrotask(() => {
+        setQuickClientMessage(null);
         const initial = isNowOwner && targetUser
           ? getInitialCrmCollections(targetUser)
           : {visits: [], clients: [], calendarEntries: [], clientPackages: [], certificates: []};
@@ -581,10 +579,10 @@ function App() {
   }, [authSession, pushNotification, reportScheduleResource]);
 
   const reportWaitlistReady = useCallback(() => reportScheduleResource("requests", true), [reportScheduleResource]);
-  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user),onSnapshotReady:reportWaitlistReady});
+  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user)||canViewPage("requests",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user),onSnapshotReady:reportWaitlistReady});
 
   useEffect(() => {
-    if (!authSession || !canViewPage("operations", authSession.user)) {
+    if (!authSession || !(canViewPage("operations", authSession.user) || canViewPage("requests", authSession.user))) {
       return undefined;
     }
 
@@ -593,6 +591,19 @@ function App() {
     const loadBackendOperations = async () => {
       const atStart=waitlistEntriesRef.current;
       try {
+        // A custom booking manager may access requests without access to the
+        // operations workspace. Fetch only the queue for that role.
+        if (!canViewPage("operations", authSession.user)) {
+          const response = await fetchWaitlist();
+          if (!active) return;
+          if (Array.isArray(response?.data)) {
+            setWaitlistEntries(current=>reconcileWaitlistSnapshot(current,response.data,atStart));
+            reportScheduleResource("requests", true);
+          } else {
+            reportScheduleResource("requests", false);
+          }
+          return;
+        }
         const response = await fetchOperationsState();
         if (!active) {
           return;
@@ -1080,16 +1091,16 @@ function App() {
     reminderUserId: authSession?.user?.id,
     notificationAuthReady: authReady,
     setActiveClientAlertId,
-    setActivePage,
     setAlertSnoozes,
     setClientAlertsOpen,
     setClientPackages,
     setDismissedClientAlertIds,
     setNotificationInbox,
     setPackagesCatalog,
-    setPreferredMessageClientId,
+    setQuickClientMessage,
+    canMessageClients: hasPermission(authSession?.user, PERMISSIONS.CLIENTS_VIEW_CONTACTS),
     supplies,
-    tasks,
+    tasks: dailyTasksForUser(tasks, authSession?.user),
   });
 
   // Refresh the authoritative unread count after the pending request set changes.
@@ -1209,15 +1220,8 @@ function App() {
   );
 
   const {
-    cloudConflict,
     cloudHydrated,
     cloudLoadError,
-    cloudSyncing,
-    forceCloudSave,
-    lastCloudSyncAt,
-    lastCloudSyncError,
-    manualCloudRestore,
-    overwriteRemoteSnapshot,
     resetCloudSyncState,
   } = useCloudSync();
 
@@ -1285,72 +1289,9 @@ function App() {
     ],
   );
 
-  const backupSetters = useMemo(
-    () => ({
-      setAppSettings,
-      setCalendarEntries,
-      setCertificates,
-      setClientPackages,
-      setClientProfiles,
-      setCommunicationLog,
-      setDismissedClientAlertIds,
-      setAlertSnoozes,
-      setEmployees,
-      setImportDocuments,
-      setImportedMailIds,
-      setMessageTemplates,
-      setNotificationInbox,
-      setPackagesCatalog,
-      setServiceCatalog,
-      setSmsReminderLog,
-      setReviewRequestLog,
-      setInactiveFollowUpLog,
-      setWaitlistEntries,
-      setDayCloseRecords,
-      setPayrollRecords,
-      setSupplies,
-      setTasks,
-      setVisits,
-    }),
-    [
-      setAppSettings,
-      setCalendarEntries,
-      setCertificates,
-      setClientPackages,
-      setClientProfiles,
-      setCommunicationLog,
-      setDismissedClientAlertIds,
-      setAlertSnoozes,
-      setEmployees,
-      setImportDocuments,
-      setImportedMailIds,
-      setMessageTemplates,
-      setNotificationInbox,
-      setPackagesCatalog,
-      setServiceCatalog,
-      setSmsReminderLog,
-      setReviewRequestLog,
-      setInactiveFollowUpLog,
-      setWaitlistEntries,
-      setDayCloseRecords,
-      setPayrollRecords,
-      setSupplies,
-      setTasks,
-      setVisits,
-    ],
-  );
-
-  const {
-    cancelDataBackupImport,
-    confirmDataBackupImport,
-    exportDataBackup,
-    importDataBackup,
-    pendingDataBackup,
-  } = useDataBackup({
+  const {exportDataBackup} = useDataBackup({
     collections: backupCollections,
-    defaultAppSettings,
     pushNotification,
-    setters: backupSetters,
   });
 
   const {handleSettingsSubmit, resetSettings} = useAppSettingsHandlers({
@@ -1358,17 +1299,6 @@ function App() {
     defaultAppSettings,
     pushNotification,
     setAppSettings,
-  });
-
-  const {
-    handleApplyRemoteSnapshot,
-    handleForceCloudSave,
-    handleOverwriteRemoteSnapshot,
-  } = useCloudSaveActions({
-    forceCloudSave,
-    manualCloudRestore,
-    overwriteRemoteSnapshot,
-    pushNotification,
   });
 
   const smsReminders = useSmsReminders({
@@ -1747,7 +1677,6 @@ function App() {
     completeTask,
     deleteTaskTemplates,
     handleTaskSubmit,
-    initializeAcquisitionPlan,
     moveTaskTemplateToArea,
     moveTaskToDate,
     undoTaskMove,
@@ -1860,6 +1789,7 @@ function App() {
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
       return () => window.clearTimeout(timer);
     } else if (taskId && window.location.pathname === "/operations") {
+      if (!canUseLegacyTaskWorkspace(authSession.user)) return;
       const task = tasks.find((item) => String(item.id) === String(taskId));
       if (!task) return;
       params.delete("task");
@@ -2227,21 +2157,6 @@ function App() {
     setProcessedMessageIds: setImportedMailIds,
   });
 
-  const {logBulkSmsCampaign, logClientMessage} = useCommunicationLog({
-    pushNotification,
-    setCommunicationLog,
-  });
-
-  const bulkSms = useBulkSms({
-    appSettings,
-    authSession,
-    calendarEntries,
-    clientPackages,
-    clientProfiles,
-    logBulkSmsCampaign,
-    pushNotification,
-    visits: paymentRows,
-  });
 
   useEffect(() => {
     entityDeleteHandlersRef.current = {
@@ -2348,8 +2263,7 @@ function App() {
             taskEditorDirtyRef.current = false;
             setTaskModalOpen(false);
             setEditingTask(null);
-            setPreferredMessageClientId("");
-            setActivePage(page);
+                    setActivePage(page);
           }}
           onSidebarVisibleChange={(sidebarVisible) =>
             setAppSettings((current) => ({...current, sidebarVisible}))
@@ -2413,7 +2327,6 @@ function App() {
             paymentRows={paymentRows}
             pendingCalendarAction={pendingCalendarAction}
             pendingCalendarConflict={pendingCalendarConflict}
-            pendingDataBackup={pendingDataBackup}
             pendingEntityDelete={pendingEntityDelete}
             pendingPaymentDelete={pendingPaymentDelete}
             pendingDayClose={pendingDayClose}
@@ -2431,7 +2344,6 @@ function App() {
             onCalendarEntrySubmit={handleCalendarEntrySubmit}
             onCancelCalendarAction={cancelCalendarAction}
             onCancelCalendarConflict={cancelCalendarConflict}
-            onCancelDataBackup={cancelDataBackupImport}
             onCancelEntityDelete={cancelEntityDelete}
             onCancelPaymentDelete={cancelPaymentDelete}
             onClientPackageSubmit={handleClientPackageSubmit}
@@ -2486,7 +2398,6 @@ function App() {
             }}
             onConfirmCalendarAction={confirmCalendarAction}
             onConfirmCalendarConflict={confirmCalendarConflict}
-            onConfirmDataBackup={confirmDataBackupImport}
             onConfirmEntityDelete={confirmEntityDelete}
             onConfirmPaymentDelete={confirmPaymentDelete}
             onCreateCalendarClient={addCalendarFormClient}
@@ -2503,16 +2414,17 @@ function App() {
             onWaitlistSubmit={waitlist.saveWaitlistEntry}
             onTaskSubmit={handleTaskSubmit}
           />
-          {quickClientMessage && hasPermission(authSession?.user,PERMISSIONS.CLIENTS_VIEW_CONTACTS) && canViewPage("templates",authSession?.user) && <QuickClientMessage
+          {quickClientMessage && hasPermission(authSession?.user,PERMISSIONS.CLIENTS_VIEW_CONTACTS) && <QuickClientMessage
             key={`${quickClientMessage.clientId}:${quickClientMessage.appointmentId}`}
             clients={clientProfiles} calendarEntries={calendarEntries} settings={appSettings} services={serviceCatalog}
             preferredClientId={quickClientMessage.clientId} appointmentId={quickClientMessage.appointmentId}
+            libraryEnabled={canViewPage("templates",authSession?.user) && hasPermission(authSession?.user, PERMISSIONS.TASKS_MANAGE)}
             setMessageTemplates={setMessageTemplates} onClose={()=>setQuickClientMessage(null)}/>}
           <ClientSearchDialog
             clients={clientSearchIndex}
             isOpen={clientSearch.isOpen}
             onClose={clientSearch.close}
-            onMessageClient={messageClientFromSearch}
+            onMessageClient={hasPermission(authSession?.user,PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? messageClientFromSearch : undefined}
             onOpenClient={openClientFromSearch}
           />
           {waitlist.pendingFreedSlot ? (
@@ -2577,7 +2489,6 @@ function App() {
             sharedSettingsLoadRevision={sharedSettingsLoadRevision}
             applyMailImports={applyMailImports}
             booksyGmailSync={booksyGmailSync}
-            bulkSms={bulkSms}
             calendarEntries={calendarEntries}
             calendarEntriesWithServiceColors={calendarEntriesWithServiceColors}
             calendarEntryModalOpen={calendarEntryModalOpen}
@@ -2586,7 +2497,6 @@ function App() {
             saveInventoryMovement={saveInventoryMovement}
             changeSupplyStock={changeSupplyStock}
             clearAlertFocus={clearAlertFocus}
-            clearPreferredMessageClientId={() => setPreferredMessageClientId("")}
             closeTaskEditor={() => {
               taskEditorDirtyRef.current = false;
               setTaskModalOpen(false);
@@ -2594,15 +2504,10 @@ function App() {
             }}
             clientPackages={clientPackages}
             clientProfiles={clientProfiles}
-            cloudConflict={cloudConflict}
-            cloudEnabled={false}
-            cloudHydrated={cloudHydrated}
             editingTask={editingTask}
             handleTaskSubmit={handleTaskSubmit}
             onTaskEditorDirtyChange={(dirty) => { taskEditorDirtyRef.current = dirty; }}
             taskModalOpen={taskModalOpen}
-            cloudLoadError={cloudLoadError}
-            cloudSyncing={cloudSyncing}
             communicationLog={communicationLog}
             completeTask={completeTask}
             deleteImportDocuments={deleteImportDocuments}
@@ -2613,18 +2518,11 @@ function App() {
             exportDataBackup={exportDataBackup}
             filteredPaymentRows={filteredPaymentRows}
             gmailAccessToken={authSession?.provider_token ?? ""}
-            handleApplyRemoteSnapshot={handleApplyRemoteSnapshot}
-            handleForceCloudSave={handleForceCloudSave}
             handleGoogleLogin={handleGoogleLogin}
-            handleOverwriteRemoteSnapshot={handleOverwriteRemoteSnapshot}
             handleSettingsSubmit={handleSettingsSubmit}
-            importDataBackup={importDataBackup}
             importDocuments={importDocuments}
             importedMailIds={importedMailIds}
             inactiveClientDays={inactiveClientDays}
-            lastCloudSyncAt={lastCloudSyncAt}
-            lastCloudSyncError={lastCloudSyncError}
-            logClientMessage={logClientMessage}
             masters={masters}
             messageTemplates={messageTemplates}
             moveCalendarEntry={moveCalendarEntry}
@@ -2696,7 +2594,6 @@ function App() {
             inactiveFollowUp={inactiveFollowUp}
             smsReminders={smsReminders}
             telegramDigest={telegramDigest}
-            preferredMessageClientId={preferredMessageClientId}
             pushNotification={pushNotification}
             remindCalendarClient={remindCalendarClient}
             moveTaskToDate={moveTaskToDate}
@@ -2705,7 +2602,6 @@ function App() {
             deleteTaskTemplates={deleteTaskTemplates}
             moveTaskTemplateToArea={moveTaskTemplateToArea}
             renameTaskArea={renameTaskArea}
-            initializeAcquisitionPlan={initializeAcquisitionPlan}
             reorderTasks={reorderTasks}
             saveTaskOccurrence={saveTaskOccurrence}
             setTaskTemplateArchived={setTaskTemplateArchived}

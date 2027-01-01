@@ -15,56 +15,6 @@ import WaitlistForm from "./WaitlistForm.jsx";
 import TaskForm from "./TaskForm.jsx";
 import SupplyForm from "./SupplyForm.jsx";
 import FinancialOperationForm from "./FinancialOperationForm.jsx";
-import {
-  formatBackupExportedAt,
-  getBackupPreview,
-} from "../utils/backupFormat.js";
-
-function BackupImportPreview({backup}) {
-  if (!backup) {
-    return null;
-  }
-
-  const preview = getBackupPreview(backup);
-
-  return (
-    <dl className="backup-import-preview">
-      <div>
-        <dt>Версия схемы</dt>
-        <dd>{preview.version}</dd>
-      </div>
-      <div>
-        <dt>Экспорт</dt>
-        <dd>{formatBackupExportedAt(preview.exportedAt)}</dd>
-      </div>
-      <div>
-        <dt>Визиты</dt>
-        <dd>{preview.counts.visits}</dd>
-      </div>
-      <div>
-        <dt>Клиенты</dt>
-        <dd>{preview.counts.clients}</dd>
-      </div>
-      <div>
-        <dt>Календарь</dt>
-        <dd>{preview.counts.calendarEntries}</dd>
-      </div>
-      <div>
-        <dt>Сотрудники</dt>
-        <dd>{preview.counts.employees}</dd>
-      </div>
-      <div>
-        <dt>Услуги</dt>
-        <dd>{preview.counts.services}</dd>
-      </div>
-      <div>
-        <dt>Пакеты клиентов</dt>
-        <dd>{preview.counts.clientPackages}</dd>
-      </div>
-    </dl>
-  );
-}
-
 export default function AppModals({
   canManageEmployeeCompensation,
   canViewClientContacts,
@@ -111,7 +61,6 @@ export default function AppModals({
   pendingCalendarAction,
   pendingCalendarConflict,
   pendingPaymentDelete,
-  pendingDataBackup,
   pendingEntityDelete,
   pendingDayClose,
   pendingPayrollPaid,
@@ -152,8 +101,6 @@ export default function AppModals({
   onConfirmCalendarConflict,
   onCancelPaymentDelete,
   onConfirmPaymentDelete,
-  onCancelDataBackup,
-  onConfirmDataBackup,
 }) {
   const activeEmployees = employees.filter(
     (employee) => String(employee.status ?? "").trim() !== "Архив",
@@ -434,26 +381,6 @@ export default function AppModals({
         }
         onCancel={onCancelPaymentDelete}
         onConfirm={onConfirmPaymentDelete}
-      />
-      <ConfirmDialog
-        confirmLabel="Восстановить"
-        message={
-          pendingDataBackup ? (
-            <>
-              <p>
-                Текущие локальные данные будут заменены содержимым резервной
-                копии.
-              </p>
-              <BackupImportPreview backup={pendingDataBackup} />
-            </>
-          ) : (
-            ""
-          )
-        }
-        open={Boolean(pendingDataBackup)}
-        title="Восстановить базу?"
-        onCancel={onCancelDataBackup}
-        onConfirm={onConfirmDataBackup}
       />
 
       <FormModalShell

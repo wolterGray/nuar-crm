@@ -98,425 +98,161 @@
   .audit-log-change svg { display: none; }
 }
 
-/* ==========================================================================
-   Mobile Root & Layout
-   ========================================================================== */
-.settings-page-mobile.nuar-settings {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 12px !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 0 calc(var(--mobile-nav-total, 72px) + 24px) !important;
-  overflow: visible !important;
-  background: transparent !important;
+/* Settings directory and focused detail screens. The shared mobile app header
+   continues to own the notification bell; no local header positioning. */
+.settings-organized {
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
 }
-
-/* Header */
-.nuar-settings .settings-page-header {
-  border-bottom: 1px solid var(--settings-border) !important;
-  padding-bottom: 12px !important;
-  margin-bottom: 0 !important;
-}
-
-.nuar-settings .settings-page-header .mobile-ui-page-header-row {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 12px !important;
-  min-height: 40px !important;
-}
-
-.nuar-settings .settings-page-header .mobile-ui-page-header-copy {
-  flex: 1 1 auto !important;
-  min-width: 0 !important;
-}
-
-.nuar-settings .settings-page-header .mobile-ui-page-header-title {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  font-size: 22px !important;
-  font-weight: 800 !important;
-  line-height: 1.15 !important;
-  color: var(--settings-text) !important;
-  margin: 0 !important;
-}
-
-.nuar-settings .settings-page-header .mobile-ui-page-header-trailing {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 38px !important;
-  min-width: 38px !important;
-  max-width: 38px !important;
-  height: 38px !important;
-  min-height: 38px !important;
-  position: relative !important;
-  overflow: visible !important;
-}
-
-.nuar-settings .settings-page-header .page-notifications-slot,
-.nuar-settings .settings-page-header .client-alert-control,
-.nuar-settings .settings-page-header .notification-trigger.client-alert-button {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 38px !important;
-  min-width: 38px !important;
-  max-width: 38px !important;
-  height: 38px !important;
-  min-height: 38px !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border-radius: 10px !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  box-shadow: none !important;
-  position: relative !important;
-  overflow: visible !important;
-}
-
-.nuar-settings .settings-page-header .client-alert-button svg {
-  width: 18px !important;
-  height: 18px !important;
-  color: var(--settings-text) !important;
-}
-
-.nuar-settings .settings-page-header .notification-trigger.client-alert-button b,
-.nuar-settings .settings-page-header .notification-trigger.client-alert-button > span {
-  position: absolute !important;
-  top: -3px !important;
-  right: -3px !important;
-  min-width: 18px !important;
-  height: 18px !important;
-  padding: 0 5px !important;
-  border-radius: 999px !important;
-  color: var(--button-primary-text, #ffffff) !important;
-  background: var(--settings-accent) !important;
-  box-shadow: 0 0 0 2px var(--color-page) !important;
-  font-size: 10.5px !important;
-  font-weight: 700 !important;
-  line-height: 18px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  z-index: 10 !important;
-}
-
-/* ==========================================================================
-   Mobile KPI Summary
-   ========================================================================== */
-.nuar-settings .settings-mobile-summary {
-  display: grid !important;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  gap: 6px !important;
-  width: 100% !important;
-  margin: 0 0 4px !important;
-}
-
-.nuar-settings .settings-mobile-summary article {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 3px !important;
-  min-height: 52px !important;
-  padding: 6px 3px !important;
-  border-radius: 10px !important;
-  background: var(--settings-surface) !important;
-  border: 1px solid var(--settings-border) !important;
-  text-align: center !important;
-}
-
-.nuar-settings .settings-mobile-summary span {
-  font-size: 9px !important;
-  font-weight: 700 !important;
-  text-transform: uppercase !important;
-  letter-spacing: 0.02em !important;
-  color: var(--settings-muted) !important;
-  line-height: 1.1 !important;
-}
-
-.nuar-settings .settings-mobile-summary strong {
-  font-size: 13px !important;
-  font-weight: 750 !important;
-  color: var(--settings-text) !important;
-  line-height: 1.1 !important;
-}
-
-/* ==========================================================================
-   Tabs Row (Dark / Transparent only, NO raw gray!)
-   ========================================================================== */
-.nuar-settings .settings-tabs-row {
-  display: flex !important;
-  gap: 8px !important;
-  width: 100% !important;
-  margin: 0 0 4px !important;
-  padding: 4px 0 6px !important;
-  border-bottom: 0 !important;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
-  flex-wrap: nowrap !important;
-  scrollbar-width: none !important;
-  -webkit-overflow-scrolling: touch !important;
-}
-
-.nuar-settings .settings-tabs-row::-webkit-scrollbar {
+.settings-organized :is(.settings-directory, .settings-detail, .settings-editor, .settings-pane, .settings-independent-panel)[hidden] {
   display: none !important;
 }
-
-.nuar-settings .settings-tabs-row button,
-.nuar-settings .settings-tabs-row .tab-button {
-  flex: 0 0 auto !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  min-height: 38px !important;
-  height: 38px !important;
-  padding: 0 14px !important;
-  border-radius: 10px !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  line-height: 1 !important;
-  white-space: nowrap !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  color: var(--settings-muted) !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease !important;
+.settings-navigation-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  align-items: start;
+  gap: 18px;
 }
-
-/* Active tab */
-.nuar-settings .settings-tabs-row button[aria-selected="true"],
-.nuar-settings .settings-tabs-row button.is-active,
-.nuar-settings .settings-tabs-row button.border-accent,
-.nuar-settings .settings-tabs-row button.text-accent {
-  background: var(--settings-accent-soft) !important;
-  border-color: color-mix(in srgb, var(--settings-accent) 45%, transparent) !important;
-  color: var(--settings-accent) !important;
-  font-weight: 700 !important;
+.settings-navigation-layout:not(.has-detail) .settings-directory {
+  width: 100%;
+  max-width: 640px;
 }
-
-/* ==========================================================================
-   Form Shell & Scroll
-   ========================================================================== */
-.nuar-settings .settings-form-shell {
-  display: flex !important;
-  flex-direction: column !important;
-  flex: 1 1 auto !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  overflow: visible !important;
+.settings-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
-
-.nuar-settings .settings-scroll {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 12px !important;
-  width: 100% !important;
-  padding: 0 !important;
-  overflow: visible !important;
+.settings-directory-search {
+  position: relative;
+  min-width: 0;
 }
-
-/* Cards */
-.nuar-settings .settings-scroll > [class*="card"],
-.nuar-settings .settings-scroll > [class*="Card"],
-.nuar-settings .settings-scroll > div:not([class*="card"]):not([class*="Card"]) > [class*="card"],
-.nuar-settings .settings-scroll > div:not([class*="card"]):not([class*="Card"]) > [class*="Card"] {
-  width: 100% !important;
-  min-width: 0 !important;
-  padding: 16px 14px !important;
-  border-radius: 14px !important;
-  background: var(--settings-surface) !important;
-  border: 1px solid var(--settings-border) !important;
-  box-shadow: none !important;
+.settings-directory-search > svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  z-index: 1;
 }
-
-/* Card Header */
-.nuar-settings .settings-scroll h2 {
-  font-size: 15px !important;
-  font-weight: 700 !important;
-  color: var(--settings-text) !important;
-  line-height: 1.25 !important;
+.settings-directory-search input {
+  padding-left: 38px !important;
+  min-height: 44px;
+  border-radius: var(--radius-control, 10px);
+  font-size: 15px;
 }
-
-.nuar-settings .settings-scroll h2 + p {
-  font-size: 12px !important;
-  color: var(--settings-muted) !important;
-  line-height: 1.35 !important;
+.settings-directory-group h2 {
+  margin: 0 0 7px 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  line-height: 1.4;
 }
-
-/* Form Controls (Inputs, Selects, Textareas) */
-.nuar-settings .settings-scroll label {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 6px !important;
-  width: 100% !important;
-  font-size: 10px !important;
-  font-weight: 700 !important;
-  text-transform: uppercase !important;
-  letter-spacing: 0.05em !important;
-  color: var(--settings-muted) !important;
+.settings-directory-list {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 12px);
+  background: var(--color-window);
+  overflow: hidden;
 }
-
-.nuar-settings .settings-scroll :is(input, select, textarea) {
-  width: 100% !important;
-  min-height: 44px !important;
-  height: 44px !important;
-  padding: 0 12px !important;
-  border-radius: 10px !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  color: var(--settings-text) !important;
-  font-size: 14px !important;
-  transition: border-color 0.15s ease, background 0.15s ease !important;
+.settings-directory-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 59px;
+  padding: 10px 13px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
 }
-
-.nuar-settings .settings-scroll :is(input, select, textarea):focus {
-  border-color: color-mix(in srgb, var(--settings-accent) 45%, transparent) !important;
-  outline: none !important;
-  background: var(--color-field-hover) !important;
+.settings-directory-row + .settings-directory-row { border-top: 1px solid var(--color-border-soft); }
+.settings-directory-row:hover { background: var(--color-field-hover); }
+.settings-directory-row[aria-current="page"] { background: var(--color-accent-soft); }
+.settings-directory-row:focus-visible, .settings-back:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
-
-/* ==========================================================================
-   Color Theme Picker
-   ========================================================================== */
-.nuar-settings .color-theme-picker {
+.settings-directory-icon { color: var(--color-text-muted); }
+.settings-directory-row[aria-current="page"] .settings-directory-icon { color: var(--color-primary); }
+.settings-directory-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.settings-directory-copy strong { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.settings-directory-copy small { color: var(--color-text-muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.settings-directory-chevron { color: var(--color-text-faint); }
+.settings-directory-empty { padding: 16px 3px; font-size: 13px; color: var(--color-text-muted); }
+.settings-detail { min-width: 0; display: grid; gap: 12px; scroll-margin-top: 64px; }
+.settings-detail-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.settings-detail-heading h2 { font-size: 20px; font-weight: 700; line-height: 1.25; margin: 0; color: var(--color-text); overflow-wrap: anywhere; }
+.settings-detail-heading h2:focus { outline: none; }
+.settings-back { border: 0; background: transparent; color: var(--color-text-muted); min-height: 44px; margin: -4px 0 0 -7px; padding: 0 7px; display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; border-radius: 6px; }
+.settings-back:hover { color: var(--color-text); background: var(--color-field-hover); }
+.settings-editor, .settings-editor-sections, .settings-independent-panel { min-width: 0; width: 100%; }
+.settings-editor-sections, .settings-independent-panel { display: flex; flex-direction: column; gap: 12px; }
+.settings-organized .settings-mobile-section { padding: 0 !important; background: transparent !important; border: 0 !important; border-radius: 0 !important; margin: 0 !important; }
+.settings-organized .settings-pane :is(.grid, label, article), .settings-organized .settings-independent-panel :is(.grid, label, article) { min-width: 0; }
+.settings-organized .settings-switch-list { border-block: 1px solid var(--color-border-soft); }
+.settings-organized .settings-pane .form-checkbox.settings-toggle,
+.settings-organized .settings-independent-panel .form-checkbox.settings-toggle {
+  position: relative;
   display: grid !important;
-  grid-template-columns: 1fr !important;
-  gap: 8px !important;
-  width: 100% !important;
-  margin-top: 4px !important;
-}
-
-.nuar-settings .color-theme-option {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 8px !important;
-  padding: 12px 14px !important;
-  border-radius: 12px !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  cursor: pointer !important;
-  position: relative !important;
-  transition: border-color 0.15s ease, background 0.15s ease !important;
-}
-
-.nuar-settings .color-theme-option:has(input:checked) {
-  border-color: color-mix(in srgb, var(--settings-accent) 50%, transparent) !important;
-  background: var(--settings-accent-soft) !important;
-}
-
-.nuar-settings .color-theme-swatches {
-  display: grid !important;
-  grid-template-columns: repeat(3, 1fr) !important;
-  gap: 8px !important;
-  padding-right: 28px !important;
-}
-
-.nuar-settings .color-theme-swatches span {
-  height: 26px !important;
-  border-radius: 6px !important;
-  border: 1px solid var(--color-border) !important;
-}
-
-.nuar-settings .color-theme-option strong {
-  font-size: 13px !important;
-  font-weight: 700 !important;
-  color: var(--settings-text) !important;
-}
-
-.nuar-settings .color-theme-option small {
-  font-size: 11px !important;
-  color: var(--settings-muted) !important;
-  line-height: 1.35 !important;
-}
-
-/* Checkbox toggle rows */
-.nuar-settings .form-checkbox.settings-toggle {
-  display: flex !important;
-  align-items: center !important;
+  grid-template-columns: minmax(0, 1fr) 38px !important;
+  min-height: 48px !important;
+  width: 100%;
   gap: 10px !important;
-  min-height: 46px !important;
-  padding: 10px 12px !important;
-  border-radius: 10px !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  cursor: pointer !important;
-  margin: 0 !important;
-  width: 100% !important;
-}
-
-.nuar-settings .form-checkbox.settings-toggle .form-checkbox-label {
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  color: var(--settings-text) !important;
-}
-
-/* ==========================================================================
-   Bottom Save Bar
-   ========================================================================== */
-.nuar-settings .settings-save-bar {
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: center !important;
-  gap: 10px !important;
-  width: 100% !important;
-  margin: 12px 0 0 !important;
-  padding: 12px 0 !important;
-  border-top: 1px solid var(--settings-border) !important;
-  background: transparent !important;
-}
-
-.nuar-settings .settings-save-bar .flex.items-center.gap-2\.5 {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  width: 100% !important;
-  margin: 0 !important;
-}
-
-.nuar-settings .settings-save-bar button[type="button"],
-.nuar-settings .settings-save-bar .btn-secondary {
-  flex: 0 0 auto !important;
-  min-width: 100px !important;
-  height: 46px !important;
-  min-height: 46px !important;
-  padding: 0 12px !important;
-  border-radius: 10px !important;
-  background: var(--settings-field) !important;
-  border: 1px solid var(--settings-border) !important;
-  color: var(--settings-text) !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  white-space: nowrap !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 6px !important;
-}
-
-.nuar-settings .settings-save-bar button[type="submit"],
-.nuar-settings .settings-save-bar .btn-primary {
-  flex: 1 1 auto !important;
-  height: 46px !important;
-  min-height: 46px !important;
-  padding: 0 14px !important;
-  border-radius: 10px !important;
-  background: var(--settings-accent) !important;
-  color: var(--button-primary-text, #ffffff) !important;
-  font-size: 14px !important;
-  font-weight: 750 !important;
+  padding: 8px 0 !important;
   border: 0 !important;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--settings-accent) 28%, transparent) !important;
-  white-space: nowrap !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 8px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  align-items: center;
+}
+.settings-organized .settings-switch-list .settings-toggle:not(:last-child) { border-bottom: 1px solid var(--color-border-soft) !important; }
+.settings-organized .settings-toggle .form-checkbox-label { grid-column: 1; grid-row: 1; font-size: 14px; font-weight: 500; color: var(--color-text); line-height: 1.35; overflow-wrap: anywhere; }
+.settings-organized .settings-toggle .labeled-hint-row { white-space: normal !important; }
+.settings-organized .settings-toggle :is(.form-checkbox-input, .form-checkbox-box) { grid-column: 2; grid-row: 1; width: 38px !important; height: 22px !important; min-height: 22px !important; margin: 0; padding: 0 !important; border-radius: 999px !important; }
+.settings-organized .settings-toggle .form-checkbox-box { position: relative; border: 1px solid var(--color-border-strong); background: var(--color-card-muted); }
+.settings-organized .settings-toggle .form-checkbox-box::after { content: ""; position: absolute; width: 16px; height: 16px; border: 0; border-radius: 50%; left: 2px; top: 2px; margin: 0; background: var(--color-text-muted); transform: none; transition: transform 150ms ease; }
+.settings-organized .settings-toggle:has(input:checked) .form-checkbox-box { background: var(--color-primary); border-color: var(--color-primary); }
+.settings-organized .settings-toggle:has(input:checked) .form-checkbox-box::after { width: 16px; height: 16px; border: 0; transform: translateX(16px); background: var(--button-primary-text); }
+.settings-organized .settings-toggle:has(input:focus-visible) .form-checkbox-box, .settings-organized .color-theme-option:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.settings-organized .color-theme-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-organized .color-theme-option { min-height: 0; padding: 12px; }
+.settings-organized .color-theme-option input { width: 1px; height: 1px; }
+.settings-organized .settings-reset-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 12px; border-top: 1px solid var(--color-border-soft); }
+.settings-organized .settings-reset-row button { white-space: normal; text-align: left; min-height: 44px; }
+.settings-organized .settings-reset-row small { font-size: 12px; color: var(--color-text-muted); line-height: 1.4; }
+.settings-organized .settings-draft-bar { position: sticky; bottom: 0; margin-top: 8px; z-index: 5; border: 1px solid var(--color-border); border-radius: var(--radius-card, 12px); padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--color-window); }
+.settings-draft-bar > span { font-size: 12px; color: var(--color-text-muted); }
+.settings-draft-bar > div { display: flex; gap: 8px; }
+.settings-draft-bar button { min-height: 44px; }
+@media (min-width: 1024px) {
+  .settings-navigation-layout.has-detail { grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); gap: 24px; }
+  .settings-organized .settings-detail { max-width: 1000px; }
+}
+@media (max-width: 768px) {
+  .mobile-page-container[data-mobile-page="settings"] .settings-organized.settings-page-mobile { padding-bottom: 6px !important; overflow: visible !important; gap: 12px !important; }
+  .settings-directory { gap: 14px; }
+  .settings-directory-row { min-height: 56px; padding: 9px 12px; gap: 10px; }
+  .settings-directory-copy strong { font-size: 15px; }
+  .settings-directory-copy small { font-size: 12px; }
+  .settings-organized .settings-editor-sections, .settings-organized .settings-independent-panel { gap: 10px; }
+  .settings-organized :is(.settings-pane, .settings-independent-panel) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea) { min-height: 44px; font-size: 16px; }
+  .mobile-page-container[data-mobile-page="settings"] .settings-organized .color-theme-picker { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .settings-organized .color-theme-option small { overflow-wrap: anywhere; }
+  .settings-organized .settings-draft-bar { bottom: calc(var(--mobile-nav-total, 72px) + 8px); flex-direction: column; align-items: stretch; }
+  .settings-draft-bar > div > button { flex: 1; min-width: 0; }
+  .settings-organized .settings-independent-panel .settings-import-button { min-height: 44px; }
+  .settings-organized .settings-independent-panel .settings-import-button, .settings-organized .settings-independent-panel .settings-import-button + button { white-space: normal; }
+  .settings-organized .settings-independent-panel .flex.items-center.gap-2\.5:has(.settings-import-button) { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-organized .settings-toggle .form-checkbox-box::after { transition: none; }
 }
 
 /* ==========================================================================
@@ -994,3 +730,20 @@
 }
 
 
+.settings-advanced { border: 1px solid var(--color-border); border-radius: var(--radius-control, 10px); }
+.settings-advanced > summary { cursor: pointer; list-style: none; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 13px; font-weight: 600; color: var(--color-text); }
+.settings-advanced > summary::-webkit-details-marker { display: none; }
+.settings-advanced[open] > summary svg { transform: rotate(180deg); }
+.settings-advanced-content { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
+.settings-advanced > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.settings-section-intro { margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.45; }
+.settings-organized .settings-mobile-section { width: 100%; min-width: 0; }
+.settings-organized .settings-mobile-section > div { min-width: 0; }
+.settings-organized .settings-switch-list { column-gap: 24px; }
+.settings-organized .settings-time-range { width: 100%; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-organized .settings-time-range input { width: 100% !important; min-width: 0 !important; max-width: 100%; }
+.settings-organized .settings-quiet-hours { min-width: 0; }
+@media (max-width: 768px) {
+  .mobile-page-container[data-mobile-page="settings"] .settings-organized .settings-mobile-section { background: transparent !important; padding: 0 !important; border: 0 !important; }
+  .settings-organized .settings-time-range input { padding-inline: 8px !important; }
+}

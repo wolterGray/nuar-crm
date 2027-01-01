@@ -1,3 +1,4 @@
+import {resolveStudioAddress} from "../constants/studioContacts.js";
 import {getClientMessageName} from "./clientMessageName.js";
 import {findClientByName} from "./clientLinks.js";
 import {normalizeCalendarEntryDate, formatAppDate} from "./dateUtils.js";
@@ -32,11 +33,7 @@ export const resolveQuickMessageName = client => {
   return /^(гость|гостя|подруга|клиент|клиентка|guest|gość|gosc|unknown|неизвестно|без)$/iu.test(name) || /^\d+$/.test(name) ? "" : name;
 };
 
-export const quickStudioAddress = settings => {
-  const address = String(settings?.studioAddress || "").trim();
-  // Złota 44 is the obsolete factory default, never a NUARR destination.
-  return !address || /z[lł]ota\s*44/i.test(address) ? "ul. Świętojerska 5/7, Warszawa" : address;
-};
+export const quickStudioAddress = resolveStudioAddress;
 
 export function appointmentBelongsToClient(entry, client, clients) {
   if (!entry || !client || entry.restricted || entry.kind !== "visit") return false;

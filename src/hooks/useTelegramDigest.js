@@ -27,6 +27,8 @@ export function useTelegramDigest({
 }) {
   const [status, setStatus] = useState({
     configured: false,
+    checked: false,
+    error: "",
     enabled: false,
     lastRunAt: "",
     loading: false,
@@ -60,19 +62,7 @@ export function useTelegramDigest({
   ]);
 
   const refreshStatus = useCallback(async () => {
-    if (
-      !authSession ||
-      !isTelegramChannelEnabled(appSettings) ||
-      !appSettings.telegramDigestEnabled
-    ) {
-      setStatus((current) => ({
-        ...current,
-        configured: false,
-        enabled: false,
-        loading: false,
-      }));
-      return;
-    }
+    if (!authSession) return false;
 
     setStatus((current) => ({...current, loading: true}));
 
@@ -80,6 +70,8 @@ export function useTelegramDigest({
       const remote = await fetchTelegramDigestStatus();
       setStatus({
         configured: Boolean(remote.configured),
+        checked: true,
+        error: "",
         enabled: remote.enabled !== false,
         lastRunAt:
           remote.lastRunAt || appSettings.telegramDigestLastRunAt || "",
@@ -88,10 +80,13 @@ export function useTelegramDigest({
         telegramChatIdConfigured: Boolean(remote.telegramChatIdConfigured),
         telegramTokenConfigured: Boolean(remote.telegramTokenConfigured),
       });
+      return true;
     } catch (error) {
       setStatus((current) => ({
         ...current,
         configured: false,
+        checked: false,
+        error: error?.message || "Не удалось проверить сервер",
         lastRunAt: appSettings.telegramDigestLastRunAt || "",
         loading: false,
         previewMessage: buildLocalPreview(),
@@ -102,6 +97,7 @@ export function useTelegramDigest({
           error?.message ||
           "Проверьте backend, TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID",
       });
+      return false;
     }
   }, [appSettings, authSession, buildLocalPreview, pushNotification]);
 

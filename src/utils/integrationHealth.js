@@ -56,6 +56,12 @@ const buildAutomationHealth = ({
     };
   }
 
+  if (status.checked === false) {
+    return {
+      diagnostic: status.error || "Откройте настройки канала и обновите статус.",
+      id, lastRunLabel: "не проверено", message: status.error ? "Проверка недоступна" : "Статус не проверен", name, state: "warning",
+    };
+  }
   const failedCheck = statusChecks.find((check) => !check.ok);
   const lastRunHours = hoursSince(status.lastRunAt, now);
   const stale =
@@ -98,7 +104,7 @@ export const buildIntegrationHealth = ({
       enabled: telegramEnabled && settings.telegramDigestEnabled,
       id: "telegram-digest",
       lastRunWarningHours: 30,
-      name: "Telegram digest",
+      name: "Telegram — сводка",
       okMessage: "Бот и chat ID готовы",
       okDiagnostic: "Telegram token и Chat ID доступны, дайджест можно отправлять.",
       status: telegramDigest?.status,
@@ -120,10 +126,9 @@ export const buildIntegrationHealth = ({
     buildAutomationHealth({
       enabled: smsEnabled && settings.smsRemindersEnabled,
       id: "sms-reminders",
-      lastRunWarningHours: 2,
-      name: "SMS reminders",
+      name: "SMS-напоминания",
       okMessage: `${Number(smsReminders?.status?.dueCount) || 0} ожидают`,
-      okDiagnostic: "SMSAPI_TOKEN найден, Hetzner worker может отправлять due SMS.",
+      okDiagnostic: "SMS-шлюз настроен. Отсутствие новых SMS в очереди не является ошибкой.",
       status: smsReminders?.status,
       statusChecks: [
         {
@@ -132,14 +137,13 @@ export const buildIntegrationHealth = ({
           message: "Нет SMSAPI_TOKEN",
         },
       ],
-      warningMessage: "Cron давно не запускался",
+      warningMessage: "Проверьте очередь",
       now,
     }),
     buildAutomationHealth({
       enabled: smsEnabled && settings.reviewRequestsEnabled,
       id: "review-requests",
-      lastRunWarningHours: 6,
-      name: "Review requests",
+      name: "Запросы отзывов",
       okMessage: `${Number(reviewRequests?.status?.dueCount) || 0} ожидают`,
       okDiagnostic: "SMSAPI_TOKEN найден, можно проверить очередь запросов отзывов.",
       status: reviewRequests?.status,
@@ -156,8 +160,7 @@ export const buildIntegrationHealth = ({
     buildAutomationHealth({
       enabled: smsEnabled && settings.inactiveFollowUpEnabled,
       id: "inactive-follow-up",
-      lastRunWarningHours: 8,
-      name: "Inactive follow-up",
+      name: "Возврат клиентов",
       okMessage: `${Number(inactiveFollowUp?.status?.dueCount) || 0} ожидают`,
       okDiagnostic: "SMSAPI_TOKEN найден, follow-up готов к проверке очереди.",
       status: inactiveFollowUp?.status,
@@ -174,7 +177,7 @@ export const buildIntegrationHealth = ({
     settings.gmailBooksySyncEnabled
       ? {
           diagnostic: settings.gmailClientId
-            ? "Client ID задан. Подключение Gmail выполняется в Gmail OAuth блоке ниже."
+            ? "Client ID задан. Фактическое подключение и журнал писем проверяются в разделе «Импорт»."
             : "Добавьте Google OAuth Client ID, чтобы CRM могла читать письма Booksy.",
           id: "gmail-oauth",
           lastRunLabel: settings.gmailClientId ? "Client ID задан" : "не настроено",

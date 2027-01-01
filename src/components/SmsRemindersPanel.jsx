@@ -14,6 +14,7 @@ function SmsRemindersPanel({
   const [testMessage, setTestMessage] = useState(
     defaultSmsReminderTemplates["2h"].replace("{name}", "Anna"),
   );
+  const [testError, setTestError] = useState("");
   const [testing, setTesting] = useState(false);
   const [preview, setPreview] = useState([]);
 
@@ -23,13 +24,17 @@ function SmsRemindersPanel({
   };
 
   const handleTest = async () => {
+    setTestError("");
     setTesting(true);
 
     try {
-      await sendSmsReminderTest({
+      const result = await sendSmsReminderTest({
         phone: testPhone,
         message: testMessage,
       });
+      if (!result?.sent?.length) throw new Error(result?.failed?.[0]?.error || result?.reason || "Тест не отправлен");
+    } catch (error) {
+      setTestError(error.message);
     } finally {
       setTesting(false);
     }
@@ -45,17 +50,17 @@ function SmsRemindersPanel({
 
       <div className="booksy-sync-status">
         <strong>
-          {status.configured
+          {status.enabled === false ? "Сценарий выключен или ещё не проверен" : status.configured
             ? "SMSAPI подключён на Hetzner"
             : "Нужен SMSAPI_TOKEN в backend/.env"}
         </strong>
         <span>
-          К отправке сейчас: {status.dueCount}
+          В очереди на сервере: {status.dueCount}
           {status.skippedCount ? ` · без телефона: ${status.skippedCount}` : ""}
         </span>
         {status.lastRunAt ? (
           <small>
-            Последний запуск:{" "}
+            Последняя запись в очереди:{" "}
             {new Date(status.lastRunAt).toLocaleString("ru-RU", {
               day: "2-digit",
               hour: "2-digit",
@@ -66,6 +71,7 @@ function SmsRemindersPanel({
         ) : null}
       </div>
 
+      {testError && <p role="alert">{testError}</p>}
       <div className="settings-actions-row">
         <Button
           disabled={status.loading}
@@ -80,14 +86,16 @@ function SmsRemindersPanel({
           Предпросмотр
         </Button>
         <Button
-          disabled={status.loading || !status.configured}
+          disabled={status.loading || !status.configured || status.enabled === false}
           leftIcon="message"
           type="button"
           variant="primary"
           onClick={() => onProcess?.()}>
-          Отправить сейчас
+          Поставить в очередь
         </Button>
       </div>
+
+      <p className="text-xs text-muted">Автоматический подбор работает при открытой CRM. Сервер отправляет сообщения, уже поставленные в очередь. Предпросмотр показывает кандидатов; повторы проверяются сервером.</p>
 
       {preview.length > 0 ? (
         <div className="client-packages-list">
@@ -113,12 +121,12 @@ function SmsRemindersPanel({
 
       {status.recentLog?.length ? (
         <div className="booksy-sync-error">
-          <strong>Последние отправки</strong>
+          <strong>Последние записи очереди</strong>
           <ul>
             {status.recentLog.slice(0, 5).map((item) => (
               <li key={item.id}>
-                {item.kind} · {item.client} · {item.status}
-                {item.error ? ` · ${item.error}` : ""}
+                {item.recipient || "—"} · {item.status}
+                {item.errorMessage ? ` · ${item.errorMessage}` : ""}
               </li>
             ))}
           </ul>

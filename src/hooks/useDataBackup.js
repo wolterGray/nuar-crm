@@ -1,89 +1,23 @@
-import {useCallback, useMemo, useState} from "react";
-import {validateBackupStructure} from "../utils/backupFormat.js";
-import {createBackupSnapshot, restoreBackupSnapshot} from "../utils/backupRestore.js";
+import {useCallback} from "react";
+import {createBackupSnapshot} from "../utils/backupRestore.js";
 import {getTodayInput} from "../utils/dateHelpers.js";
 
-export function useDataBackup({
-  collections,
-  defaultAppSettings,
-  pushNotification,
-  setters,
-}) {
-  const [pendingDataBackup, setPendingDataBackup] = useState(null);
-  const backupSetters = useMemo(() => setters, [setters]);
-
+// This is an export of the currently loaded browser collections, not a database dump.
+export function useDataBackup({collections, pushNotification}) {
   const exportDataBackup = useCallback(() => {
-    const backup = createBackupSnapshot(collections);
+    const snapshot = createBackupSnapshot(collections);
     const link = document.createElement("a");
-    const date = getTodayInput();
-
     link.href = URL.createObjectURL(
-      new Blob([JSON.stringify(backup, null, 2)], {type: "application/json"}),
+      new Blob([JSON.stringify(snapshot, null, 2)], {type: "application/json"}),
     );
-    link.download = `nuar-crm-backup-${date}.json`;
+    link.download = `nuarr-crm-data-export-${getTodayInput()}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
     pushNotification({
-      title: "Резервная копия скачана",
-      message: "Локальная база сохранена в JSON-файл",
+      title: "Данные экспортированы",
+      message: "Текущие загруженные данные сохранены в JSON. Это не резервная копия сервера.",
     });
   }, [collections, pushNotification]);
 
-  const importDataBackup = useCallback(
-    async (event) => {
-      const [file] = event.target.files ?? [];
-
-      if (!file) {
-        return;
-      }
-
-      try {
-        const backup = JSON.parse(await file.text());
-        const validation = validateBackupStructure(backup);
-
-        if (!validation.ok) {
-          throw new Error(validation.error);
-        }
-
-        setPendingDataBackup(backup);
-      } catch (error) {
-        pushNotification({
-          title: "Не удалось восстановить базу",
-          message:
-            error?.message || "Выберите JSON-файл резервной копии NUARR CRM",
-        });
-      } finally {
-        event.target.value = "";
-      }
-    },
-    [pushNotification],
-  );
-
-  const confirmDataBackupImport = useCallback(() => {
-    if (!pendingDataBackup) {
-      return;
-    }
-
-    restoreBackupSnapshot(pendingDataBackup, {
-      defaultAppSettings,
-      setters: backupSetters,
-    });
-    setPendingDataBackup(null);
-    pushNotification({
-      title: "База восстановлена",
-      message: "Данные из резервной копии загружены",
-    });
-  }, [backupSetters, defaultAppSettings, pendingDataBackup, pushNotification]);
-
-  const cancelDataBackupImport = useCallback(() => {
-    setPendingDataBackup(null);
-  }, []);
-
-  return {
-    cancelDataBackupImport,
-    confirmDataBackupImport,
-    exportDataBackup,
-    importDataBackup,
-    pendingDataBackup,
-  };
+  return {exportDataBackup};
 }

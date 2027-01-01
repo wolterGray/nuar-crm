@@ -30,10 +30,11 @@ function ReviewRequestsPanel({
     setTesting(true);
 
     try {
-      await sendReviewRequestTest({
+      const result = await sendReviewRequestTest({
         message: testMessage,
         phone: testPhone,
       });
+      if (!result?.sent?.length) throw new Error(result?.failed?.[0]?.error || result?.reason || "Тест не отправлен");
       pushNotification?.({
         title: "Тестовый запрос отзыва отправлен",
         message: "Проверьте SMS на телефоне",
@@ -58,17 +59,17 @@ function ReviewRequestsPanel({
 
       <div className="booksy-sync-status">
         <strong>
-          {status.configured
+          {status.enabled === false ? "Сценарий выключен или ещё не проверен" : status.configured
             ? "SMSAPI подключён на сервере"
             : "Нужен SMSAPI_TOKEN на backend"}
         </strong>
         <span>
-          К отправке сейчас: {status.dueCount}
+          В очереди на сервере: {status.dueCount}
           {status.skippedCount ? ` · пропусков: ${status.skippedCount}` : ""}
         </span>
         {status.lastRunAt ? (
           <small>
-            Последний запуск:{" "}
+            Последняя запись в очереди:{" "}
             {new Date(status.lastRunAt).toLocaleString("ru-RU", {
               day: "2-digit",
               hour: "2-digit",
@@ -93,14 +94,16 @@ function ReviewRequestsPanel({
           Предпросмотр
         </Button>
         <Button
-          disabled={status.loading || !status.configured}
+          disabled={status.loading || !status.configured || status.enabled === false}
           leftIcon="message"
           type="button"
           variant="primary"
           onClick={() => onProcess?.()}>
-          Отправить сейчас
+          Поставить в очередь
         </Button>
       </div>
+
+      <p className="text-xs text-muted">Автоматический подбор работает при открытой CRM. Сервер отправляет сообщения, уже поставленные в очередь. Предпросмотр показывает кандидатов; повторы проверяются сервером.</p>
 
       {preview.length > 0 ? (
         <div className="client-packages-list">

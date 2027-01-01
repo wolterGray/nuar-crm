@@ -2419,3 +2419,19 @@
     margin-top: 6px;
   }
 }
+
+/* Desktop selects share one row; allow a second row only when space requires it. */
+@media (min-width: 769px) {
+  .clients-toolbar-primary .clients-filter-dropdown-group {
+    display: grid !important;
+    flex: 0 1 438px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: min(100%, 360px);
+    max-width: 100%;
+  }
+  .clients-toolbar-primary .clients-filter-dropdown-group .clients-filter-dropdown {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+}

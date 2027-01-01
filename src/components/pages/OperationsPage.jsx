@@ -1174,7 +1174,6 @@ function OperationsPage({
   onUndoTaskMove,
   onTransferChecklistItem,
   onRenameTaskArea,
-  onInitializeAcquisitionPlan,
   onRemoveWaitlistEntry,
   onRestoreWaitlistEntry,
   clientProfiles = [],
@@ -1205,7 +1204,6 @@ function OperationsPage({
     const storedAreaOrder = readStoredJson(AREA_ORDER_STORAGE_KEY, []);
     return Array.isArray(storedAreaOrder) ? storedAreaOrder : [];
   });
-  const acquisitionSyncStarted = useRef(false);
   const [moveUndo, setMoveUndo] = useState(null);
   const today = getWarsawTodayInput();
   const nowTime = getWarsawTime();
@@ -1270,10 +1268,6 @@ function OperationsPage({
     }
   },[canManageTasks,separateRequests,alertFocus?.entityId,onOpenNotes]);
 
-  const legacyAcquisitionRecord = tasks.find((task) => {
-    const payload = getTaskPayload(task);
-    return task.type !== "note" && !payload.templateKey && payload.hiddenFromPlan !== true && String(task.title ?? "").trim().toLocaleLowerCase("ru") === "01. привлечение новых клиентов";
-  });
   const workTasks = useMemo(() => tasks.filter((task) => task.type !== "note" && getTaskPayload(task).hiddenFromPlan !== true), [tasks]);
   const activeWorkTasks = useMemo(() => workTasks.filter((task) => getTaskPayload(task).templateArchived !== true), [workTasks]);
   const lowStockCount = supplies.filter(isSupplyLowStock).length;
@@ -1376,16 +1370,7 @@ function OperationsPage({
     [ids[index], ids[target]] = [ids[target], ids[index]];
     setAreaOrder(ids);
   };
-  const acquisitionNeedsUpgrade = workTasks.some((task) => {
-    const payload = getTaskPayload(task);
-    return ACQUISITION_TEMPLATE_KEYS.includes(payload.templateKey) && (Number(payload.templateVersion) || 0) < 4;
-  });
-
-  useEffect(() => {
-    if (!canManageTasks || (!legacyAcquisitionRecord && !acquisitionNeedsUpgrade) || acquisitionSyncStarted.current || !onInitializeAcquisitionPlan) return;
-    acquisitionSyncStarted.current = true;
-    onInitializeAcquisitionPlan();
-  }, [acquisitionNeedsUpgrade, canManageTasks, legacyAcquisitionRecord, onInitializeAcquisitionPlan]);
+  // Opening the planner is read-only: do not upgrade or recreate legacy tasks automatically.
   const historyEntries = useMemo(() => getTaskHistoryEntries(workTasks), [workTasks]);
   const monthKey = selectedDate.slice(0, 7);
   const monthRange = useMemo(() => getMonthRange(monthKey), [monthKey]);

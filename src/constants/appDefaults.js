@@ -1,3 +1,4 @@
+import {STUDIO_DEFAULT_CONTACTS} from "./studioContacts.js";
 import {getTodayInput} from "../utils/dateHelpers.js";
 
 export const initialMessageTemplates = [
@@ -50,7 +51,8 @@ export const initialMessageTemplates = [
 
 export const defaultAppSettings = {
   studioName: "NUARR",
-  studioAddress: "Warszawa, ul. Złota 44",
+  studioAddress: STUDIO_DEFAULT_CONTACTS.address,
+  studioPhone: STUDIO_DEFAULT_CONTACTS.phone,
   ownerName: "Влад",
   accentColor: "#8B7CFF",
   colorTheme: "dark",

@@ -1,3 +1,4 @@
+import {resolveStudioAddress, resolveStudioPhone} from "../constants/studioContacts.js";
 import {syncSettingsWithColorTheme} from "./colorTheme.js";
 
 export const parseSettingsForm = (form, appSettings, defaultAppSettings) => {
@@ -16,8 +17,8 @@ export const parseSettingsForm = (form, appSettings, defaultAppSettings) => {
     ...appSettings,
     studioName:
       String(form.get("studioName") ?? "").trim() || defaultAppSettings.studioName,
-    studioAddress:
-      String(form.get("studioAddress") ?? "").trim() || defaultAppSettings.studioAddress,
+    studioAddress: resolveStudioAddress({studioAddress: form.has("studioAddress") ? form.get("studioAddress") : appSettings.studioAddress}),
+    studioPhone: resolveStudioPhone({studioPhone: form.has("studioPhone") ? form.get("studioPhone") : appSettings.studioPhone}),
     ownerName:
       String(form.get("ownerName") ?? "").trim() || defaultAppSettings.ownerName,
     colorTheme: form.get("colorTheme") || defaultAppSettings.colorTheme,
@@ -140,3 +141,11 @@ export const parseSiteBookingNotifyForm = (form, appSettings) => ({
     form.get("siteBookingNotifyWhatsappEnabled") === "on",
   ownerNotifyPhone: String(form.get("ownerNotifyPhone") ?? "").trim(),
 });
+
+// The reset button lives in Appearance, not in the studio-wide configuration.
+export const resetAppearanceSettings = (current, defaults) =>
+  syncSettingsWithColorTheme({
+    ...current,
+    colorTheme: defaults.colorTheme,
+    compactMode: defaults.compactMode,
+  });

@@ -141,14 +141,14 @@ export function useClientAlerts({
   reminderUserId,
   notificationAuthReady = true,
   setActiveClientAlertId,
-  setActivePage,
   setAlertSnoozes,
   setClientAlertsOpen,
   setClientPackages,
   setDismissedClientAlertIds,
   setNotificationInbox,
   setPackagesCatalog,
-  setPreferredMessageClientId,
+  setQuickClientMessage,
+  canMessageClients = false,
   supplies,
   tasks,
 }) {
@@ -543,16 +543,16 @@ export function useClientAlerts({
 
   const openClientMessageTemplates = useCallback(
     (client) => {
-      setPreferredMessageClientId(String(client.id));
-      setActivePage("templates");
+      if (!canMessageClients || !client?.id) return;
+      setQuickClientMessage({clientId:String(client.id),appointmentId:""});
       setClientAlertsOpen(false);
       setActiveClientAlertId(null);
     },
     [
       setActiveClientAlertId,
-      setActivePage,
       setClientAlertsOpen,
-      setPreferredMessageClientId,
+      setQuickClientMessage,
+      canMessageClients,
     ],
   );
 

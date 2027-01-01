@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {
   fetchInactiveFollowUpStatus,
-  previewInactiveFollowUp,
   processInactiveFollowUp,
 } from "../utils/inactiveFollowUpApi.js";
 import {buildDueInactiveFollowUps} from "../utils/inactiveFollowUp.js";
@@ -25,6 +24,8 @@ export function useInactiveFollowUp({
 }) {
   const [status, setStatus] = useState({
     configured: false,
+    checked: false,
+    error: "",
     dueCount: 0,
     lastRunAt: "",
     loading: false,
@@ -55,13 +56,7 @@ export function useInactiveFollowUp({
   );
 
   const refreshStatus = useCallback(async () => {
-    if (
-      !authSession ||
-      !isSmsChannelEnabled(appSettings) ||
-      !appSettings.inactiveFollowUpEnabled
-    ) {
-      return;
-    }
+    if (!authSession) return false;
 
     setStatus((current) => ({...current, loading: true}));
 
@@ -69,6 +64,9 @@ export function useInactiveFollowUp({
       const remote = await fetchInactiveFollowUpStatus();
       setStatus({
         configured: Boolean(remote.configured),
+        checked: true,
+        error: "",
+        enabled: remote.enabled === true,
         dueCount: Number(remote.dueCount) || 0,
         lastRunAt:
           remote.lastRunAt || appSettings.inactiveFollowUpLastRunAt || "",
@@ -76,20 +74,24 @@ export function useInactiveFollowUp({
         recentLog: Array.isArray(remote.recentLog) ? remote.recentLog : [],
         skippedCount: Number(remote.skippedCount) || 0,
       });
-    } catch {
+      return true;
+    } catch (error) {
       const due = buildLocalDue();
       setStatus((current) => ({
         ...current,
         configured: false,
+        checked: false,
+        error: error?.message || "Не удалось проверить сервер",
         dueCount: due.filter((item) => item.status === "pending").length,
         loading: false,
         skippedCount: due.filter((item) => item.status === "skipped").length,
       }));
       setLocalDue(due);
+      return false;
     }
   }, [appSettings, authSession, buildLocalDue]);
 
-  const runProcess = useCallback(async () => {
+  const runProcess = useCallback(async ({silent = false} = {}) => {
     if (processingRef.current || !authSession) {
       return null;
     }
@@ -111,7 +113,7 @@ export function useInactiveFollowUp({
       setLocalDue(due);
 
       if (followUps.length === 0) {
-        pushNotification({
+        if (!silent) pushNotification({
           title: "Follow-up",
           message: "Сейчас нет follow-up к отправке",
         });
@@ -120,6 +122,8 @@ export function useInactiveFollowUp({
 
       const result = await processInactiveFollowUp({followUps});
       const sentCount = Array.isArray(result.sent) ? result.sent.length : 0;
+      const scheduledCount = Array.isArray(result.scheduled) ? result.scheduled.length : 0;
+      const duplicateCount = Number(result.duplicateCount || 0);
       const failedCount = Array.isArray(result.failed) ? result.failed.length : 0;
 
       if (sentCount > 0) {
@@ -127,6 +131,10 @@ export function useInactiveFollowUp({
           title: "Follow-up отправлены",
           message: `Успешно: ${sentCount}${failedCount ? ` · ошибок: ${failedCount}` : ""}`,
         });
+      } else if (scheduledCount > 0) {
+        pushNotification({title: "Сообщения поставлены в очередь", message: `${scheduledCount} · ошибок: ${failedCount}`});
+      } else if (duplicateCount > 0 && failedCount === 0) {
+        if (!silent) pushNotification({title: "Повторная отправка не нужна", message: `Уже в очереди или обработаны: ${duplicateCount}`});
       } else if (failedCount > 0) {
         pushNotification({
           title: "Follow-up не отправились",
@@ -157,23 +165,10 @@ export function useInactiveFollowUp({
   ]);
 
   const runPreview = useCallback(async () => {
-    if (!authSession) {
-      const due = buildLocalDue();
-      setLocalDue(due);
-      return due;
-    }
-
-    try {
-      const result = await previewInactiveFollowUp();
-      const due = Array.isArray(result?.due) ? result.due : [];
-      setLocalDue(due);
-      return due;
-    } catch {
-      const due = buildLocalDue();
-      setLocalDue(due);
-      return due;
-    }
-  }, [authSession, buildLocalDue]);
+    const due = isSmsChannelEnabled(appSettings) && appSettings.inactiveFollowUpEnabled ? buildLocalDue() : [];
+    setLocalDue(due);
+    return due;
+  }, [appSettings, buildLocalDue]);
 
   useEffect(() => {
     if (
@@ -215,7 +210,7 @@ export function useInactiveFollowUp({
       Number(appSettings.inactiveFollowUpAutoProcessMinutes) || 60,
     );
     const timer = window.setInterval(() => {
-      runProcess();
+      runProcess({silent: true});
     }, intervalMinutes * 60 * 1000);
 
     return () => window.clearInterval(timer);

@@ -10,6 +10,8 @@ import {
   PERMISSIONS,
   canPerform,
   canViewPage,
+  dailyTasksForUser,
+  resolveLegacyOperationsPage,
   getDefaultPageForUser,
   hasPermission,
 } from "../utils/permissions.js";
@@ -114,7 +116,10 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
     );
   }
 
-  switch (activePage) {
+  // Old owner bookmarks and historical notifications must not mount the retired
+  // planner (which used to run a database-writing legacy upgrade on entry).
+  const page = resolveLegacyOperationsPage(activePage, user);
+  switch (page) {
     case "more":
       return <PageSuspense><MorePage user={user} waitlistEntries={props.waitlistEntries} onNavigate={props.setActivePage}/></PageSuspense>;
     case "today":
@@ -131,7 +136,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             employees={props.activeEmployees}
             completedVisits={props.visits}
             supplies={props.supplies}
-            tasks={props.tasks}
+            tasks={dailyTasksForUser(props.tasks, user)}
             visits={props.paymentRows}
             onAddTask={props.openCreateTask}
             onAddVisit={props.openCreateCalendarEntry}
@@ -235,7 +240,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
               appSettings: props.appSettings,
               onAddVisit: props.openCreateCalendarEntry,
               onOpenAppointment: canViewPage("calendar",user)?props.openClientAppointment:undefined,
-              onMessageClient: props.openClientMessageTemplates,
+              onMessageClient: hasPermission(user, PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? props.openClientMessageTemplates : undefined,
               onEditClient: canPerform("manage", "client", null, user) ? props.openEditClient : null,
               onUpdateClientNote: canPerform("manage", "client", null, user) ? props.updateClientNote : null,
             }}
@@ -279,7 +284,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             onOpenAppointment={canViewPage("calendar",user)?props.openClientAppointment:undefined}
             onAlertFocusHandled={props.clearAlertFocus}
             appSettings={props.appSettings}
-            onMessageClient={props.openClientMessageTemplates}
+            onMessageClient={hasPermission(user, PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? props.openClientMessageTemplates : undefined}
             onEditClient={canManageClients ? props.openEditClient : null}
             onUpdateClientNote={canManageClients ? props.updateClientNote : null}
             onDeleteClient={canDeleteClients ? props.requestDeleteClient : null}
@@ -384,22 +389,17 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
       return (
         <PageSuspense>
           <MessageTemplatesPage
-            key={props.preferredMessageClientId || "templates"}
             appSettings={props.appSettings}
-            bulkSms={props.bulkSms}
             calendarEntries={props.calendarEntries}
             clients={props.clientProfiles}
             employees={props.employees}
             masters={props.masters}
-            preferredClientId={props.preferredMessageClientId}
             setMessageTemplates={props.setMessageTemplates}
             templates={props.messageTemplates}
             services={props.serviceCatalog}
             onAdd={props.openCreateMessageTemplate}
-            onClearPreferredClient={props.clearPreferredMessageClientId}
             onDelete={props.requestDeleteMessageTemplate}
             onEdit={props.openEditMessageTemplate}
-            onMessageSent={props.logClientMessage}
             onNotify={props.pushNotification}
           />
         </PageSuspense>
@@ -449,7 +449,6 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             onTransferChecklistItem={props.transferChecklistItemToDate}
             onMoveTaskTemplateToArea={props.moveTaskTemplateToArea}
             onRenameTaskArea={props.renameTaskArea}
-            onInitializeAcquisitionPlan={props.initializeAcquisitionPlan}
             onRemoveWaitlistEntry={props.removeWaitlistEntry}
             onRestoreWaitlistEntry={props.restoreWaitlistEntry}
             serviceCatalog={props.serviceCatalog}
@@ -504,13 +503,6 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
           <SettingsPage
             authUser={user}
             employees={props.employees}
-            cloudConflict={props.cloudConflict}
-            cloudEnabled={props.cloudEnabled}
-            cloudHydrated={props.cloudHydrated}
-            cloudLoadError={props.cloudLoadError}
-            cloudSyncing={props.cloudSyncing}
-            lastCloudSyncAt={props.lastCloudSyncAt}
-            lastCloudSyncError={props.lastCloudSyncError}
             settings={props.appSettings}
             sharedSettingsLoadRevision={props.sharedSettingsLoadRevision}
             reviewRequests={props.reviewRequests}
@@ -518,13 +510,9 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             smsReminders={props.smsReminders}
             telegramDigest={props.telegramDigest}
             pushNotification={props.pushNotification}
-            onApplyRemoteSnapshot={props.handleApplyRemoteSnapshot}
-            onForceCloudSave={props.handleForceCloudSave}
-            onOverwriteRemoteSnapshot={props.handleOverwriteRemoteSnapshot}
             onSubmit={props.handleSettingsSubmit}
             onReset={props.resetSettings}
             onExportData={props.exportDataBackup}
-            onImportData={props.importDataBackup}
           />
         </PageSuspense>
       );

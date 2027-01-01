@@ -111,7 +111,7 @@ const getClientTag = (entry, clientProfiles = []) => {
 
 const getAttentionSummaryText = (items) => {
   if (!items.length) return "";
-  const counts = {clients: 0, finance: 0, tasks: 0, visits: 0};
+  const counts = {clients: 0, finance: 0, tasks: 0, visits: 0, requests: 0, stock: 0, other: 0};
   items.forEach((item) => {
     if (item.type === "unclosed_visit" || item.action === "calendar") {
       counts.visits += 1;
@@ -119,8 +119,14 @@ const getAttentionSummaryText = (items) => {
       counts.clients += 1;
     } else if (item.type === "finance" || item.action === "payments") {
       counts.finance += 1;
-    } else {
+    } else if (item.action === "requests") {
+      counts.requests += 1;
+    } else if (item.action === "inventory") {
+      counts.stock += 1;
+    } else if (item.type === "task" || item.action === "operations") {
       counts.tasks += 1;
+    } else {
+      counts.other += 1;
     }
   });
 
@@ -141,6 +147,12 @@ const getAttentionSummaryText = (items) => {
     const t = counts.tasks;
     parts.push(`${t} ${t === 1 ? "задача" : t < 5 ? "задачи" : "задач"}`);
   }
+  if (counts.requests > 0) {
+    const r = counts.requests;
+    parts.push(`${r} ${r === 1 ? "заявка" : r < 5 ? "заявки" : "заявок"}`);
+  }
+  if (counts.stock > 0) parts.push(`Склад: ${counts.stock}`);
+  if (counts.other > 0) parts.push(`Прочие: ${counts.other}`);
 
   return parts.length ? parts.join(" • ") : `${items.length} вопросов`;
 };

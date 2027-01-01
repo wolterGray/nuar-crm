@@ -154,6 +154,7 @@ function ClientSearchDialog({
                 </span>
                 <AppIcon name="chevronRight" size="sm" />
               </Button>
+              {onMessageClient && (
               <IconButton
                 className="client-search-message"
                 icon="message"
@@ -162,6 +163,7 @@ function ClientSearchDialog({
                 variant="secondary"
                 onClick={() => onMessageClient?.(client)}>
               </IconButton>
+              )}
             </li>
           ))}
         </ul>

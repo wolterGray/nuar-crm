@@ -239,7 +239,8 @@ describe("priceListGenerator (Table Architecture)", () => {
     it("respects custom address override from appSettings", () => {
       const withAppSettings = preparePriceListData(mockServices, {
         studioAddress: "ul. Marszałkowska 10, Warszawa",
-        ownerNotifyPhone: "+48 500 000 000",
+        studioPhone: "+48 500 000 000",
+        ownerNotifyPhone: "+48 111 111 111",
       });
       expect(withAppSettings.labels.address).toBe("ul. Marszałkowska 10, Warszawa");
       expect(withAppSettings.labels.phone).toBe("+48 500 000 000");
