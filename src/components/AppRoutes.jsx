@@ -359,6 +359,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
         <PageSuspense>
           <EmployeesPage
             calendarEntries={privateCalendarEntries}
+            clientProfiles={props.clientProfiles}
             completedVisits={props.visits}
             employees={props.employeeStats}
             getDailyPayrollReport={props.getDailyPayrollReport}
@@ -383,6 +384,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
       return (
         <PageSuspense>
           <MessageTemplatesPage
+            key={props.preferredMessageClientId || "templates"}
             appSettings={props.appSettings}
             bulkSms={props.bulkSms}
             calendarEntries={props.calendarEntries}
@@ -392,6 +394,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
             preferredClientId={props.preferredMessageClientId}
             setMessageTemplates={props.setMessageTemplates}
             templates={props.messageTemplates}
+            services={props.serviceCatalog}
             onAdd={props.openCreateMessageTemplate}
             onClearPreferredClient={props.clearPreferredMessageClientId}
             onDelete={props.requestDeleteMessageTemplate}
@@ -478,7 +481,7 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
           <StatisticsPage
             authUser={user}
             canViewSalonStats={hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
-            visits={props.paymentRows}
+            visits={props.visits}
             calendarEntries={privateCalendarEntries}
             certificates={props.certificates}
             clientPackages={props.clientPackages}
@@ -531,8 +534,11 @@ function AppRouteContent({activePage, authUser = null, ...props}) {
         return (
           <PageSuspense>
             <StatisticsPage
-              visits={props.paymentRows}
-              calendarEntries={props.calendarEntries}
+              authUser={user}
+              canViewSalonStats={hasPermission(user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
+              visits={props.visits}
+              calendarEntries={privateCalendarEntries}
+              certificates={props.certificates}
               clientPackages={props.clientPackages}
               clients={props.clientProfiles}
               employees={props.employees}

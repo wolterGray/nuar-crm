@@ -421,7 +421,8 @@ export const buildFinanceStats = ({
   master = "",
   now = new Date(),
 }) => {
-  const safeVisits = visits.map(safeVisit);
+  const safeVisits = visits.filter((visit) => visit?.recordType !== "package_sale" &&
+    !(typeof visit?.id === "string" && visit.id.startsWith("calendar-")) && visit?.restricted !== true).map(safeVisit);
   const safeCalendarEntries = calendarEntries.map(safeVisit);
   const safeClientPackages = clientPackages.map(safePackage);
   const safeCertificates = certificates.map(safeCertificate);
@@ -518,7 +519,7 @@ export const buildFinanceStats = ({
   );
   const payoutEstimates = completedAppointments.map((visit) => getVisitPayoutEstimate(visit, employees));
   // Server-confirmed pending payroll is a cost, not a received payment.
-  const settledCalendarIds = new Set(safeVisits.map((visit) => visit.calendarEntryId ?? visit.payload?.calendarEntryId)
+  const settledCalendarIds = new Set(safeVisits.filter((visit) => isCompletedVisit(visit, now) && visit.recordType !== "operation").map((visit) => visit.calendarEntryId ?? visit.payload?.calendarEntryId)
     .filter((id) => id != null).map(String));
   const pendingEarningIds = new Set();
   const pendingEmployeePayouts = safeCalendarEntries
@@ -572,22 +573,66 @@ export const buildFinanceStats = ({
     (sum, visit) => sum + getVisitExtraAmount(visit),
     0,
   );
-  const forecastVisits = safeCalendarEntries.filter((visit) => {
-    return (
-      visit.kind === "visit" &&
-      !isCancelledVisit(visit) &&
-      isFutureVisit(visit, now) &&
-      isVisitInPeriod(visit, startDate, endDate) &&
-      (!master || visit.master === master)
-    );
-  });
-  const forecastRevenue = forecastVisits.reduce((sum, visit) => {
-    if (isPackageVisit(visit) || isCertificateVisit(visit) || isBarterVisit(visit)) {
-      return sum + getVisitTipAmount(visit) + getVisitExtraAmount(visit);
+  // An open calendar booking is not a payment or confirmed attendance. Use the
+  // appointment's end, not just its start; classify using the studio's timezone.
+  const warsawNow = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(now);
+  const [studioDay, studioTime] = warsawNow.split(" ");
+  const [hour, minute] = studioTime.split(":").map(Number);
+  const studioMinutes = hour * 60 + minute;
+  const activeStatuses = new Set(["scheduled", "confirmed", "planned", "booked", ""]);
+  const seenCalendarIds = new Set();
+  const forecastVisits = [];
+  const unsettledVisits = [];
+  const unclassifiedVisits = [];
+  const projectedAmount = (entry) => {
+    // Prepaid assets, barter and uncertain partial redemptions cannot be counted
+    // as new cash until the actual visit is settled.
+    if (isPackageVisit(entry) || isCertificateVisit(entry) || isBarterVisit(entry) ||
+      entry.certificateUsageId || Number(entry.certificateAmountUsed) > 0) return 0;
+    return getVisitStandardDiscountedAmount(entry);
+  };
+  for (const entry of safeCalendarEntries) {
+    if (entry.kind !== "visit" || entry.restricted === true || entry.visitId ||
+      settledCalendarIds.has(String(entry.id)) || !isVisitInPeriod(entry, startDate, endDate) ||
+      (master && entry.master !== master) || isCancelledVisit(entry)) continue;
+    const id = entry.id == null ? null : String(entry.id);
+    if (id && seenCalendarIds.has(id)) continue;
+    if (id) seenCalendarIds.add(id);
+    if (entry.status === "completed") {
+      // A completed calendar record without its journal payment is an exception.
+      unsettledVisits.push(entry);
+      continue;
     }
+    if (!activeStatuses.has(String(entry.status ?? "").toLowerCase())) continue;
+    const day = formatAppDate(entry.date, "yyyy-MM-dd");
+    const time = String(entry.time ?? "");
+    const duration = Number(entry.duration ?? entry.durationMinutes);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !day) {
+      unclassifiedVisits.push(entry);
+      continue;
+    }
+    const [h, m] = time.split(":").map(Number);
+    const startMinutes = h * 60 + m;
+    const hasDuration = Number.isFinite(duration) && duration > 0 && duration <= 1440;
+    if (day > studioDay || (day === studioDay && startMinutes > studioMinutes)) {
+      forecastVisits.push(entry);
+    } else if (hasDuration) {
+      const endDay = new Date(Date.parse(day + "T00:00:00Z") + Math.floor((startMinutes + duration) / 1440) * 86400000).toISOString().slice(0, 10);
+      const endMinutes = (startMinutes + duration) % 1440;
+      if (endDay < studioDay || (endDay === studioDay && endMinutes <= studioMinutes)) unsettledVisits.push(entry);
+      else forecastVisits.push(entry); // includes visits currently in progress
+    } else if (day < studioDay) {
+      unsettledVisits.push(entry);
+    } else {
+      unclassifiedVisits.push(entry);
+    }
+  }
+  const forecastRevenue = forecastVisits.reduce((sum, entry) => sum + projectedAmount(entry), 0);
+  const unsettledRevenue = unsettledVisits.reduce((sum, entry) => sum + projectedAmount(entry), 0);
 
-    return sum + getVisitDiscountedAmount(visit) + getVisitTipAmount(visit) + getVisitExtraAmount(visit);
-  }, 0);
   const paymentsByMethod = {
     cash: 0,
     card: 0,
@@ -732,6 +777,9 @@ export const buildFinanceStats = ({
     financialOperations,
     forecastRevenue,
     forecastVisits,
+    unsettledVisits,
+    unsettledRevenue,
+    unclassifiedVisits,
     grossRevenue,
     netProfit,
     operationsIncome,

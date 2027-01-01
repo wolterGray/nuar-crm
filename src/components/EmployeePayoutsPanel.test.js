@@ -31,3 +31,15 @@ describe("compact payroll ledger row", () => {
     expect(render({disabled: true})).toContain('disabled=""');
   });
 });
+
+
+it("uses the exact linked current name for pending earnings without changing amounts or guessing names", () => {
+  const pending={...earning,settlementPending:true,visit:{payload:{...earning.visit.payload,clientId:9,client:"Old guest"}}};
+  const profiles=[{id:9,name:"Current client"},{id:10,name:"Old guest"}];
+  const html=render({earning:pending,clientProfiles:profiles});
+  expect(html).toContain("Current client");
+  expect(html).not.toContain("Old guest");
+  expect(html).toContain("112");
+  expect(render({earning:{...pending,visit:{payload:{...pending.visit.payload,clientId:99}}},clientProfiles:profiles})).toContain("Old guest");
+  expect(render({earning:{...pending,visit:{payload:{...pending.visit.payload,clientId:undefined}}},clientProfiles:profiles})).not.toContain("Current client");
+});

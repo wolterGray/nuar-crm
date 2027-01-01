@@ -10,6 +10,7 @@ import {
   fetchEmployeePayouts,
 } from "../api/employeePayouts.js";
 import {formatMoney} from "../utils/formatters.jsx";
+import {findClientById} from "../utils/clientLinks.js";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 import {AppIcon, Button, Checkbox, EmptyState, Input} from "./ui/index.js";
 import styles from "./EmployeePayoutsPanel.module.css";
@@ -74,7 +75,7 @@ const formatDateTime = (earning) => {
   return [date, time].filter(Boolean).join(" ");
 };
 
-const getVisitLabel = (earning) => {
+const getVisitLabel = (earning, clientProfiles = []) => {
   if (earning?.clientPackage) {
     const packageItem = earning.clientPackage;
     const payload = packageItem.payload && typeof packageItem.payload === "object" ? packageItem.payload : {};
@@ -89,7 +90,7 @@ const getVisitLabel = (earning) => {
   const visit = earning?.visit ?? {};
   const payload = visit.payload && typeof visit.payload === "object" ? visit.payload : visit;
   return {
-    client: payload.client || visit.client?.name || "Клиент",
+    client: (earning.settlementPending && payload.clientId ? findClientById(clientProfiles, payload.clientId)?.name : null) || payload.client || visit.client?.name || "Клиент",
     service: (payload.service || visit.service?.name || "Услуга") + (earning.settlementPending ? " · Оплата не закрыта" : ""),
   };
 };
@@ -153,8 +154,8 @@ function EmployeeSummaryCard({loading = false, row, selected, onOpen}) {
   );
 }
 
-export function EarningRow({earning, checked, disabled = false, onToggle, paidView = false}) {
-  const {client, service} = getVisitLabel(earning);
+export function EarningRow({earning, checked, clientProfiles = [], disabled = false, onToggle, paidView = false}) {
+  const {client, service} = getVisitLabel(earning, clientProfiles);
   const paid = Boolean(earning.payoutId);
   const selectable = !paid && !disabled && !paidView;
   const date = formatDateTime(earning);
@@ -284,7 +285,7 @@ function PayoutHistory({disabled = false, onCancel, onClear, onOpen, onRemove, p
   );
 }
 
-function PayoutDetail({payout, onClose}) {
+function PayoutDetail({payout, onClose, clientProfiles = []}) {
   if (!payout) {
     return null;
   }
@@ -303,7 +304,7 @@ function PayoutDetail({payout, onClose}) {
         </div>
         <div className="employee-payout-modal-list">
           {(payout.earnings ?? []).map((earning) => {
-            const {client, service} = getVisitLabel(earning);
+            const {client, service} = getVisitLabel(earning, clientProfiles);
             return (
               <article className="employee-payout-modal-row" key={earning.id}>
                 <strong>{formatDateTime(earning)} · {service}</strong>
@@ -320,7 +321,7 @@ function PayoutDetail({payout, onClose}) {
   );
 }
 
-function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenPayments}) {
+function EmployeePayoutsPanel({clientProfiles = [], financialQualityReport, pushNotification, onOpenPayments}) {
   const [mode, setMode] = useState("thisWeek");
   const [customRange, setCustomRange] = useState({endDate: "", startDate: ""});
   const [earningStatus, setEarningStatus] = useState("unpaid");
@@ -616,7 +617,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
                 <div className={styles.earningTable} role="table" aria-label={earningStatus === "paid" ? "Выплаченные начисления" : "Начисления к выплате"}>
                   <EarningTableHead paidView={earningStatus === "paid"} />
                   {visibleEarnings.map((earning) => (
-                    <EarningRow checked={selectedIds.has(earning.id)} disabled={!selectable} earning={earning} key={earning.id} paidView={earningStatus === "paid"}
+                    <EarningRow clientProfiles={clientProfiles} checked={selectedIds.has(earning.id)} disabled={!selectable} earning={earning} key={earning.id} paidView={earningStatus === "paid"}
                       onToggle={(id, checked) => setSelectedIds((current) => {const next = new Set(current); if (checked) next.add(id); else next.delete(id); return next;})} />
                   ))}
                 </div>
@@ -628,7 +629,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
         <EmptyState description="Завершите первый визит, чтобы увидеть задолженность по сотрудникам." icon="wallet" title="Расчётов пока нет" />
       )}
 
-      <PayoutDetail payout={payoutDetail} onClose={() => setPayoutDetail(null)} />
+      <PayoutDetail clientProfiles={clientProfiles} payout={payoutDetail} onClose={() => setPayoutDetail(null)} />
       <ConfirmDialog
         open={Boolean(historyConfirm)}
         title={historyConfirm?.type === "clear" ? "Очистить историю выплат?" : "Удалить выплату из истории?"}
@@ -655,7 +656,7 @@ function EmployeePayoutsPanel({financialQualityReport, pushNotification, onOpenP
             ? [
                 `${payoutConfirmEarnings.length} начислений к выплате.`,
                 ...payoutConfirmEarnings.slice(0, 3).map((earning) => {
-                  const {client, service} = getVisitLabel(earning);
+                  const {client, service} = getVisitLabel(earning, clientProfiles);
                   return `${service} · ${client} · ${formatMoney(earning.amount)}`;
                 }),
                 payoutConfirmEarnings.length > 3 ? `Ещё ${payoutConfirmEarnings.length - 3}` : "",

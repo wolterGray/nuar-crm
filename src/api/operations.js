@@ -48,6 +48,9 @@ const request = async (path, {body, idempotent = false, label, method = "GET", u
 export const fetchOperationsState = () =>
   request("/api/operations-state", {label: "Operations state"});
 
+export const fetchMessageTemplates = () =>
+  request("/api/message-templates", {label: "Message templates"});
+
 export const createMessageTemplate = (template) =>
   request("/api/message-templates", {
     body: template,

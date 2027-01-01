@@ -50,7 +50,7 @@ export function useCalendarActions({
   setCertificates,
   setEditingCalendarEntry,
   setEditingJournalVisit,
-  setPreferredMessageClientId,
+  setQuickClientMessage,
   setVisits,
   visits,
 }) {
@@ -865,21 +865,16 @@ export function useCalendarActions({
     (entry) => {
       const client = entry.clientId ? findClientById(clientProfiles,entry.clientId) : findClientByName(clientProfiles,entry.client);
 
-      if (!client) {
-        return;
-      }
-
-      setPreferredMessageClientId(String(client.id));
-      setActivePage("templates");
+      if (!client || entry.restricted || entry.kind !== "visit" || entry.id == null) return;
+      setQuickClientMessage({clientId:String(client.id),appointmentId:String(entry.id)});
       setClientAlertsOpen(false);
       setActiveClientAlertId(null);
     },
     [
       clientProfiles,
       setActiveClientAlertId,
-      setActivePage,
       setClientAlertsOpen,
-      setPreferredMessageClientId,
+      setQuickClientMessage,
     ],
   );
 

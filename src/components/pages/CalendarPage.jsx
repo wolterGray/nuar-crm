@@ -1767,7 +1767,7 @@ return (
             onDelete(viewedClientEntry);
             setViewedClientEntry(null);
           }}
-          onRemind={() => onRemind(viewedClientEntry)}
+          onRemind={() => {onRemind(viewedClientEntry);setViewedClientEntry(null);}}
           now={now}
         />
       )}

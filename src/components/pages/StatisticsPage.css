@@ -162,14 +162,18 @@
   }
 
   .statistics-page-mobile .statistics-mobile-periods {
-    gap: 8px !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px !important;
   }
 
   .statistics-page-mobile .statistics-mobile-periods button {
     min-width: 0 !important;
     height: 38px !important;
     min-height: 38px !important;
-    padding-inline: 10px !important;
+    padding-inline: 5px !important;
+    white-space: normal;
+    line-height: 1.15;
+    text-align: center;
     color: var(--stat-muted) !important;
     background: var(--stat-field) !important;
     border: 1px solid var(--stat-border) !important;

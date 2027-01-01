@@ -1,4 +1,6 @@
 import {describe, expect, it} from "vitest";
+import {buildPaymentRows} from "./paymentRows.js";
+import {buildOperatingResultRows} from "./financeReport.js";
 import {
   buildFinanceStats,
   getVisitReceivedAmount,
@@ -517,4 +519,57 @@ it("pending server payroll is a cost without receipt and is replaced by settled 
   expect(settled.employeePayouts).toBe(80);
   expect(settled.pendingEmployeePayouts).toBe(0);
   expect(settled.netProfit).toBe(40);
+});
+
+
+it("reconciles the real journal projection: no synthetic package double counting, pending earning still counted", () => {
+  const open = {id: 44, kind: "visit", status: "scheduled", date: "2026-06-14", time: "12:00", duration: 60, amount: 200, master: "Max", pendingEmployeeEarnings: [{id: 17, employeeId: 1, amount: "80"}]};
+  const packages = [{id: 2, purchaseDate: "2026-06-14", master: "Max", price: 600, payment: "Карта", recordedEmployeePayout: 240}];
+  const visits = [completedVisit({id: 5, date: "2026-06-14", amount: 300, employeeEarnings: [{id: 18, amount: "120"}]})];
+  const now = new Date("2026-06-15T10:00:00Z");
+  const raw = buildStats({calendarEntries: [open], visits, clientPackages: packages, now});
+  const projected = buildStats({calendarEntries: [open], visits: buildPaymentRows([open], visits, packages, now), clientPackages: packages, now});
+  for (const stats of [raw, projected]) {
+    expect(stats.completedAppointments).toHaveLength(1);
+    expect(stats.receivedRevenue).toBe(900);
+    expect(stats.employeePayouts).toBe(440);
+    expect(stats.pendingEmployeePayouts).toBe(80);
+    expect(stats.unsettledRevenue).toBe(200);
+    expect(stats.netProfit).toBe(460);
+    expect(buildOperatingResultRows(stats).reduce((sum, [,amount]) => sum + amount, 0)).toBe(stats.netProfit);
+  }
+});
+
+it("separates Warsaw open, elapsed and fulfilled appointments without inventing receipts", () => {
+  const base = {kind: "visit", status: "scheduled", date: "2026-06-15", time: "12:00", duration: 60, master: "Max", amount: 200};
+  // 12:30 in Warsaw, 10:30 UTC. A session crossing now is not yet elapsed.
+  const entries = [
+    {...base,id:1}, {...base,id:2,time:"11:00",discount:10},
+    {...base,id:3,time:"14:00",discount:20,paidAmount:0},
+    {...base,id:4,time:"14:00",status:"cancelled"},
+    {...base,id:5,time:"14:00",kind:"reservation"},
+    {...base,id:6,time:"14:00",status:"pending"},
+    {...base,id:7,time:"14:00",payment:"Пакет"},
+    {...base,id:8,time:"14:00",certificateUsageId:3},
+    {...base,id:9,time:"14:00",visitId:99},
+    {...base,id:10,time:"14:00",restricted:true},
+    {...base,id:11,time:"bad"},
+    {...base,id:12,time:"14:00",status:"completed"},
+    {...base,id:3,time:"14:00",discount:20},
+  ];
+  const stats = buildStats({calendarEntries:entries,now:new Date("2026-06-15T10:30:00Z")});
+  expect(stats.receivedRevenue).toBe(0);
+  expect(stats.netProfit).toBe(0);
+  expect(stats.forecastVisits.map(v=>v.id)).toEqual([1,3,7,8]);
+  expect(stats.forecastRevenue).toBe(360);
+  expect(stats.unsettledVisits.map(v=>v.id)).toEqual([2,12]);
+  expect(stats.unsettledRevenue).toBe(380);
+  expect(stats.unclassifiedVisits.map(v=>v.id)).toEqual([11]);
+});
+
+it("never counts a completed synthetic calendar row as a receipt without a journal record", () => {
+  const entry = {id:4,kind:"visit",status:"completed",date:"2026-06-14",time:"12:00",duration:60,amount:200,master:"Max"};
+  const stats = buildStats({calendarEntries:[entry],visits:buildPaymentRows([entry],[],[])});
+  expect(stats.receivedRevenue).toBe(0);
+  expect(stats.unsettledVisits).toHaveLength(1);
 });

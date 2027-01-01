@@ -45,6 +45,11 @@ const earningFields = (earning, {canSeeClientName = false, includeSource = true}
         client: canSeeClientName
           ? text(source.client, source.clientName, sourceVisit.client?.name, sourceVisit.clientName, sourceVisit.client)
           : undefined,
+        // A pending accrual may refer to a renamed customer. Only authorized
+        // readers receive the explicit profile link; amounts remain untouched.
+        ...(canSeeClientName && !visit && calendarEntry && ["number", "string"].includes(typeof source.clientId) &&
+          Number.isSafeInteger(Number(source.clientId)) && Number(source.clientId) > 0
+          ? {clientId: Number(source.clientId)} : {}),
       },
     };
   }

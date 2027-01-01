@@ -94,6 +94,7 @@ function EmployeeCard({employee, onDelete, onEdit, openMenuId, setOpenMenuId}) {
 
 function EmployeesPage({
   calendarEntries = [],
+  clientProfiles = [],
   completedVisits = [],
   employees,
   onOpenPayments,
@@ -244,6 +245,7 @@ function EmployeesPage({
       ) : (
         <div className="employees-payroll-tab">
           <EmployeePayoutsPanel
+            clientProfiles={clientProfiles}
             financialQualityReport={financialQualityReport}
             pushNotification={pushNotification}
             onOpenPayments={onOpenPayments}
