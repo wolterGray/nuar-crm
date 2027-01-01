@@ -6,7 +6,8 @@ import {
 } from "../../utils/formatters.jsx";
 import {findClientById, findClientByName} from "../../utils/clientLinks.js";
 import {getTodayInput} from "../../utils/dateHelpers.js";
-import { getVisitTotal } from "../../utils/visits.jsx";
+import {buildClientPaymentSummary,getClientVisitReceipt} from "../../utils/clientPaymentSummary.js";
+import {getClientCommunicationHistory} from "../../utils/clientCommunicationHistory.js";
 import {buildClientAppointmentRecords, makeClientIdentityResolver, matchesLifecycleClient, summarizeClientLifecycle} from "../../utils/clientLifecycle.js";
 import { buildClientQualityReport } from "../../utils/clientQuality.js";
 import {compareReactivationPriority, latestRecordedContact} from "../../utils/clientReactivation.js";
@@ -71,11 +72,11 @@ function ClientsPage({
   clientPackages = [],
   certificates = [],
   communicationLog = [],
-  employees = [],
   inactiveClientDays,
   visits = [],
   onAddClient,
   onAddVisit,
+  onAddWaitlist,
   onOpenAppointment,
   onAlertFocusHandled,
   onDeleteClient,
@@ -118,8 +119,8 @@ function ClientsPage({
   }, [onAddVisit]);
 
   const handleAddToWaitlist = useCallback((client) => {
-    handleAddVisit(client);
-  }, [handleAddVisit]);
+    onAddWaitlist?.({clientId:client.id,clientName:client.name});
+  }, [onAddWaitlist]);
 
   const handleRepeatVisit = useCallback((client, appointment) => {
     onAddVisit?.({
@@ -166,10 +167,9 @@ function ClientsPage({
             service: entry.service || journalVisit?.service || "Услуга не указана",
             master: record.master || "—",
             payment: journalVisit?.payment || entry.payment || "—",
-            total: journalVisit && record.status === "completed" ? getVisitTotal(journalVisit, employees) : null,
+            total: journalVisit && record.status === "completed" ? getClientVisitReceipt(journalVisit) : null,
             status: statuses[record.status],
             repeatDefaults: {
-              amount: entry.amount || journalVisit?.amount || "",
               duration: entry.duration || journalVisit?.duration || 60,
               master: record.master || "",
               payment: "Не указано",
@@ -188,19 +188,9 @@ function ClientsPage({
           clients,
           client,
         );
-        const totalIncome =
-          clientVisits.reduce(
-            (sum, visit) => sum + getVisitTotal(visit, employees),
-            0,
-          ) +
-          clientOperations.reduce(
-            (sum, visit) => sum + getVisitTotal(visit, employees),
-            0,
-          ) +
-          packages.reduce(
-            (sum, packageItem) => sum + (Number(packageItem.price) || 0),
-            0,
-          );
+        const {totalIncome,averageCheck,paymentHistory} = buildClientPaymentSummary({
+          completedVisits:clientVisits, operations:clientOperations, packages,
+        });
         const packagesLeft = activePackages.reduce(
           (sum, packageItem) =>
             sum + (Number(packageItem.remainingVisits) || 0),
@@ -209,7 +199,6 @@ function ClientsPage({
         const lastVisit = lifecycle.last ? toDisplayDate(lifecycle.last.date) : "—";
         const daysAbsent = lifecycle.daysAbsent;
         const completedAppointments = appointments.filter((appointment) => appointment.status === "Окончен");
-        const averageCheck = completedAppointments.length > 0 ? Math.round(totalIncome / completedAppointments.length) : 0;
         const favoriteService = getFavoriteService(completedAppointments);
 
         // Debt calculation
@@ -240,6 +229,7 @@ function ClientsPage({
           appointments,
           totalIncome,
           averageCheck,
+          paymentHistory,
           favoriteService,
           packagesCount: activePackages.length,
           activePackages,
@@ -258,7 +248,7 @@ function ClientsPage({
           hasNote,
         };
       });
-  }, [calendarEntries, certificates, clientPackages, clients, communicationLog, employees, inactiveClientDays, visits]);
+  }, [calendarEntries, certificates, clientPackages, clients, communicationLog, inactiveClientDays, visits]);
 
   const clientQualityReport = useMemo(
     () => buildClientQualityReport(clientsData),
@@ -426,20 +416,20 @@ function ClientsPage({
     <ClientWorkspace
       client={displayedDrawerClient}
       key={displayedDrawerClient.id}
-      communicationLog={communicationLog}
+      communicationLog={getClientCommunicationHistory(communicationLog,clients,displayedDrawerClient.id)}
       formatAppointmentSummary={formatAppointmentSummary}
       formatMoney={formatMoney}
       getClientInitials={getClientInitials}
-      handleAddToWaitlist={(client) => {
-        handleDrawerAction(() => handleAddToWaitlist?.(client));
-      }}
-      handleRepeatVisit={!profileOnly || onAddVisit ? (client, appointment) => {
+      handleAddToWaitlist={onAddWaitlist ? (client) => {
+        handleDrawerAction(() => handleAddToWaitlist(client));
+      } : undefined}
+      handleRepeatVisit={onAddVisit ? (client, appointment) => {
         handleDrawerAction(() => handleRepeatVisit?.(client, appointment));
       } : undefined}
       isMobile={isMobile || profileOnly}
       backLabel={profileOnly ? profileBackLabel : undefined}
       onOpenAppointment={onOpenAppointment?(appointment)=>handleDrawerAction(()=>onOpenAppointment(appointment)):undefined}
-      onAddVisit={!profileOnly || onAddVisit ? (visitDefaults) => {
+      onAddVisit={onAddVisit ? (visitDefaults) => {
         handleDrawerAction(() => onAddVisit?.(visitDefaults));
       } : undefined}
       onClose={handleCloseDrawer}
@@ -538,7 +528,7 @@ function ClientsPage({
           clients={paginatedClients}
           formatMoney={formatMoney}
           getClientInitials={getClientInitials}
-          handleAddToWaitlist={handleAddToWaitlist}
+          handleAddToWaitlist={onAddVisit ? handleAddVisit : undefined}
           handleMessageClient={onMessageClient}
           inactiveClientDays={inactiveClientDays}
           indicatorCounts={indicatorCounts}

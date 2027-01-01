@@ -48,6 +48,13 @@ const validateDateRange = (startDate, endDate) => {
   }
 };
 
+const warsawDateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw',year:'numeric',month:'2-digit',day:'2-digit'});
+const timestampWarsawDate=(value)=>{
+  if(!value)return '';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'':warsawDateFormat.format(date);
+};
+
 const visitDate = (earning) => {
   if (earning?.clientPackage) {
     const payload = earning.clientPackage.payload && typeof earning.clientPackage.payload === 'object'
@@ -61,27 +68,11 @@ const visitDate = (earning) => {
     ? earning.visit.payload
     : {};
   if (payload.date) return normalizeDate(payload.date);
-  if (!earning?.visit?.scheduledAt) return '';
-  const date = new Date(earning.visit.scheduledAt);
-  if (Number.isNaN(date.getTime())) return '';
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
+  return timestampWarsawDate(earning?.visit?.scheduledAt);
 };
 
-const earningPayoutDate = (earning) => {
-  const rawDate = earning?.payout?.paidAt || earning?.payout?.createdAt;
-  if (!rawDate) return '';
-  const date = new Date(rawDate);
-  if (Number.isNaN(date.getTime())) return '';
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
-};
+const earningPayoutDate = (earning) =>
+  timestampWarsawDate(earning?.payout?.paidAt || earning?.payout?.createdAt);
 
 const dateInPeriod = (date, startDate, endDate) =>
   (!startDate && !endDate) || Boolean(date && (!startDate || date >= startDate) && (!endDate || date <= endDate));

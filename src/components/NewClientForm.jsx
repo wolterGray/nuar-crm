@@ -5,6 +5,7 @@ import {z} from "zod";
 import {FieldLabel} from "./HintIcon.jsx";
 import {resolveQuickMessageName} from "../utils/quickClientMessages.js";
 import {AppIcon, Button, Field, Input, Select, Textarea} from "./ui/index.js";
+import "./NewClientForm.css";
 import {CLIENT_SOURCES, getSourceOptions, UNKNOWN_SOURCE} from "../utils/acquisitionSources.js";
 import {findClientDuplicateCandidates} from "../utils/clientDuplicates.js";
 
@@ -153,96 +154,60 @@ function NewClientForm({canViewClientContacts = true, client, clients = [], empl
             ))}
           </div>
         ) : null}
-        <details className="client-message-name-options" open={Boolean(client?.messageName) || undefined}>
-          <summary>Обращение в сообщениях: {resolveQuickMessageName({name: duplicateDraft[0], messageName}) || "без имени"}</summary>
-          <Field label="Другое обращение (необязательно)">
-            <Input {...register("messageName")} placeholder={resolveQuickMessageName({name: duplicateDraft[0]}) || "Например: Анастасия"}/>
+        {showContactFields && (
+          <Field label="Телефон">
+            <Input {...register("phone")} type="tel" inputMode="tel" autoComplete="tel"
+              placeholder="+48 000 000 000"/>
           </Field>
-        </details>
-        {showContactFields ? (
-          <>
-            <Field label="Телефон">
-              <Input
-                {...register("phone")}
-                placeholder="+48 000 000 000"
-              />
-            </Field>
-            <Field error={errors.email?.message} label="Email">
-              <Input
-                {...register("email")}
-                aria-invalid={Boolean(errors.email)}
-                inputMode="email"
-                placeholder="client@example.com"
-              />
-            </Field>
-          </>
-        ) : null}
-        <Field label="Дата рождения">
-          <Input
-            {...register("birthday")}
-            type="date"
-          />
+        )}
+        <Field error={errors.source?.message} label="Первичный источник">
+          <Select {...register("source")} aria-invalid={Boolean(errors.source)}>
+            {getSourceOptions(CLIENT_SOURCES, client?.id ? client.source ?? "" : client?.source).map((source) => (
+              <option key={source} value={source}>{source || UNKNOWN_SOURCE}</option>
+            ))}
+          </Select>
         </Field>
-        {showContactFields ? (
-          <>
-            <Field label="Instagram">
-              <Input
-                {...register("instagram")}
-                placeholder="@username или ссылка на профиль"
-              />
-            </Field>
-            <Field label="Telegram">
-              <Input
-                {...register("telegram")}
-                placeholder="@username"
-              />
-            </Field>
-          </>
-        ) : null}
-        <div className="form-split">
-          <Field error={errors.source?.message} label="Первичный источник">
-            <Select {...register("source")} aria-invalid={Boolean(errors.source)}>
-              {getSourceOptions(CLIENT_SOURCES, client?.id ? client.source ?? "" : client?.source).map((source) => (
-                <option key={source} value={source}>{source || UNKNOWN_SOURCE}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field error={errors.preference?.message} label="Предпочтение">
-            <Select {...register("preference")} aria-invalid={Boolean(errors.preference)}>
-              {preferenceOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-        <div className="form-split">
-          <label>
-            <FieldLabel hint="Какой шаблон использовать в автоматических SMS">
-              Язык SMS
-            </FieldLabel>
-            <Select
-              {...register("messageLanguage")}
-              aria-invalid={Boolean(errors.messageLanguage)}
-            >
-              <option>Польский</option>
-              <option>Русский</option>
-              <option>Английский</option>
-              <option>Украинский</option>
-            </Select>
-            <FieldError message={errors.messageLanguage?.message} />
-          </label>
-        </div>
+        <label>
+          <FieldLabel hint="Какой шаблон использовать в автоматических SMS">Язык сообщений</FieldLabel>
+          <Select {...register("messageLanguage")} aria-invalid={Boolean(errors.messageLanguage)}>
+            <option>Польский</option>
+            <option>Русский</option>
+            <option>Английский</option>
+            <option>Украинский</option>
+          </Select>
+          <FieldError message={errors.messageLanguage?.message} />
+        </label>
         <Field label="Комментарий">
-          <Textarea
-            {...register("note")}
-            placeholder="Аллергии, противопоказания, пожелания"
-            rows="3"
-          />
+          <Textarea {...register("note")} placeholder="Аллергии, противопоказания, пожелания" rows="2"/>
         </Field>
+        <details className="client-form-optional" open={errors.email ? true : undefined}>
+          <summary>
+            <span>Дополнительные данные</span>
+            <small>Контакты, дата рождения, мастер и обращение</small>
+          </summary>
+          <div className="client-form-optional-fields">
+            {showContactFields && <Field error={errors.email?.message} label="Email">
+              <Input {...register("email")} aria-invalid={Boolean(errors.email)} type="email" inputMode="email" autoComplete="email" placeholder="client@example.com"/>
+            </Field>}
+            <Field label="Дата рождения">
+              <Input {...register("birthday")} type="date"/>
+            </Field>
+            {showContactFields && <>
+              <Field label="Instagram"><Input {...register("instagram")} placeholder="@username или ссылка на профиль"/></Field>
+              <Field label="Telegram"><Input {...register("telegram")} placeholder="@username"/></Field>
+            </>}
+            <Field error={errors.preference?.message} label="Предпочтительный мастер">
+              <Select {...register("preference")} aria-invalid={Boolean(errors.preference)}>
+                {preferenceOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+              </Select>
+            </Field>
+            <Field label={`Обращение в сообщениях: ${resolveQuickMessageName({name: duplicateDraft[0],messageName}) || "без имени"}`}>
+              <Input {...register("messageName")} placeholder={resolveQuickMessageName({name:duplicateDraft[0]}) || "Например: Анастасия"}/>
+            </Field>
+          </div>
+        </details>
         <Button
-          className="crm-primary-action"
+          className="crm-primary-action client-form-submit"
           disabled={!isValid || isSubmitting || Boolean(blockingDuplicate)}
           size="lg"
           type="submit"

@@ -1,7 +1,8 @@
-/* Only the mobile workspace; preserve desktop and the client list. */
+/* Shared client workspace. Only the mobile portal rules are viewport-specific. */
 @media (max-width: 768px) {
   .crm-shell .client-drawer-backdrop:has(.nuar-client-profile) { z-index: 90; }
   .crm-shell .client-drawer-panel:has(.nuar-client-profile) { padding: 0; border: 0; }
+}
   .client-drawer-panel .nuar-client-profile {
     display: flex;
     flex-direction: column;
@@ -112,7 +113,6 @@
     .nuar-cp-appointment { grid-template-columns: 62px minmax(0,1fr) 44px; gap: 5px; }
     .nuar-client-profile .nuar-cp-footer button { font-size: 13px; }
   }
-}
 
 /* A profile opened from the journal stays above the mounted Visits page.
    Only this entry point uses an immediate, non-intercepting close. */
@@ -153,4 +153,186 @@
 .calendar-appointment-link:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
+}
+
+/* Compact client card: identity/contact/actions once, two main tabs, other
+   information revealed in-place. Existing profile return/portal rules remain. */
+  .nuar-client-profile-compact .nuar-cp-top {
+    flex:none;
+    padding: calc(var(--space-2) + env(safe-area-inset-top,0px)) var(--space-4) var(--space-2);
+  }
+  .nuar-client-profile-compact .nuar-cp-header {
+    grid-template-columns: 44px minmax(0,1fr) 44px;
+    min-height: 48px;
+    gap: 4px;
+    padding: 0;
+  }
+  .nuar-client-profile-compact .nuar-cp-header > button:first-child {margin-left:-8px;}
+  .nuar-client-profile-compact .nuar-cp-header > button:last-child {justify-self:end;}
+  .nuar-client-profile-compact .nuar-cp-identity {gap:4px;}
+  .nuar-client-profile-compact .nuar-cp-identity h2 {font-size:20px;line-height:1.2;}
+  .nuar-cp-contact-line {
+    min-height:44px;
+    display:flex;
+    align-items:center;
+    gap:6px;
+    margin-inline:40px 0;
+    color:var(--color-text-muted);
+    font-size:14px;
+    line-height:1.3;
+    min-width:0;
+  }
+  .nuar-cp-contact-line > a {
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    color:var(--color-text);
+    min-height:44px;
+    min-width:0;
+    text-decoration:none;
+    overflow-wrap:anywhere;
+  }
+  .nuar-cp-contact-line > a svg {flex:none;color:var(--color-text-muted);}
+  .nuar-cp-contact-line > button {
+    flex:0 0 44px;
+    width:44px;height:44px;min-width:44px;min-height:44px;
+    padding:0;border:0;background:transparent;box-shadow:none;
+  }
+  .nuar-cp-primary-actions {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:8px;
+    padding-top:2px;
+  }
+  .nuar-cp-primary-actions.has-secondary {grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);}
+  .nuar-client-profile-compact .nuar-cp-primary-actions > button {
+    min-height:44px;
+    width:100%;
+    min-width:0;
+    padding-inline:8px;
+    gap:5px;
+    font-size:14px;
+  }
+  .nuar-client-profile-compact .nuar-cp-primary-actions.has-secondary .nuar-cp-message {background:var(--color-field);color:var(--color-text);}
+  .nuar-client-profile-compact .nuar-cp-tabs {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap:0;
+  }
+  .nuar-client-profile-compact .nuar-cp-tabs button {min-height:42px;font-size:14px;}
+  .nuar-client-profile-compact .nuar-cp-body {
+    padding:0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom,0px));
+  }
+  .nuar-client-profile-compact .nuar-cp-summary {
+    padding:14px 0;
+    border-bottom:1px solid var(--color-border);
+  }
+  .nuar-client-profile-compact .nuar-cp-summary small {font-size:11px;line-height:1.25;}
+  .nuar-client-profile-compact .nuar-cp-summary strong {font-size:17px;}
+  .nuar-cp-visit-previews {border-bottom:1px solid var(--color-border);}
+  .nuar-cp-visit-preview {
+    display:grid;
+    gap:4px;
+    padding:10px 0;
+    min-width:0;
+  }
+  .nuar-cp-visit-preview + .nuar-cp-visit-preview {border-top:1px solid var(--color-border-soft);}
+  .nuar-cp-visit-preview h3 {
+    color:var(--color-text-muted);
+    font-weight:550;
+    font-size:12px;
+    line-height:1.35;
+  }
+  .nuar-cp-visit-preview-row {display:flex;align-items:center;gap:6px;min-width:0;}
+  .nuar-cp-visit-preview-row > .nuar-cp-overview-item {flex:1;min-width:0;}
+  .nuar-cp-visit-preview-link {
+    display:flex;
+    flex:1;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+    width:100%;
+    min-width:0;
+    min-height:44px;
+    color:var(--color-text);
+    text-align:left;
+    border:0;
+    background:transparent;
+    padding:0;
+  }
+  .nuar-cp-visit-preview-link > svg {flex:none;color:var(--color-text-muted);}
+  .nuar-cp-disclosure {
+    min-width:0;
+    border-bottom:1px solid var(--color-border-soft);
+  }
+  .nuar-cp-disclosure-trigger {
+    display:grid;
+    grid-template-columns: 20px minmax(0,1fr) 18px;
+    align-items:center;
+    gap:10px;
+    width:100%;
+    min-height:58px;
+    padding:9px 0;
+    background:transparent;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    color:var(--color-text);
+    text-align:left;
+  }
+  .nuar-cp-disclosure-icon,.nuar-cp-disclosure-chevron {color:var(--color-text-muted);justify-self:center;}
+  .nuar-cp-disclosure-copy {display:grid;gap:3px;min-width:0;}
+  .nuar-cp-disclosure-copy strong {font-size:15px;font-weight:650;line-height:1.2;overflow-wrap:anywhere;}
+  .nuar-cp-disclosure-copy small {
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;overflow-wrap:anywhere;
+    color:var(--color-text-muted);font-size:12px;line-height:1.35;white-space:pre-wrap;
+  }
+  .nuar-cp-disclosure-chevron {transition:transform 150ms ease;}
+  .nuar-cp-disclosure.is-open .nuar-cp-disclosure-chevron {transform:rotate(180deg);}
+  .nuar-cp-disclosure.is-open .nuar-cp-disclosure-copy small {display:none;}
+  .nuar-cp-disclosure-content {
+    padding:0 0 12px 30px;
+    min-width:0;
+    overflow-wrap:anywhere;
+  }
+  .nuar-cp-disclosure-content[hidden] {display:none!important;}
+  .nuar-cp-disclosure-content h3 {font-size:13px;font-weight:650;margin-bottom:6px;}
+  .nuar-cp-disclosure-content .nuar-cp-subheading {margin-top:12px;}
+  .nuar-cp-disclosure-content .nuar-cp-payment-row {min-height:48px;}
+  .nuar-client-profile-compact .nuar-cp-disclosure-content textarea {min-height:110px;margin-top:8px;}
+  .nuar-cp-disclosure-content .nuar-cp-row {grid-template-columns:minmax(0,.8fr) minmax(0,1fr);min-height:38px;}
+  .nuar-cp-disclosure-content .nuar-cp-finance-summary {padding:0;}
+  .nuar-client-profile-compact .nuar-cp-appointment {grid-template-columns:66px minmax(0,1fr);gap:8px;padding-block:10px;min-height:64px;}
+  .nuar-client-profile-compact .nuar-cp-appointment.has-repeat {grid-template-columns:66px minmax(0,1fr) 44px;}
+  @media(max-width:359px) {
+    .nuar-client-profile-compact .nuar-cp-identity h2 {font-size:18px;}
+    .nuar-client-profile-compact .nuar-cp-primary-actions > button {font-size:13px;padding-inline:5px;}
+    .nuar-client-profile-compact .nuar-cp-summary strong {font-size:15px;}
+    .nuar-cp-disclosure-content {padding-left:0;}
+    .nuar-client-profile-compact .nuar-cp-appointment {grid-template-columns:62px minmax(0,1fr);gap:5px;}
+    .nuar-client-profile-compact .nuar-cp-appointment.has-repeat {grid-template-columns:62px minmax(0,1fr) 44px;}
+  }
+  @media(prefers-reduced-motion:reduce) {
+    .nuar-cp-disclosure-chevron {transition:none;}
+  }
+
+
+/* Desktop preserves the existing overflow menu, not a second action toolbar. */
+.nuar-cp-primary-actions.has-more {grid-template-columns:minmax(0,1fr) 44px;}
+.nuar-cp-primary-actions.has-more.has-secondary {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;}
+.nuar-cp-primary-actions.only-more {grid-template-columns:44px;justify-content:end;}
+.nuar-cp-workspace-menu,.nuar-cp-workspace-menu > div {width:44px;height:44px;}
+.nuar-client-profile-compact .nuar-cp-workspace-menu button {
+  width:44px;height:44px;min-width:44px;min-height:44px;
+  opacity:1;border:0;background:var(--color-field);box-shadow:none;
+}
+@media(min-width:769px) {
+  .client-drawer-panel .nuar-client-profile-compact {background:var(--color-window);}
+  .nuar-client-profile-compact .nuar-cp-top {padding:16px 20px 10px;}
+  .nuar-client-profile-compact .nuar-cp-body {padding:0 20px 20px;}
+  .nuar-client-profile-compact .nuar-cp-tabs {padding-inline:20px;}
+  .nuar-client-profile-compact .nuar-cp-summary strong {font-size:19px;}
+  .nuar-client-profile-compact .nuar-cp-summary small {font-size:12px;}
+  .nuar-client-profile-compact .nuar-cp-disclosure-trigger {min-height:58px;}
+  .nuar-client-profile-compact .nuar-cp-disclosure-copy small {font-size:13px;}
 }

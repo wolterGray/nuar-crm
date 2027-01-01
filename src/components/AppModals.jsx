@@ -21,6 +21,10 @@ export default function AppModals({
   canManageEmployeeCompensation,
   canViewStandbyCompensation,
   canViewClientContacts,
+  appSettings,
+  waitlistEntries,
+  canManageAllCalendar,
+  calendarEmployeeId,
   employeeModalOpen,
   clientModalOpen,
   serviceModalOpen,
@@ -248,6 +252,10 @@ export default function AppModals({
         onClose={onCloseCalendarEntryModal}>
         {calendarEntryDefaults.manualCompletion && editingCalendarEntry ? <VisitCompletionForm canViewStandbyCompensation={canViewStandbyCompensation} entry={editingCalendarEntry} clients={clientProfiles} clientPackages={clientPackages} certificates={certificates} onSubmit={onCalendarEntrySubmit}/> : <CalendarEntryForm
           canViewStandbyCompensation={canViewStandbyCompensation}
+          appSettings={appSettings}
+          waitlistEntries={waitlistEntries}
+          canManageAllCalendar={canManageAllCalendar}
+          calendarEmployeeId={calendarEmployeeId}
           calendarEntries={calendarEntries}
           certificates={calendarEntryDefaults.waitlistEntryId ? certificates.filter((item) => [item.clientId, item.recipientId].some((id) => id != null && String(id) === String(calendarEntryDefaults.clientId))) : certificates}
           clientPackages={calendarEntryDefaults.waitlistEntryId ? clientPackages.filter((item) => item.clientId != null && String(item.clientId) === String(calendarEntryDefaults.clientId)) : clientPackages}

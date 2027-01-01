@@ -2244,6 +2244,10 @@ function App() {
       afterMain={
         <>
           <AppModals
+            appSettings={appSettings}
+            waitlistEntries={waitlistEntries}
+            canManageAllCalendar={hasPermission(authSession?.user, PERMISSIONS.CALENDAR_MANAGE_ALL)}
+            calendarEmployeeId={hasPermission(authSession?.user, PERMISSIONS.CALENDAR_MANAGE_ASSIGNED)?authSession?.user?.employeeId:null}
             canViewStandbyCompensation={hasPermission(authSession?.user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
             canViewClientContacts={hasPermission(authSession?.user, PERMISSIONS.CLIENTS_VIEW_CONTACTS)}
             canManageEmployeeCompensation={
