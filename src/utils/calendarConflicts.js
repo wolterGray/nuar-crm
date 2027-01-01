@@ -1,5 +1,6 @@
 import {getEmployeeShiftForDate, getEmployeeUnavailableReason} from "./employeeAvailability.js";
 import {getEntryMasters} from "./parallelVisits.js";
+import {getCalendarOccupiedInterval,isCalendarOccupyingEntry} from "./calendarOccupancy.js";
 
 const toCalendarMinutes = (time) => {
   const [hours, minutes] = String(time ?? "00:00").split(":").map(Number);
@@ -8,28 +9,16 @@ const toCalendarMinutes = (time) => {
 };
 
 export const getCalendarConflicts = (entry, calendarEntries, ignoredId = null) => {
-  const entryStart = toCalendarMinutes(entry.time);
-  const entryEnd = entryStart + Number(entry.duration);
-  const entryMasters = getEntryMasters(entry);
-
-  return calendarEntries.filter((item) => {
-    if (
-      item.id === ignoredId ||
-      ["completed", "cancelled", "no_show"].includes(item.status)
-    ) {
-      return false;
-    }
-
-    const itemStart = toCalendarMinutes(item.time);
-    const itemEnd = itemStart + Number(item.duration);
-    const itemMasters = getEntryMasters(item);
-
-    return (
-      item.date === entry.date &&
-      entryMasters.some((master) => itemMasters.includes(master)) &&
-      entryStart < itemEnd &&
-      itemStart < entryEnd
-    );
+  const interval = getCalendarOccupiedInterval(entry,60);
+  if (!interval || !isCalendarOccupyingEntry({...entry,kind:entry.kind??"visit"})) return [];
+  const masters = getEntryMasters(entry).map(name=>name.trim().toLocaleLowerCase("pl"));
+  return calendarEntries.filter(item => {
+    if (String(item.id)===String(ignoredId) || item.status==="completed" ||
+        !isCalendarOccupyingEntry({...item,kind:item.kind??"visit"})) return false;
+    const occupied = getCalendarOccupiedInterval(item,60);
+    return occupied && item.date===entry.date &&
+      getEntryMasters(item).some(name=>masters.includes(name.trim().toLocaleLowerCase("pl"))) &&
+      interval.start<occupied.end && occupied.start<interval.end;
   });
 };
 
@@ -51,8 +40,9 @@ export const getCalendarShiftWarning = (
         return unavailableReason;
       }
 
-      const entryStart = toCalendarMinutes(entry.time);
-      const entryEnd = entryStart + Number(entry.duration);
+      const interval = getCalendarOccupiedInterval(entry,60);
+      if (!interval) return "";
+      const {start:entryStart,end:entryEnd} = interval;
       const shift = getEmployeeShiftForDate(employee, entry.date, {
         end: appSettings.workdayEnd,
         start: appSettings.workdayStart,

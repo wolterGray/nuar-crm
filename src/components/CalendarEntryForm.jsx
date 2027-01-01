@@ -49,6 +49,7 @@ const calendarEntrySchema = z
     duration: z.coerce.number().min(15, "Минимум 15 минут"),
     master: z.string().min(1, "Выберите мастера"),
     secondaryMaster: z.string().optional(),
+    standbyCompensation: optionalMoneyField,
     title: z.string().optional(),
     serviceId: z.union([z.string(), z.number()]).optional(),
     amount: optionalMoneyField,
@@ -152,6 +153,7 @@ const calendarEntrySchema = z
   });
 
 function CalendarEntryForm({
+  canViewStandbyCompensation = false,
   initialEntry,
   calendarEntries,
   certificates = [],
@@ -223,7 +225,8 @@ function CalendarEntryForm({
       endTime: toTime(toMinutes(defaultTime) + Number(defaultDuration)),
       duration: String(defaultDuration),
       master: bookingInitialMaster(employees, defaultService, initialEntry?.master ?? selectedMaster),
-      secondaryMaster: initialEntry?.secondaryMaster ?? initialEntry?.parallelEmployees?.[1]?.name ?? "",
+      secondaryMaster: initialEntry?.secondMasterMode === "standby" ? "__standby__" : initialEntry?.secondaryMaster ?? initialEntry?.parallelEmployees?.[1]?.name ?? "",
+      standbyCompensation: initialEntry?.standbyCompensation ?? "",
       title: initialEntry?.title ?? "",
       serviceId: initialServiceValue,
       amount: initialEntry?.amount ?? selectedAmount ?? "",
@@ -350,12 +353,7 @@ function CalendarEntryForm({
       if (secondaryMaster) setFormValue("secondaryMaster","",{shouldValidate:false});
       return;
     }
-    // Require two distinct eligible masters; a sole second candidate can be prefilled.
-    if(master&&(!secondaryMaster||secondaryMaster===master)){
-      const remaining=eligibleMasters.filter(employee=>employee.name!==master);
-      const next=!initialEntry&&remaining.length===1?remaining[0].name:"";
-      if(next!==secondaryMaster)setFormValue("secondaryMaster",next,{shouldValidate:false});
-    }
+    if(master && secondaryMaster === master) setFormValue("secondaryMaster","",{shouldValidate:false});
   }, [eligibleMasters,initialEntry,isParallelVisit,master,secondaryMaster,setFormValue]);
 
   useEffect(() => {
@@ -670,9 +668,12 @@ function CalendarEntryForm({
         if(isParallelVisit){
           const savedSecondary=initialEntry?.secondaryMaster??initialEntry?.parallelEmployees?.[1]?.name??"";
           const retainedPair=retainedHistoricalService&&String(savedSecondary)===String(values.secondaryMaster)&&Boolean(savedSecondary)&&values.secondaryMaster!==values.master;
-          if(!retainedPair&&(!values.secondaryMaster||values.secondaryMaster===values.master||!eligibleMasters.some(employee=>employee.name===values.secondaryMaster))){
+          if(values.secondaryMaster !== "__standby__" && !retainedPair&&(!values.secondaryMaster||values.secondaryMaster===values.master||!eligibleMasters.some(employee=>employee.name===values.secondaryMaster))){
             setError("secondaryMaster",{type:"manual",message:"Выберите второго мастера, который оказывает услугу."});return;
           }
+        }
+        if(canViewStandbyCompensation && values.secondaryMaster === "__standby__" && String(values.standbyCompensation??"").trim() !== "" && !/^\d+(?:[.,]\d{1,2})?$/.test(String(values.standbyCompensation).trim())) {
+          setError("standbyCompensation",{type:"manual",message:"Укажите корректную сумму в PLN."});return;
         }
         if(!durationOptions.includes(Number(values.duration))){
           setError("duration",{type:"manual",message:"Выберите длительность из вариантов услуги."});return;
@@ -945,6 +946,7 @@ function CalendarEntryForm({
             </label>
           ) : null}
           {isParallelVisit ? (
+            <>
             <label className="calendar-master-field calendar-form-field">
               Второй мастер
               <Select
@@ -955,7 +957,8 @@ function CalendarEntryForm({
                 onChange={(event) => setFormValue("secondaryMaster", event.target.value)}
               >
                 <option value="">Выберите мастера</option>
-                {secondaryMaster&&secondaryMaster!==master&&!eligibleMasters.some(employee=>employee.name===secondaryMaster)&&<option value={secondaryMaster}>{secondaryMaster} (сохранён)</option>}
+                <option value="__standby__">Мастер на подхвате (вне CRM)</option>
+                {secondaryMaster!=="__standby__"&&secondaryMaster&&secondaryMaster!==master&&!eligibleMasters.some(employee=>employee.name===secondaryMaster)&&<option value={secondaryMaster}>{secondaryMaster} (сохранён)</option>}
                 {eligibleMasters
                   .filter((employee) => employee.name !== master)
                   .map((employee) => (
@@ -964,6 +967,12 @@ function CalendarEntryForm({
               </Select>
               <FieldError message={errors.secondaryMaster?.message}/>
             </label>
+            {canViewStandbyCompensation && secondaryMaster === "__standby__" && <label className="calendar-form-field">
+              Выплата мастеру на подхвате (PLN)
+              <Input {...register("standbyCompensation")} inputMode="decimal" placeholder="Уточнить до расчёта" aria-invalid={Boolean(errors.standbyCompensation)}/>
+              <FieldError message={errors.standbyCompensation?.message}/>
+            </label>}
+            </>
           ) : null}
           <label className="calendar-date-field calendar-form-field">
             Дата

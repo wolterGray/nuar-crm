@@ -1,3 +1,4 @@
+const {Prisma} = require('@prisma/client');
 const {
   ACTIVE_EVENT_STATUSES,
   ALLOWED_NOTIFICATION_TYPES,
@@ -361,24 +362,61 @@ const getEntityIds = (events, entityType) => [...new Set(events
   .map((event) => Number(event.entityId))
   .filter((id) => Number.isInteger(id) && id > 0))];
 
+// Website request IDs are strings, unlike numeric calendar/waitlist IDs.
+// Read the authoritative request and linked queue status in one query.
+// An old event must not keep an already booked or rejected request unread.
+const loadSiteBookingNotificationState = async (prisma, events) => {
+  const requestIds = [...new Set(events
+    .filter((event) => event.type === 'site_booking_request')
+    .map((event) => cleanString(event.entityId))
+    .filter(Boolean))];
+  if (!requestIds.length || typeof prisma.$queryRaw !== 'function') return [];
+  try {
+    return await prisma.$queryRaw`
+      select request.id, request.status,
+        exists (
+          select 1 from "WaitlistEntry" waitlist
+          where waitlist.payload->>'siteBookingRequestId' = request.id
+        ) as "hasQueue",
+        exists (
+          select 1 from "WaitlistEntry" waitlist
+          where waitlist.payload->>'siteBookingRequestId' = request.id
+            and coalesce(waitlist.status, 'active') in ('active', 'offered')
+            and coalesce(waitlist.payload->>'deletedAt', '') = ''
+            and coalesce(waitlist.payload->>'linkedCalendarEntryId', '') = ''
+        ) as "hasOpenQueue"
+      from site_booking_requests request
+      where request.id in (${Prisma.join(requestIds)})
+    `;
+  } catch (error) {
+    // Older installations may not have created the website booking table.
+    // Other errors must surface rather than presenting a fabricated count.
+    if (error?.meta?.code === '42P01' || /site_booking_requests.*does not exist/i.test(error?.message || '')) return [];
+    throw error;
+  }
+};
+
 const loadNotificationLinkedState = async (prisma, events) => {
   const supplyIds = getEntityIds(events, 'supply');
   const waitlistIds = getEntityIds(events, 'waitlist_entry');
 
-  const [supplies, waitlistEntries] = await Promise.all([
+  const [supplies, waitlistEntries, siteBookingRequests] = await Promise.all([
     supplyIds.length ? prisma.supply.findMany({where: {id: {in: supplyIds}}}) : [],
     waitlistIds.length ? prisma.waitlistEntry.findMany({where: {id: {in: waitlistIds}}}) : [],
+    loadSiteBookingNotificationState(prisma, events),
   ]);
 
   return {
     supplies: new Map(supplies.map((item) => [Number(item.id), item])),
     waitlistEntries: new Map(waitlistEntries.map((item) => [Number(item.id), item])),
+    siteBookingRequests: new Map(siteBookingRequests.map((item) => [String(item.id), item])),
   };
 };
 
 const getLinkedStateForEvent = (event, state) => ({
-  supply: state.supplies.get(Number(event.entityId)),
-  waitlistEntry: state.waitlistEntries.get(Number(event.entityId)),
+  supply: event.entityType === 'supply' ? state.supplies.get(Number(event.entityId)) : undefined,
+  waitlistEntry: event.entityType === 'waitlist_entry' ? state.waitlistEntries.get(Number(event.entityId)) : undefined,
+  siteBookingRequest: event.type === 'site_booking_request' ? state.siteBookingRequests.get(String(event.entityId)) : undefined,
 });
 
 const classifyNotificationEvents = async (prisma, events, {now = new Date()} = {}) => {
@@ -395,7 +433,8 @@ const reconcileNotificationEventLifecycle = async (
   prisma,
   {commit = false, now = new Date()} = {},
 ) => {
-  await autoResolveExpiredAndStaleNotificationEvents(prisma, now);
+  // A diagnostic dry run must not change notification or recipient records.
+  if (commit) await autoResolveExpiredAndStaleNotificationEvents(prisma, now);
   const events = await prisma.notificationEvent.findMany({
     where: {status: {in: ACTIVE_STATUSES}},
   });

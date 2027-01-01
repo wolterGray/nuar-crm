@@ -132,6 +132,7 @@ export function useClientAlerts({
   clientPackages,
   clientProfiles,
   completedVisits = [],
+  employees=[],
   defaultAppSettings,
   dismissedClientAlertIds,
   inactiveClientDays,
@@ -170,7 +171,7 @@ export function useClientAlerts({
         calendarEntries,
         certificates,
         clientPackages,
-        clientProfiles,
+        clientProfiles,employees,
         defaultAppSettings,
         dismissedAlertIds: dismissedClientAlertIds,
         inactiveClientDays,
@@ -187,7 +188,7 @@ export function useClientAlerts({
       certificates,
       clientPackages,
       clientProfiles,
-      completedVisits,
+      completedVisits,employees,
       defaultAppSettings,
       dismissedClientAlertIds,
       inactiveClientDays,
@@ -542,9 +543,9 @@ export function useClientAlerts({
   );
 
   const openClientMessageTemplates = useCallback(
-    (client) => {
+    (client, {reactivation = false} = {}) => {
       if (!canMessageClients || !client?.id) return;
-      setQuickClientMessage({clientId:String(client.id),appointmentId:""});
+      setQuickClientMessage({clientId:String(client.id),appointmentId:"",reactivation});
       setClientAlertsOpen(false);
       setActiveClientAlertId(null);
     },

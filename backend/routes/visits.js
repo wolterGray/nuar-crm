@@ -65,6 +65,7 @@ const {
 const {assertAssignedVisitPayload, recordBelongsToEmployee, resolveScopedEmployee} = require('../utils/employeeScope');
 const {assertCashOperationAccess} = require('../utils/cashOperationAccess');
 const {protectVisitContacts, visitResponse} = require('../utils/visitResponse');
+const {preserveStandbyCompensation,validateStandbyTerms}=require('../utils/standbyCompensationAccess');
 const {scopeVisitEarnings, pendingCalendarEarningsResponse} = require('../utils/employeeFinanceResponse');
 const {getPayrollRecordScope} = require('../utils/payrollRecordScope');
 const {
@@ -274,7 +275,9 @@ const handleVisitChange = async (before, after) => {
 
 // ----- Visit local helpers -----
 const buildCalendarEntryData = (payload) => {
+  validateStandbyTerms(payload);
   const storedPayload = {...(payload ?? {})};
+  if(storedPayload.secondMasterMode === "standby" && !Object.hasOwn(storedPayload,"standbyCompensation"))storedPayload.standbyCompensation=null;
   delete storedPayload.allowConflict;
   delete storedPayload.expectedUpdatedAt;
   delete storedPayload.updatedAt;
@@ -345,6 +348,7 @@ const useCalendarPaymentDate = (visit, date) => {
 };
 
 const validateVisitPayload = (payload) => {
+  validateStandbyTerms(payload);
   assertNoForgedProductSale(payload);
   assertNonNegative(payload?.amount, 'amount');
   assertNonNegative(payload?.paidAmount, 'paidAmount');
@@ -648,6 +652,7 @@ router.post('/calendar-entries', async (req, res) => {
 
   const {waitlistUpdatedAt, ...payload} = stripCalendarVisitLink(req.body ?? {});
   try {
+    preserveStandbyCompensation(req.auth,payload);
     if (payload.kind === 'visit') {
       payload.status = assertCreatableAppointmentStatus(payload.status);
     }
@@ -737,6 +742,7 @@ router.put('/calendar-entries/:id', async (req, res) => {
         payload = await assertAssignedVisitPayload(tx, employee, before, payload);
       }
 
+      preserveStandbyCompensation(req.auth,payload,before);
       if (before.kind === 'visit' || payload.kind === 'visit') {
         payload.kind = 'visit';
         payload.status = resolveCalendarConfirmationStatus(before, payload);
@@ -744,6 +750,10 @@ router.put('/calendar-entries/:id', async (req, res) => {
 
       if (isOpenCalendarVisit(payload) && (!isOpenCalendarVisit(before) || normalizeDayCloseDate(payload.date) !== normalizeDayCloseDate(before.date))) {
         await assertPaymentDaysOpen(tx, [payload.date]);
+      }
+      if ((before.payload?.secondMasterMode === "standby" || payload.secondMasterMode === "standby") &&
+          (before.payload?.secondMasterMode !== payload.secondMasterMode || before.payload?.standbyCompensation !== payload.standbyCompensation)) {
+        await assertPaymentDaysOpen(tx, [before.date,payload.date]);
       }
       await assertCalendarEntryAvailable(tx, payload, id);
       await assertLiveClientReference(tx,payload.clientId);
@@ -1384,6 +1394,7 @@ router.post('/visits/complete', async (req, res) => {
         Object.assign(visitPayload, await assertAssignedVisitPayload(tx, scopedEmployee, calendarEntry, visitPayload));
       }
 
+      preserveStandbyCompensation(req.auth,visitPayload,calendarEntry);
       if (calendarEntry.kind !== 'visit') {
         throw validationError('Only appointments can be completed');
       }
@@ -1435,6 +1446,7 @@ router.post('/visits/complete', async (req, res) => {
         calendarEntry, parseRecordVersion(body.expectedCalendarUpdatedAt, 'expectedCalendarUpdatedAt'),
       );
       validateManualCompletion(body,calendarEntry,visitPayload);
+      validateStandbyTerms(visitPayload,true);
       await accrueBeforeSettlement(tx, req, calendarEntry);
       if (usesPackage || usesCertificate) await syncVisitPaymentClient(tx, calendarEntry, visitPayload);
       useCalendarPaymentDate(visitPayload, calendarEntry.date ?? calendarEntry.payload?.date);
@@ -1799,6 +1811,9 @@ router.post('/visits/update-completed', async (req, res) => {
         calendarEntryPatch = await assertAssignedVisitPayload(tx, employee, calendarEntry, calendarEntryPatch);
       }
 
+      preserveStandbyCompensation(req.auth,visitPayload,calendarEntry);
+      preserveStandbyCompensation(req.auth,calendarEntryPatch,calendarEntry);
+      validateStandbyTerms(visitPayload,true);
       previousCalendarEntry = calendarEntry;
       await findLinkedCalendarVisit(tx, calendarEntry, visitId);
       assertCashOperationAccess(req.auth, visit, visitPayload);
@@ -1821,6 +1836,11 @@ router.post('/visits/update-completed', async (req, res) => {
         status: 'completed',
         visitId,
       };
+      if ((nextCalendarPayload.secondMasterMode === "standby" || visitPayload.secondMasterMode === "standby") &&
+          ((nextCalendarPayload.secondMasterMode || "") !== (visitPayload.secondMasterMode || "") ||
+           String(nextCalendarPayload.standbyCompensation ?? "") !== String(visitPayload.standbyCompensation ?? ""))) {
+        throw validationError("Выплата мастеру на подхвате должна совпадать в записи и визите.");
+      }
       if (newUsesPackage || newUsesCertificate) {
         await syncVisitPaymentClient(tx, {payload: nextCalendarPayload}, visitPayload);
       }
@@ -2176,6 +2196,7 @@ router.post('/visits/revert-completed', requirePermission(PERMISSIONS.CALENDAR_D
       const calendarEntryPatch = employee && body.calendarEntryPatch
         ? await assertAssignedVisitPayload(tx, employee, calendarEntry, body.calendarEntryPatch)
         : body.calendarEntryPatch;
+      if(calendarEntryPatch)preserveStandbyCompensation(req.auth,calendarEntryPatch,calendarEntry);
       previousCalendarEntry = calendarEntry;
       const nextCalendarPayload = {
         ...calendarEntry.payload,

@@ -297,16 +297,20 @@ const earningMatchesMaster = (earning, name, employees) => {
 // Salon cost includes every recorded participant, not only the primary master.
 // A legacy/incomplete record remains explicitly provisional rather than hiding its missing cost.
 export const getVisitPayoutEstimate = (visit, employees = []) => {
-  if (isCancelledVisit(visit) || isPackageVisit(visit) || isBarterVisit(visit)) {
-    return {amount: 0, provisional: false};
-  }
+  const standby = (visit.secondMasterMode ?? visit.payload?.secondMasterMode) === "standby";
+  const manual = visit.standbyCompensation ?? visit.payload?.standbyCompensation;
+  const manualCost = standby && hasRecordedAmount(manual) ? Number(manual) : 0;
+  if (isCancelledVisit(visit)) return {amount: 0, provisional: false};
+  if (isPackageVisit(visit) || isBarterVisit(visit)) return {amount: manualCost, provisional: standby && !hasRecordedAmount(manual)};
   const rows = getRecordedVisitEarnings(visit);
   const names = getEntryMasters(visit);
-  const expected = isParallelVisit(visit)
+  const expected = standby ? 1 : isParallelVisit(visit)
     ? Math.max(2, names.length, Number(visit?.parallelParticipants ?? visit?.payload?.parallelParticipants) || 2)
     : Math.max(1, names.length);
-  const recorded = rows.reduce((sum, earning) => sum + Number(earning.amount), 0);
-  if (rows.length >= expected) return {amount: recorded, provisional: false};
+  const recorded = rows.reduce((sum, earning) => sum + Number(earning.amount), manualCost);
+  if (rows.length >= expected) return {amount: recorded, provisional: standby && !hasRecordedAmount(manual)};
+  // Never guess a standby pair basis from half the retail price; show it as provisional until the ledger arrives.
+  if(standby) return {amount: recorded, provisional: true};
   const missingNames = names.filter((name) => !rows.some((earning) => earningMatchesMaster(earning, name, employees)));
   const missingCount = expected - rows.length;
   const estimated = missingNames.slice(0, missingCount).reduce((sum, name) =>
@@ -331,13 +335,11 @@ export const getPackageVisitEmployeePayout = (
 export const getVisitNetProfit = (
   visit,
   employees = [],
-  clientPackages = [],
+  _clientPackages = [],
 ) =>
   isExpenseOperation(visit) ? -getExpenseOperationAmount(visit) : (
     getVisitReceivedAmount(visit) - getVisitPlatformCommission(visit) -
-    (isPackageVisit(visit)
-      ? getPackageVisitEmployeePayout(visit, employees, clientPackages)
-      : getVisitPayoutEstimate(visit, employees).amount)
+    getVisitPayoutEstimate(visit, employees).amount
   );
 
 export const parseFinanceDate = parseAppDate;
@@ -532,11 +534,11 @@ export const buildFinanceStats = ({
       pendingEarningIds.add(earning.id);
       return sum + Number(earning.amount);
     }, 0);
-  const employeePayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts + pendingEmployeePayouts;
+  const completedMasterCosts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0) + packageSalePayouts + pendingEmployeePayouts;
   const provisionalPayoutVisits = completedAppointments.filter((_, index) => payoutEstimates[index].provisional);
   const provisionalPayoutPackages = filteredPackages.filter((item) =>
     (item.master || Number(item.employeeId) > 0) && !hasRecordedAmount(item.recordedEmployeePayout));
-  const provisionalPayoutCount = provisionalPayoutVisits.length + provisionalPayoutPackages.length;
+
   const debtVisits = safeVisits.filter((visit) => {
     return (
       !isCancelledVisit(visit) &&
@@ -630,6 +632,12 @@ export const buildFinanceStats = ({
       unclassifiedVisits.push(entry);
     }
   }
+  const standbyAmount = (entry) => (entry.secondMasterMode ?? entry.payload?.secondMasterMode) === "standby" && hasRecordedAmount(entry.standbyCompensation ?? entry.payload?.standbyCompensation) ? Number(entry.standbyCompensation ?? entry.payload?.standbyCompensation) : 0;
+  const pendingStandby = unsettledVisits.filter(entry => (entry.secondMasterMode ?? entry.payload?.secondMasterMode) === "standby");
+  const pendingStandbyCompensation = pendingStandby.reduce((sum, entry) => sum + standbyAmount(entry), 0);
+  const standbyCompensationTotal = completedAppointments.reduce((sum, entry) => sum + standbyAmount(entry), 0) + pendingStandbyCompensation;
+  const employeePayouts = completedMasterCosts + pendingStandbyCompensation;
+  const provisionalPayoutCount = provisionalPayoutVisits.length + provisionalPayoutPackages.length + pendingStandby.filter(entry => !hasRecordedAmount(entry.standbyCompensation ?? entry.payload?.standbyCompensation)).length;
   const forecastRevenue = forecastVisits.reduce((sum, entry) => sum + projectedAmount(entry), 0);
   const unsettledRevenue = unsettledVisits.reduce((sum, entry) => sum + projectedAmount(entry), 0);
 
@@ -770,6 +778,7 @@ export const buildFinanceStats = ({
     discounts,
     employeePayouts,
     pendingEmployeePayouts,
+    standbyCompensationTotal,
     expenses,
     expenseOperations,
     extras,

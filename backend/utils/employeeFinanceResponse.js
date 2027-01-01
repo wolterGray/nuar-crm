@@ -1,6 +1,7 @@
 const {hasPermission, PERMISSIONS} = require('../middleware/auth');
 const {objectPayload} = require('./financeHelpers');
 const {getPayrollRecordScope} = require('./payrollRecordScope');
+const {scopeStandbyCompensation}=require('./standbyCompensationAccess');
 
 const text = (...values) => values.find((value) => typeof value === 'string' && value.trim());
 const amount = (value) => value == null ? undefined : String(value);
@@ -102,14 +103,14 @@ const scopeVisitEarnings = (visit, auth) => {
   delete payload.employeeEarnings;
   delete payload.earning;
 
-  return {
+  return scopeStandbyCompensation({
     ...visit,
     employee: employeeIdentity(visit.employee),
     employeeEarning: employeeEarnings[0] ?? null,
     employeeEarnings,
     earning: employeeEarnings[0] ?? null,
     payload,
-  };
+  },auth);
 };
 
 // Do not accept client-supplied calendar payload as evidence of earnings.
@@ -124,9 +125,9 @@ const pendingCalendarEarningsResponse = (entry, auth) => {
   delete payload.employeeEarning;
   delete payload.earning;
   const scope = getPayrollRecordScope(auth);
-  return {...rest, payload, ...(scope ? {pendingEmployeeEarnings:(Array.isArray(employeeEarnings)?employeeEarnings:[])
+  return scopeStandbyCompensation({...rest, payload, ...(scope ? {pendingEmployeeEarnings:(Array.isArray(employeeEarnings)?employeeEarnings:[])
     .filter((earning) => earning && (!scope.employeeId || Number(earning.employeeId)===scope.employeeId))
-    .map((earning) => ({id:earning.id,employeeId:earning.employeeId,amount:amount(earning.amount),employee:employeeIdentity(earning.employee)}))} : {})};
+    .map((earning) => ({id:earning.id,employeeId:earning.employeeId,amount:amount(earning.amount),employee:employeeIdentity(earning.employee)}))} : {})},auth);
 };
 
 module.exports = {earningFields, earningResponse, employeeIdentity, payoutResponse, scopeVisitEarnings, pendingCalendarEarningsResponse};

@@ -43,9 +43,10 @@ const validateManualCompletion=(body,entry,visit,now=new Date())=>{
   if(stored.packageUsageId&&stored.certificateUsageId)fail('Сначала проверьте смешанную оплату пакетом и сертификатом в записи.');
   const masterNames=[stored.master,stored.secondaryMaster,...(Array.isArray(stored.parallelEmployees)?stored.parallelEmployees:[]).map(x=>x.name??x.master)].filter(Boolean);
   const pair=stored.isParallel||stored.secondaryMaster||/dwojga|двоих|парн|pair|couple|dla 2/i.test(stored.service||"");
-  if(new Set(masterNames.map(name=>String(name).trim().toLowerCase())).size<Math.max(pair?2:1,Number(stored.parallelParticipants)||1))fail('Укажите всех мастеров перед завершением.');
+  if(stored.secondMasterMode === "standby")cents(stored.standbyCompensation,"выплата мастеру на подхвате");
+  if(new Set(masterNames.map(name=>String(name).trim().toLowerCase())).size<(stored.secondMasterMode==="standby"?1:Math.max(pair?2:1,Number(stored.parallelParticipants)||1)))fail('Укажите всех мастеров перед завершением.');
   // Financial confirmation may not silently change appointment identity, pricing or commission rules.
-  for(const key of ['client','clientId','master','employeeId','secondaryMaster','secondaryEmployeeId','parallelEmployees','parallelParticipants','isParallel','service','serviceId','comboItems','duration','commissionType','bookingChannel','note','externalSource','externalMessageId','externalBookingId']) {
+  for(const key of ['client','clientId','master','employeeId','secondaryMaster','secondaryEmployeeId','secondMasterMode','standbyCompensation','parallelEmployees','parallelParticipants','isParallel','service','serviceId','comboItems','duration','commissionType','bookingChannel','note','externalSource','externalMessageId','externalBookingId']) {
     if(Object.hasOwn(stored,key))visit[key]=stored[key];
   }
   visit.time=time;visit.inputDate=date;visit.manualCompletion=true;

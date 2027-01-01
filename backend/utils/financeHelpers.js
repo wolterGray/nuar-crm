@@ -340,8 +340,11 @@ const getDayClosePackageSaleEmployeePayout = (clientPackage, employees = []) => 
 // A partial paired ledger must retain its saved participant costs and estimate
 // only the missing ones. Numeric totals remain supported for existing callers.
 const getDayClosePayoutEstimate = (visit, employees, recorded) => {
+  const standby = visit.secondMasterMode === 'standby';
+  const standbyAmount = standby && visit.standbyCompensation != null && visit.standbyCompensation !== '' && Number.isFinite(Number(visit.standbyCompensation)) && Number(visit.standbyCompensation) >= 0 ? Number(visit.standbyCompensation) : null;
+  if (isDayClosePackageVisit(visit) || isDayCloseBarterVisit(visit)) return {amount: standbyAmount ?? 0, provisional: standby && standbyAmount === null};
   if (typeof recorded === 'number' && Number.isFinite(recorded)) {
-    return {amount: recorded, provisional: false};
+    return {amount: recorded + (standbyAmount ?? 0), provisional: standby && standbyAmount === null};
   }
   const rows = Array.isArray(recorded) ? recorded : [];
   const names = getDayCloseVisitMasters(visit);
@@ -349,9 +352,10 @@ const getDayClosePayoutEstimate = (visit, employees, recorded) => {
   if (!names.length && primary) names.push(primary);
   const paired = Boolean(visit.isParallel || visit.secondaryMaster) ||
     Number(visit.parallelParticipants) > 1 || names.length > 1 || isPairDayCloseService(visit.service);
-  const expected = paired ? Math.max(2, names.length, Number(visit.parallelParticipants) || 2) : Math.max(1, names.length);
-  const amount = rows.reduce((sum, row) => sum + dayCloseToFinanceNumber(row.amount), 0);
-  if (rows.length >= expected) return {amount, provisional: false};
+  const expected = standby ? 1 : paired ? Math.max(2, names.length, Number(visit.parallelParticipants) || 2) : Math.max(1, names.length);
+  const amount = rows.reduce((sum, row) => sum + dayCloseToFinanceNumber(row.amount), standbyAmount ?? 0);
+  if (rows.length >= expected) return {amount, provisional: standby && standbyAmount === null};
+  if(standby) return {amount, provisional: true};
   const missing = names.filter((name) => {
     const employee = employees.find((item) => item.name === name);
     return !rows.some((row) => employee?.id != null && Number(row.employeeId) === Number(employee.id));
@@ -478,7 +482,7 @@ const buildServerDayCloseJournal = ({
     0,
   );
   const payoutEstimates = completedAppointments
-    .filter((visit) => !isDayClosePackageVisit(visit) && !isDayCloseBarterVisit(visit))
+    .filter((visit) => visit.secondMasterMode === "standby" || (!isDayClosePackageVisit(visit) && !isDayCloseBarterVisit(visit)))
     .map((visit) => getDayClosePayoutEstimate(visit, employees, visitEarnings.get(visit.id)));
   const visitPayouts = payoutEstimates.reduce((sum, item) => sum + item.amount, 0);
   const provisionalPayoutCount = payoutEstimates.filter((item) => item.provisional).length +

@@ -236,3 +236,14 @@ test('actual payout summary/detail routes return pending salary without phone, n
   assert.equal(detail.data.earnings[0].amount,'80');
   assert.doesNotMatch(JSON.stringify(detail),/private/);
 });
+
+test('standby pair accrues only registered primary at individual basis; no fake or inferred second employee',async()=>{
+  const paired=entry({}, {service:'Masaż dla dwojga',amount:500,isParallel:true,parallelParticipants:2,
+    secondMasterMode:'standby',standbyCompensation:null,parallelEmployees:[{employeeId:1,name:employee.name}]});
+  const {tx,earnings}=fixture();
+  await accrueCalendarEarnings(tx,paired,now);
+  assert.deepEqual(earnings.map(row=>[row.employeeId,String(row.amount)]),[[1,'80']]);
+  const ownerPair=entry({id:12},{...paired.payload,master:owner.name,employeeId:3,standbyCompensation:120,parallelEmployees:[{employeeId:3,name:owner.name}]});
+  await accrueCalendarEarnings(tx,ownerPair,now);
+  assert.deepEqual(earnings.filter(row=>row.calendarEntryId===12).map(row=>[row.employeeId,String(row.amount)]),[[3,'0']]);
+});

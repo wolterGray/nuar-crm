@@ -111,9 +111,9 @@ function EmployeesPage({
     () =>
       buildFinancialQualityReport({
         calendarEntries,
-        completedVisits,
+        completedVisits,employees,
       }),
-    [calendarEntries, completedVisits],
+    [calendarEntries, completedVisits,employees],
   );
 
   const filteredEmployees = useMemo(() => {

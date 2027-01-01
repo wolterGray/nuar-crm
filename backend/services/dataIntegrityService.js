@@ -8,7 +8,7 @@ const findSiteBookingLifecycleMismatches = (rows = []) => rows.flatMap((row) => 
   const eventStatus = String(row.eventStatus ?? row.event_status ?? '');
   const requestId = String(row.requestId ?? row.request_id ?? '');
   const terminalRequest = ['applied', 'rejected'].includes(requestStatus);
-  const terminalWaitlist = ['closed', 'deleted'].includes(waitlistStatus);
+  const terminalWaitlist = ['closed', 'deleted', 'booked'].includes(waitlistStatus);
   const activeEvent = ['new', 'seen', 'snoozed'].includes(eventStatus);
   const reasons = [];
 
@@ -17,6 +17,14 @@ const findSiteBookingLifecycleMismatches = (rows = []) => rows.flatMap((row) => 
   if (requestStatus === 'pending' && terminalWaitlist) reasons.push('pending_request_with_closed_waitlist');
   if (requestStatus === 'pending' && eventStatus === 'resolved') reasons.push('pending_request_with_resolved_notification');
   if (terminalRequest && waitlistStatus && !terminalWaitlist) reasons.push('terminal_request_with_active_waitlist');
+  if (requestStatus === 'rejected' && waitlistStatus === 'booked') reasons.push('rejected_request_with_booked_waitlist');
+  if (requestStatus === 'applied' && Object.hasOwn(row, 'linkedCalendarEntryId') &&
+      (!row.linkedCalendarEntryId || !row.calendarEntryExists)) reasons.push('applied_request_missing_calendar_link');
+  if (requestStatus === 'applied' && waitlistStatus === 'booked' &&
+      Object.hasOwn(row, 'waitlistCalendarEntryId') &&
+      String(row.waitlistCalendarEntryId ?? '') !== String(row.linkedCalendarEntryId ?? '')) {
+    reasons.push('booked_waitlist_calendar_link_mismatch');
+  }
   if (terminalRequest && activeEvent) reasons.push('terminal_request_with_active_notification');
 
   return reasons.length ? [{eventStatus: eventStatus || null, reasons, requestId, requestStatus, waitlistStatus: waitlistStatus || null}] : [];
@@ -28,12 +36,17 @@ const readSiteBookingLifecycleRows = async (prisma) => {
     return await prisma.$queryRaw`
       select request.id as "requestId", request.status as "requestStatus",
              waitlist.id as "waitlistId", waitlist.status as "waitlistStatus",
-             event.id as "eventId", event.status as "eventStatus"
+             event.id as "eventId", event.status as "eventStatus",
+             request.linked_calendar_entry_id as "linkedCalendarEntryId",
+             waitlist.payload->>'linkedCalendarEntryId' as "waitlistCalendarEntryId",
+             (calendar.id is not null) as "calendarEntryExists"
       from site_booking_requests request
       left join "WaitlistEntry" waitlist
         on waitlist.payload->>'siteBookingRequestId' = request.id
       left join "NotificationEvent" event
         on event.fingerprint = concat('site-booking:', request.id)
+      left join "CalendarEntry" calendar
+        on calendar.id::text = request.linked_calendar_entry_id
       where request.created_at >= now() - interval '180 days'
     `;
   } catch (error) {

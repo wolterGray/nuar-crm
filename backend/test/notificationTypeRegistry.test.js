@@ -44,3 +44,13 @@ test('waitlist events follow terminal status rules', () => {
   assert.equal(isEventCurrent({type: 'waitlist_entry'}, {waitlistEntry: {status: 'closed'}}), false);
   assert.equal(isEventCurrent({type: 'waitlist_entry'}, {waitlistEntry: {status: 'booked'}}), false);
 });
+
+test('website request uses authoritative status and active queue, including applied', () => {
+  const event = {type: 'site_booking_request'};
+  assert.equal(isEventCurrent(event,{siteBookingRequest:{status:'applied',hasQueue:true,hasOpenQueue:true}}),false);
+  assert.equal(isEventCurrent(event,{siteBookingRequest:{status:'rejected',hasQueue:false,hasOpenQueue:false}}),false);
+  assert.equal(isEventCurrent(event,{siteBookingRequest:{status:'pending',hasQueue:true,hasOpenQueue:false}}),false);
+  assert.equal(isEventCurrent(event,{siteBookingRequest:{status:'pending',hasQueue:true,hasOpenQueue:true}}),true);
+  // Missing queue is a diagnostic problem, not a reason to hide a pending request.
+  assert.equal(isEventCurrent(event,{siteBookingRequest:{status:'pending',hasQueue:false,hasOpenQueue:false}}),true);
+});

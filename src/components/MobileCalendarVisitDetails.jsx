@@ -93,6 +93,7 @@ export default function MobileCalendarVisitDetails({
       </section>
       <dl className="nuar-vd-details" aria-label="Детали визита">
         <DetailRow label={masters.length > 1 ? "Мастера" : "Мастер"}>{masters.join(" · ") || "—"}</DetailRow>
+        {entry.secondMasterMode === "standby" && <DetailRow label="Второй мастер">На подхвате{Object.hasOwn(entry,"standbyCompensation") ? (entry.standbyCompensation == null || entry.standbyCompensation === "" ? " · выплата не указана" : " · выплата указана") : ""}</DetailRow>}
         <DetailRow label="Телефон">{hasPhone ? <a href={`tel:${normalizedPhone}`}><AppIcon name="phone" size="xs" />{phone}</a> : phone || "Не указан"}</DetailRow>
         <DetailRow label="Оплата">{isExplicitUnpaidVisit(entry)?"Долг · не оплачено":entry.payment || "Не указана"}</DetailRow>
         {!showFinancialDetails && <DetailRow label="Комиссия">{entry.commissionType || "Без комиссии"}</DetailRow>}

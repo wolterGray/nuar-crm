@@ -40,4 +40,16 @@ describe("Client list responsive controls",()=>{
     expect(html).not.toContain('aria-label="Сегменты"');
     expect(html).not.toContain('value="debt"');
   });
+  it("retention rows expose direct manual compose, reason, service and recorded contact on both layouts",()=>{
+    const client={id:1,name:"Synthetic",phone:"+48123456789",visitsCount:3,daysAbsent:45,lastMaster:"Test master",favoriteService:"Relax",lastContactDays:20,packagesLeft:1};
+    for (const mobile of [false,true]) {
+      viewport.mobile=mobile;
+      const html=render({isReactivation:true,clients:[client],totalFilteredCount:1,sortOrder:"priority",handleMessageClient:()=>{},isFocusedClient:()=>false});
+      expect(html).toContain("Написать");
+      expect(html).toContain("Есть остаток пакета");
+      expect(html).toContain("Relax");
+      expect(html).toContain("Общение: 20 дн. назад");
+      expect(html).not.toContain("clients-list-header-row");
+    }
+  });
 });

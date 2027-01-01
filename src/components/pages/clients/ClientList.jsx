@@ -5,6 +5,7 @@ import PaginationBar from "../../ui/PaginationBar.jsx";
 import ClientRowActions from "./ClientRowActions.jsx";
 import { useBreakpoint } from "../../../hooks/useBreakpoint.js";
 import MobileSheet from "../../MobileSheet.jsx";
+import {getReactivationPriority} from "../../../utils/clientReactivation.js";
 
 function formatVisitsCount(count) {
   const num = Number(count) || 0;
@@ -57,13 +58,13 @@ function ClientList({
   const listRef = useRef(null);
 
   const hasActiveCustomFilters =
-    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== "recent" || Boolean(lastMasterFilter);
+    statusFilter !== "all" || segmentFilter !== "all" || sortOrder !== (isReactivation ? "priority" : "recent") || Boolean(lastMasterFilter);
 
   const resetFilters = () => {
     onStatusFilterChange({target:{value:"all"}});
     onSegmentFilterChange({target:{value:"all"}});
     onLastMasterFilterChange?.("");
-    onSortOrderChange({target:{value:"recent"}});
+    onSortOrderChange({target:{value:isReactivation ? "priority" : "recent"}});
   };
 
   const statusOptions = [
@@ -146,6 +147,7 @@ function ClientList({
               className="clients-filter-dropdown"
               value={sortOrder}
               onChange={onSortOrderChange}>
+              {isReactivation && <option value="priority">По приоритету</option>}
               <option value="recent">Визит ↓</option>
               <option value="oldest">Визит ↑</option>
               <option value="income">По сумме</option>
@@ -198,7 +200,7 @@ function ClientList({
         <div className={`clients-reactivation-bar ${isMobile ? "clients-reactivation-mobile" : ""}`}>
           <div className="clients-reactivation-copy">
             {!isMobile && <strong>Кого вернуть · {totalFilteredCount}</strong>}
-            <span>Больше 30 дней без визита и новой записи. Спорные свежие визиты исключены.</span>
+            <span>Больше 30 дней без визита и записи. Перед контактом проверьте историю и согласие.</span>
           </div>
           {isMobile ? <div className="clients-reactivation-controls">
             <label htmlFor="clients-last-master">Последний мастер</label>
@@ -214,13 +216,13 @@ function ClientList({
       )}
 
       {/* 3. Structured Table Header (Desktop Only) */}
-      <div className="clients-list-header-row hidden sm:grid grid-cols-[minmax(0,1fr)_100px_120px_145px_36px] items-center gap-3 px-3.5 py-2 text-[10px] text-textMuted uppercase font-bold tracking-wider shrink-0 bg-surface">
+      {!isReactivation && <div className="clients-list-header-row hidden sm:grid grid-cols-[minmax(0,1fr)_100px_120px_145px_36px] items-center gap-3 px-3.5 py-2 text-[10px] text-textMuted uppercase font-bold tracking-wider shrink-0 bg-surface">
         <div>Клиент</div>
         <div className="text-right">Визиты</div>
         <div className="text-right">Выручка</div>
         <div className="text-right">Последний визит</div>
         <div></div>
-      </div>
+      </div>}
 
       {/* 3. Client Rows List */}
       <div ref={listRef} className="clients-list-scroll flex-1 min-h-0 overflow-y-auto">
@@ -233,6 +235,22 @@ function ClientList({
             client.daysAbsent !== null &&
             client.daysAbsent >= (inactiveClientDays || 30) &&
             !client.nextAppointment && !client.needsVisitReview;
+
+          if (isReactivation) {
+            const priority = getReactivationPriority(client);
+            const knownContact = client.lastContactDays != null ? `Общение: ${client.lastContactDays} дн. назад` : "Нет записи об общении в CRM";
+            return (
+              <article key={client.id} id={`alert-focus-client-${client.id}`} className={`client-return-row ${isSelected ? "is-selected" : ""} ${isFocused ? "is-focused" : ""}`}>
+                <button className="client-return-details" type="button" onClick={()=>onSelectClient(client)} aria-label={`Открыть профиль ${client.name || "клиента"}`}>
+                  <span className="client-return-name">{client.name || "Без имени"}</span>
+                  <span className="client-return-meta">{formatVisitsCount(client.visitsCount)} · {client.daysAbsent} дн. · {client.lastMaster || "Мастер не указан"}</span>
+                  <span className="client-return-meta">{client.favoriteService && client.favoriteService !== "—" ? `${client.favoriteService} · ` : ""}{knownContact}</span>
+                  <span className="client-return-reason">{priority.label}{client.packagesLeft > 0 ? ` · ${client.packagesLeft} виз. осталось` : ""}{client.hasNote ? " · Есть заметка" : ""}</span>
+                </button>
+                {handleMessageClient && priority.rank !== 5 && <Button variant="secondary" size="sm" className="client-return-message" leftIcon="message" onClick={()=>handleMessageClient(client, {reactivation:true})}>Написать</Button>}
+              </article>
+            );
+          }
 
           if (isMobile) {
             return (
@@ -386,7 +404,7 @@ function ClientList({
         {clients.length === 0 && (
           <div className="flex flex-col items-center justify-center p-12 text-center text-textMuted gap-2">
             <AppIcon name="search" size="md" className="opacity-40" />
-            <strong className="text-textPrimary text-sm font-semibold">Клиенты не найдены</strong>
+            <strong className="text-textPrimary text-sm font-semibold">{isReactivation ? "Нет подходящих клиентов" : "Клиенты не найдены"}</strong>
             <span className="text-xs text-textFaint">Попробуйте изменить запрос или сбросить фильтры</span>
             <Button
               className="mt-2"
@@ -439,6 +457,7 @@ function ClientList({
           <div className="clients-filter-sheet-content clients-filter-sheet-compact">
             <label htmlFor="clients-mobile-sort">Сортировка</label>
             <select id="clients-mobile-sort" value={sortOrder} onChange={onSortOrderChange}>
+              {isReactivation && <option value="priority">По приоритету</option>}
               <option value="recent">Визит ↓ (недавние)</option>
               <option value="oldest">Визит ↑ (давние)</option>
               <option value="income">По сумме</option>

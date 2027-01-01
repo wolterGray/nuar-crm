@@ -1,4 +1,4 @@
-import {useMemo, useState} from "react";
+import {useMemo, useRef, useState} from "react";
 import MobileSheet from "./MobileSheet.jsx";
 import {Button, Field, Input, Select, Textarea, IconButton} from "./ui/index.js";
 import {MobileHeaderContent} from "./MobileAppHeader.jsx";
@@ -10,15 +10,36 @@ import useManualMessageLibrary from "../hooks/useManualMessageLibrary.js";
 import {ManualTemplateEditor,ManualTemplateList,TemplateLanguages} from "./ManualTemplateLibrary.jsx";
 import "./QuickClientMessage.css";
 
-function MessageEditor({client, appointment, settings, services, onAdvanced, library, libraryEnabled}) {
+function MessageEditor({client, appointment, settings, services, onAdvanced, library, libraryEnabled, reactivation = false, onRecordContact}) {
   const [language,setLanguage] = useState(() => quickMessageLanguage(client));
-  const [templateId,setTemplateId] = useState(null);
+  const [templateId,setTemplateId] = useState(reactivation ? "custom" : null);
   const [view,setView] = useState("compose");
   const [showMorePinned,setShowMorePinned]=useState(false);
   const [editing,setEditing] = useState(null);
   const [drafts,setDrafts] = useState({});
   const [name,setName] = useState(() => resolveQuickMessageName(client));
   const [feedback,setFeedback] = useState("");
+  const [contactStatus,setContactStatus] = useState("idle");
+  const [contactError,setContactError] = useState("");
+  const contactAttempt = useRef(null);
+  const contactBusy = useRef(false);
+  const markContact = async () => {
+    if (!client?.id || !onRecordContact || contactBusy.current || contactStatus === "saved") return;
+    if (!contactAttempt.current) contactAttempt.current = {
+      key: globalThis.crypto?.randomUUID?.() || `contact-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      entry: {clientId:Number(client.id),clientName:client.name,channel:"Вручную",templateName:"Контакт по возврату",status:"contacted"}
+    };
+    contactBusy.current = true;
+    setContactError("");
+    setContactStatus("saving");
+    try {
+      await onRecordContact(contactAttempt.current.entry,contactAttempt.current.key);
+      setContactStatus("saved");
+    } catch (error) {
+      setContactError(error?.message || "Не удалось записать контакт");
+      setContactStatus("idle");
+    } finally {contactBusy.current = false;}
+  };
   const templates=library.templates.filter(template=>!template.archived);
   const pinnedAll=templates.filter(template=>template.pinned);
   const pinned=showMorePinned?pinnedAll:pinnedAll.slice(0,4);
@@ -65,6 +86,7 @@ function MessageEditor({client, appointment, settings, services, onAdvanced, lib
     <ManualTemplateList library={library} selecting onSelect={choose} onEdit={edit} onCreate={()=>edit(emptyManualTemplate())}/>
   </div>;
   return <div className="quick-message-editor">
+    {reactivation && <p className="quick-message-note">Проверьте разрешение на контакт и историю общения. Сообщение не отправляется автоматически.</p>}
     {libraryEnabled && <>
     <TemplateLanguages language={language} onChange={code=>{setLanguage(code);reset();}} translations={selected?.translations}/>
     <div className="quick-template-heading"><strong>Шаблоны</strong><div><Button size="sm" variant="ghost" onClick={()=>setView("list")}>Все →</Button><IconButton icon="plus" label="Новый шаблон" disabled={library.loading||Boolean(library.error)} onClick={()=>edit(emptyManualTemplate())}/>{selected&&<IconButton icon="edit" label="Редактировать шаблон" onClick={()=>edit(selected)}/>}</div></div>
@@ -88,11 +110,16 @@ function MessageEditor({client, appointment, settings, services, onAdvanced, lib
     </div>
     {telegramTarget && <Button className="quick-telegram-action" size="sm" variant="ghost" disabled={!canSend} onClick={openTelegram}>Скопировать и открыть Telegram</Button>}
     <p className="quick-message-note" role="status">{feedback || "Предпросмотр. Ничего не отправляется автоматически."}</p>
+    {reactivation && onRecordContact && <div className="quick-contact-record">
+      <Button variant="secondary" size="sm" disabled={contactStatus==="saving"||contactStatus==="saved"} onClick={markContact}>{contactStatus==="saved"?"Контакт отмечен":contactStatus==="saving"?"Сохраняем…":"Я связался с клиентом"}</Button>
+      <p className="quick-message-note">Отметьте только после фактического контакта. Это запись в истории, не отправка сообщения.</p>
+      {contactError && <p role="alert">{contactError}</p>}
+    </div>}
     {onAdvanced && <Button variant="ghost" size="sm" onClick={onAdvanced}>Библиотека шаблонов →</Button>}
   </div>;
 }
 
-export default function QuickClientMessage({clients=[],calendarEntries=[],settings={},services=[],preferredClientId="",appointmentId="",onClose,onAdvanced,setMessageTemplates,api,libraryEnabled=true}) {
+export default function QuickClientMessage({clients=[],calendarEntries=[],settings={},services=[],preferredClientId="",appointmentId="",onClose,onAdvanced,setMessageTemplates,api,libraryEnabled=true,reactivation=false,onRecordContact}) {
   const {isMobile}=useBreakpoint();
   const library=useManualMessageLibrary({setMessageTemplates,api,enabled:libraryEnabled});
   const [clientId,setClientId] = useState(String(preferredClientId || ""));
@@ -116,7 +143,7 @@ export default function QuickClientMessage({clients=[],calendarEntries=[],settin
       {matches.length>0 && <div className="quick-message-results">{matches.map(item=><Button key={item.id} variant="ghost" onClick={()=>{setClientId(String(item.id));setSelectedId("");setQuery("");}}>{item.name} {item.phone ? ` · ${item.phone}` : ""}</Button>)}</div>}
       {target}{visitPicker}
     </>}
-    {(!onClose || (client && (!appointmentId || appointment))) ? <MessageEditor key={JSON.stringify([client?.id,client?.messageLanguage,client?.messageName,client?.name,appointment?.id,appointment?.date,appointment?.time,appointment?.status])} client={client} appointment={appointment} settings={settings} services={services} library={library} libraryEnabled={libraryEnabled} onAdvanced={onAdvanced ? ()=>onAdvanced(clientId) : undefined}/> : <p role="status">Запись изменилась или недоступна. Закройте окно и откройте нужный визит заново.</p>}
+    {(!onClose || (client && (!appointmentId || appointment))) ? <MessageEditor key={JSON.stringify([client?.id,client?.messageLanguage,client?.messageName,client?.name,appointment?.id,appointment?.date,appointment?.time,appointment?.status])} client={client} appointment={appointment} settings={settings} services={services} library={library} libraryEnabled={libraryEnabled} reactivation={reactivation} onRecordContact={onRecordContact} onAdvanced={onAdvanced ? ()=>onAdvanced(clientId) : undefined}/> : <p role="status">Запись изменилась или недоступна. Закройте окно и откройте нужный визит заново.</p>}
   </div>;
   if(onClose) return <MobileSheet isOpen title="Написать клиенту" labelledBy="quick-message-title" className="quick-message-sheet" onClose={onClose}>{content}</MobileSheet>;
   return <section className="quick-message-page" aria-label="Сообщения клиентам">{isMobile?<MobileHeaderContent title="Шаблоны"/>:<h1>Шаблоны</h1>}{content}</section>;

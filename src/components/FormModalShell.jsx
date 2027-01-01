@@ -1,11 +1,19 @@
-import {useCallback, useEffect, useLayoutEffect, useRef} from "react";
+import {Suspense, useCallback, useEffect, useLayoutEffect, useRef} from "react";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import MobileSheet from "./MobileSheet.jsx";
 import IconButton from "./ui/IconButton.jsx";
 
 const CLOSE_ANIMATION_MS = 220;
 
-function FormModalShell({
+function FormContent({children}) {
+  return <Suspense fallback={<div className="section-loading-fallback" aria-live="polite" aria-busy="true">
+    <span className="section-loading-spinner" aria-hidden="true"/>
+    <span className="section-loading-label">Загружаем форму</span>
+  </div>}>{children}</Suspense>;
+}
+
+// Closed dialogs do not need breakpoint listeners, scroll observers or effects.
+function OpenFormModalShell({
   backdropClassName = "",
   children,
   className = "employee-modal",
@@ -61,10 +69,6 @@ function FormModalShell({
     }
   }, []);
 
-  if (!isOpen) {
-    return null;
-  }
-
   if (isMobile) {
     return (
       <MobileSheet
@@ -74,7 +78,7 @@ function FormModalShell({
         labelledBy={labelledBy}
         title={title}
         onClose={onClose}>
-        {children}
+        <FormContent>{children}</FormContent>
       </MobileSheet>
     );
   }
@@ -102,10 +106,12 @@ function FormModalShell({
             onClick={requestClose}
           />
         </div>
-        {children}
+        <FormContent>{children}</FormContent>
       </section>
     </div>
   );
 }
 
-export default FormModalShell;
+export default function FormModalShell(props) {
+  return props.isOpen ? <OpenFormModalShell {...props}/> : null;
+}

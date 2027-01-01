@@ -1,5 +1,6 @@
 import {getEntryMasters} from "./parallelVisits.js";
 import {isBarterVisit, isCertificateVisit, isPackageVisit} from "./finance.js";
+import {isOwnerCompensation} from "./employeeCompensation.js";
 
 const getVisitPayload = (visit) =>
   visit?.payload && typeof visit.payload === "object" ? visit.payload : visit ?? {};
@@ -43,6 +44,7 @@ const buildIssue = ({entry, id, message, priority = "action", title, type}) => (
 export const buildFinancialQualityReport = ({
   calendarEntries = [],
   completedVisits = [],
+  employees = [],
 } = {}) => {
   const issues = [];
 
@@ -50,13 +52,23 @@ export const buildFinancialQualityReport = ({
     const visit = getEntryVisit(entry, completedVisits);
     const payload = getVisitPayload(visit);
     const earnings = getEarnings(visit);
-    const masters = getEntryMasters(entry);
-    const expectedEarningsCount = Math.max(
-      1,
-      Number(entry.parallelParticipants ?? entry.payload?.parallelParticipants) ||
-        masters.length ||
-        1,
+    const masters = getEntryMasters({...entry,...payload});
+    const standby = (payload.secondMasterMode ?? entry.secondMasterMode)==="standby";
+    const normalizeName = value => String(value??"").trim().toLowerCase();
+    const ownerRows = masters.flatMap(name=>{
+      const matches=employees.filter(employee=>normalizeName(employee.name)===normalizeName(name));
+      return matches.length===1&&isOwnerCompensation(matches[0])?[matches[0]]:[];
+    });
+    const paidEarnings = earnings.filter(earning=>!ownerRows.some(owner=>
+      (owner.id!=null&&earning.employeeId!=null&&String(owner.id)===String(earning.employeeId)) ||
+      normalizeName(earning.employee?.name)===normalizeName(owner.name)));
+    const participantCount = standby ? 1 : Math.max(1,
+      Number(payload.parallelParticipants ?? entry.parallelParticipants ?? entry.payload?.parallelParticipants) || masters.length || 1,
     );
+    // An owner performing work is not a missing wage, and standby has a
+    // separate recorded expense instead of a fictional employee earning.
+    // Diagnostic only: existing paid and historical entries are not rewritten.
+    const expectedEarningsCount = Math.max(0,participantCount-ownerRows.length);
     const label = `${entry.date || ""} ${entry.time || ""} · ${entry.client || "Клиент"}`.trim();
 
     if (!visit) {
@@ -77,7 +89,7 @@ export const buildFinancialQualityReport = ({
     // Use the completed visit, not potentially stale calendar payment data,
     // to decide whether a separate employee earning is required.
     const requiresEarnings = !isPackageVisit(payload) && !isBarterVisit(payload);
-    if (requiresEarnings && earnings.length === 0) {
+    if (requiresEarnings && expectedEarningsCount>0 && paidEarnings.length === 0) {
       issues.push(
         buildIssue({
           entry,
@@ -88,17 +100,23 @@ export const buildFinancialQualityReport = ({
           type: "missing_earning",
         }),
       );
-    } else if (requiresEarnings && expectedEarningsCount > 1 && earnings.length < expectedEarningsCount) {
+    } else if (requiresEarnings && paidEarnings.length < expectedEarningsCount) {
       issues.push(
         buildIssue({
           entry,
           id: `missing-paired-earning-${entry.id}`,
-          message: `${label} · начислений ${earnings.length}/${expectedEarningsCount}`,
+          message: `${label} · начислений ${paidEarnings.length}/${expectedEarningsCount}`,
           priority: "critical",
           title: "Парный визит начислен не всем",
           type: "missing_paired_earning",
         }),
       );
+    }
+
+    const standbyAmount=payload.standbyCompensation ?? entry.standbyCompensation;
+    if(standby && (standbyAmount==null||standbyAmount===""||!Number.isFinite(Number(standbyAmount))||Number(standbyAmount)<0)) {
+      issues.push(buildIssue({entry,id:`missing-standby-${entry.id}`,message:label,priority:"critical",
+        title:"Не указана выплата мастеру на подхвате",type:"missing_standby_compensation"}));
     }
 
     if (

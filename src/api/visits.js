@@ -52,14 +52,14 @@ export const fetchCalendarReminders = async (minutes = 15) => {
   return Array.isArray(result?.data) ? result.data : [];
 };
 
-export const createCalendarEntry = async (entry) => {
+export const createCalendarEntry = async (entry, {idempotencyKey} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...headers,
-      "Idempotency-Key": getMutationKey("POST:/api/calendar-entries", entry),
+      "Idempotency-Key": idempotencyKey || getMutationKey("POST:/api/calendar-entries", entry),
     },
     body: JSON.stringify(entry),
   });
@@ -67,14 +67,14 @@ export const createCalendarEntry = async (entry) => {
   return handleResponse(response, "Create calendar entry");
 };
 
-export const updateCalendarEntry = async (id, entry) => {
+export const updateCalendarEntry = async (id, entry, {idempotencyKey} = {}) => {
   const headers = await authHeaders();
   const response = await authenticatedFetch(`${API_URL}/api/calendar-entries/${id}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
       ...headers,
-      "Idempotency-Key": getMutationKey(`PUT:/api/calendar-entries/${id}`, entry),
+      "Idempotency-Key": idempotencyKey || getMutationKey(`PUT:/api/calendar-entries/${id}`, entry),
     },
     body: JSON.stringify(entry),
   });

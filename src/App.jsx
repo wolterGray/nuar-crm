@@ -68,6 +68,7 @@ import {
   TASKS_STORAGE_KEY,
 } from "./utils/crmStorage.js";
 import {buildPaymentRows, filterPaymentRows} from "./utils/paymentRows.js";
+import {normalizeFinancialAssets, fillMissingAssetClientNames} from "./utils/financialAssetHydration.js";
 import {getCertificateSaleSummary} from "./utils/finance.js";
 import {buildEmployeeStats} from "./utils/employeeStats.js";
 import {openSupplyOrderUrl} from "./utils/supplyOrder.js";
@@ -122,7 +123,7 @@ import {makeVisitPopupKey, visitPopupSignature} from "./utils/visitReminderState
 import {findClientById,findClientByName} from "./utils/clientLinks.js";
 import {fetchPackages, fetchServices} from "./api/services.js";
 import {fetchEmployees} from "./api/employees.js";
-import {fetchOperationsState} from "./api/operations.js";
+import {fetchOperationsState, createCommunicationLogEntry} from "./api/operations.js";
 import {
   fetchCertificates,
   fetchClientPackages,
@@ -307,14 +308,14 @@ function App() {
   const {scheduleStartupStatus, reportScheduleResource} = useScheduleStartup(authSession?.user, activePage);
 
   useEffect(() => {
-    if (!authSession?.user || !initialRouteReady || !isMobileViewport()) return undefined;
+    if (!authSession?.user || !initialRouteReady || scheduleStartupStatus !== "ready" || !isMobileViewport()) return undefined;
     return scheduleMobileRoutePreload({
       host: window, connection: navigator.connection,
       routes: mobileNavItems.map(item => item.page),
       initialPage: initialRoutePageRef.current,
       canView: page => canViewPage(page, authSession.user), preload: preloadAppRoute,
     });
-  }, [authSession?.user, initialRouteReady]);
+  }, [authSession?.user, initialRouteReady, scheduleStartupStatus]);
 
   const handleAppLogout = useCallback(async () => {
     setQuickClientMessage(null);
@@ -382,6 +383,11 @@ function App() {
     }
   }, [authSession?.user, activePage, setActivePage]);
 
+  const financialClientProfilesRef = useRef(clientProfiles);
+  useEffect(() => {
+    financialClientProfilesRef.current = clientProfiles;
+  }, [clientProfiles]);
+
   useEffect(() => {
     if (!authSession || !hasPermission(authSession.user, PERMISSIONS.CLIENTS_VIEW)) {
       return undefined;
@@ -397,7 +403,12 @@ function App() {
         }
 
         if (!Array.isArray(response?.data)) throw new Error("Ответ со списком клиентов неполный");
+        financialClientProfilesRef.current = response.data;
         setClientProfiles(response.data);
+        // If finance arrived first, hydrate only previously missing display
+        // labels. Never reload balances just because the roster was loaded.
+        setClientPackages(current => fillMissingAssetClientNames(current, response.data));
+        setCertificates(current => fillMissingAssetClientNames(current, response.data, {certificate: true}));
         reportScheduleResource("clients", true);
       } catch (error) {
         if (!active) {
@@ -678,71 +689,15 @@ function App() {
         const rawClientPackages = Array.isArray(data.clientPackages) ? data.clientPackages : [];
         const rawCertificates = Array.isArray(data.certificates) ? data.certificates : [];
 
+        const assets = normalizeFinancialAssets({
+          packages: loadedPackages,
+          clientPackages: rawClientPackages,
+          certificates: rawCertificates,
+          clients: financialClientProfilesRef.current,
+        });
         setPackagesCatalog(loadedPackages);
-        setClientPackages(
-          rawClientPackages.map((item) => {
-            const linkedClient = clientProfiles.find(
-              (client) => String(client.id) === String(item.clientId),
-            );
-            const clientName =
-              item.client ||
-              item.clientName ||
-              item.payload?.client ||
-              item.payload?.clientName ||
-              linkedClient?.name ||
-              "";
-            const pkgName =
-              item.packageName ||
-              item.name ||
-              item.payload?.packageName ||
-              item.payload?.name ||
-              (item.packageId ? loadedPackages.find((p) => String(p.id) === String(item.packageId))?.name : "") ||
-              "";
-            const serviceName =
-              item.service ||
-              item.payload?.service ||
-              (item.packageId ? loadedPackages.find((p) => String(p.id) === String(item.packageId))?.service : "") ||
-              "";
-            return {
-              ...item,
-              client: clientName,
-              clientName: clientName || item.clientName,
-              packageName: pkgName,
-              service: serviceName,
-            };
-          }),
-        );
-        setCertificates(
-          rawCertificates.map((cert) => {
-            const linkedClient = clientProfiles.find(
-              (client) => String(client.id) === String(cert.clientId),
-            );
-            const linkedRecipient = clientProfiles.find(
-              (client) => String(client.id) === String(cert.recipientId),
-            );
-            const clientName =
-              cert.client ||
-              cert.clientName ||
-              cert.payload?.client ||
-              cert.payload?.clientName ||
-              linkedClient?.name ||
-              "";
-            const recipientName =
-              cert.recipient ||
-              cert.recipientName ||
-              cert.payload?.recipient ||
-              cert.payload?.recipientName ||
-              linkedRecipient?.name ||
-              "";
-            return {
-              ...cert,
-              client: clientName,
-              clientName: clientName || cert.clientName,
-              recipient: recipientName,
-              recipientName: recipientName || cert.recipientName,
-            };
-          }),
-        );
+        setClientPackages(assets.clientPackages);
+        setCertificates(assets.certificates);
         setDayCloseRecords(
           Array.isArray(data.dayCloseRecords) ? data.dayCloseRecords : [],
         );
@@ -767,7 +722,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [authSession, clientProfiles, pushNotification]);
+  }, [authSession, pushNotification]);
 
   useEffect(() => {
     systemStateSyncRef.current = null;
@@ -1082,6 +1037,7 @@ function App() {
     clientPackages,
     clientProfiles,
     completedVisits: visits,
+    employees,
     defaultAppSettings,
     dismissedClientAlertIds,
     inactiveClientDays,
@@ -2137,7 +2093,7 @@ function App() {
   const booksyGmailSync = useBooksyGmailSync({
     calendarEntries,
     clientProfiles,
-    createLocalId,
+    sessionIdentity: authSession?.user?.id ?? authSession?.user?.email ?? null,
     employees,
     enabled: appSettings.gmailBooksySyncEnabled === true,
     getCalendarServiceColor,
@@ -2288,6 +2244,7 @@ function App() {
       afterMain={
         <>
           <AppModals
+            canViewStandbyCompensation={hasPermission(authSession?.user, PERMISSIONS.FINANCE_VIEW_SALON_STATS)}
             canViewClientContacts={hasPermission(authSession?.user, PERMISSIONS.CLIENTS_VIEW_CONTACTS)}
             canManageEmployeeCompensation={
               hasPermission(authSession?.user, PERMISSIONS.EMPLOYEES_MANAGE) &&
@@ -2417,7 +2374,12 @@ function App() {
           {quickClientMessage && hasPermission(authSession?.user,PERMISSIONS.CLIENTS_VIEW_CONTACTS) && <QuickClientMessage
             key={`${quickClientMessage.clientId}:${quickClientMessage.appointmentId}`}
             clients={clientProfiles} calendarEntries={calendarEntries} settings={appSettings} services={serviceCatalog}
-            preferredClientId={quickClientMessage.clientId} appointmentId={quickClientMessage.appointmentId}
+            preferredClientId={quickClientMessage.clientId} appointmentId={quickClientMessage.appointmentId} reactivation={quickClientMessage.reactivation}
+            onRecordContact={quickClientMessage.reactivation && hasPermission(authSession?.user,PERMISSIONS.CLIENTS_MANAGE) ? async (entry,key)=>{
+              const result = await createCommunicationLogEntry(entry,key);
+              if (!result?.success || !result.data?.id) throw new Error("Не удалось сохранить контакт");
+              setCommunicationLog(current=>[result.data,...current.filter(item=>String(item.id)!==String(result.data.id))]);
+            } : undefined}
             libraryEnabled={canViewPage("templates",authSession?.user) && hasPermission(authSession?.user, PERMISSIONS.TASKS_MANAGE)}
             setMessageTemplates={setMessageTemplates} onClose={()=>setQuickClientMessage(null)}/>}
           <ClientSearchDialog

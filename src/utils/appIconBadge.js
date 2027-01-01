@@ -26,12 +26,13 @@ export const syncAppIconBadge = async (accountId, counts, browser = globalThis.n
   if (snapshot && (!latestSnapshot || snapshot.updatedAt >= latestSnapshot.updatedAt)) latestSnapshot = snapshot;
   const request = ++generation;
   try {
-    if (!("setAppBadge" in (browser || {}))) return;
-    const registration = await browser.serviceWorker?.getRegistration?.("/");
+    const registration = await browser?.serviceWorker?.getRegistration?.("/");
     if (request !== generation) return;
-    const worker = browser.serviceWorker?.controller || registration?.active;
+    const worker = browser?.serviceWorker?.controller || registration?.active;
     if (worker?.postMessage) {
       worker.postMessage({type:"NUARR_ICON_BADGE_SYNC", accountId:latestAccount, snapshot:latestSnapshot});
+    } else if (typeof browser?.setAppBadge !== "function") {
+      return;
     } else if (latestSnapshot?.count > 0) {
       await browser.setAppBadge(latestSnapshot.count);
     } else if (latestSnapshot || !latestAccount || accountChanged) {

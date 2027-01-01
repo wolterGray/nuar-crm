@@ -1,6 +1,7 @@
 const {hasPermission, PERMISSIONS} = require('../middleware/auth');
 const {maskEmail, maskPhoneNumber} = require('../constants/permissions');
 const {scopeVisitEarnings} = require('./employeeFinanceResponse');
+const {scopeStandbyCompensation}=require('./standbyCompensationAccess');
 
 const phoneFields = new Set(['phone', 'clientphone', 'customerphone', 'contactphone', 'recipientphone']);
 const emailFields = new Set(['email', 'clientemail', 'customeremail', 'contactemail', 'recipientemail']);
@@ -19,7 +20,7 @@ const maskContactFields = (value) => {
 };
 
 const protectVisitContacts = (data, auth) =>
-  hasPermission(auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? data : maskContactFields(data);
+  scopeStandbyCompensation(hasPermission(auth, PERMISSIONS.CLIENTS_VIEW_CONTACTS) ? data : maskContactFields(data),auth);
 
 const visitResponse = (visit, auth) => protectVisitContacts(scopeVisitEarnings(visit, auth), auth);
 

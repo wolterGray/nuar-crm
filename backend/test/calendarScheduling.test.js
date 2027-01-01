@@ -60,3 +60,12 @@ test('acquires one ordered transaction lock for every master in a parallel visit
     assert.match(query, /from pg_advisory_xact_lock/i);
   });
 });
+
+test('legacy reservation uses the explicit end instead of a default duration',()=>{
+  const entry={id:1,kind:'reserved',date:'2027-01-02',time:'19:00',payload:{master:'Oksana',duration:60,endTime:'21:00'}};
+  const candidate={kind:'visit',date:entry.date,master:'Oksana',time:'20:15',duration:30};
+  assert.deepEqual(findCalendarConflicts(candidate,[entry]),[entry]);
+  assert.deepEqual(findCalendarConflicts({...candidate,time:'21:00'},[entry]),[]);
+  assert.deepEqual(findCalendarConflicts({...candidate,status:'cancelled'},[entry]),[]);
+  assert.deepEqual(findCalendarConflicts(candidate,[{...entry,status:'cancelled'}]),[]);
+});

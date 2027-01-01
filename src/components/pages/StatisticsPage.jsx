@@ -1121,6 +1121,7 @@ function StatisticsPage({
             <div className="min-w-0 flex flex-col gap-1"><span className="text-muted-foreground">Ожидаемая выручка</span><strong className="text-base tabular-nums">{formatIncome(analytics.forecastIncome)}</strong><small className="text-muted-foreground">{analytics.forecastVisits.length} предстоящих / текущих</small></div>
             <div className="min-w-0 flex flex-col gap-1"><span className="text-muted-foreground">Без расчёта</span><strong className="text-base tabular-nums">{formatIncome(analytics.unsettledRevenue)}</strong><small className="text-muted-foreground">{analytics.unsettledVisits.length} прошедших</small></div>
           </div>
+          {analytics.standbyCompensationTotal > 0 && <div className="flex justify-between items-baseline gap-2 text-xs"><span className="text-muted-foreground">Из начислений — мастера на подхвате</span><strong className="shrink-0 tabular-nums">{formatIncome(analytics.standbyCompensationTotal)}</strong></div>}
           {analytics.pendingEmployeePayouts > 0 && <div className="flex justify-between items-baseline gap-2 text-xs"><span className="text-muted-foreground">Из начислений — за незакрытые визиты</span><strong className="shrink-0 tabular-nums">{formatIncome(analytics.pendingEmployeePayouts)}</strong></div>}
           <p className="text-xs text-muted-foreground m-0">Суммы по записям не входят в поступления; пакеты, сертификаты и бартер не создают новую оплату. Прогноз не учитывает будущие расходы.</p>
         </div>

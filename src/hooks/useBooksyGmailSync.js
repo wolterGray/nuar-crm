@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useMemo, useState} from "react";
-import {applyBooksySyncDecision} from "../utils/booksySync/applyDecision.js";
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {persistBooksyDecision} from "../utils/booksySync/persistDecision.js";
+import {persistBooksyReserve} from "../utils/booksySync/reserveImport.js";
 import {
   buildClientGmailConnection,
   syncBooksyGmailClient,
@@ -8,7 +9,6 @@ import {
   areBooksyGmailFunctionsAvailable,
   disconnectBooksyGmail,
   fetchBooksyGmailDashboard,
-  logBooksyGmailDecision,
   runBooksyGmailSync,
   startBooksyGmailOAuth,
 } from "../utils/booksySync/api.js";
@@ -43,7 +43,7 @@ const formatEventForApply = (event, services = []) => ({
   gmail_message_id:
     event.gmail_message_id ?? event.sync_raw_messages?.gmail_message_id,
   subject: event.sync_raw_messages?.subject,
-  received_at: event.sync_raw_messages?.received_at,
+  received_at: event.sync_raw_messages?.received_at ?? event.received_at,
   services,
   linked_calendar_entry_id:
     event.linked_calendar_entry_id ||
@@ -55,7 +55,7 @@ const formatEventForApply = (event, services = []) => ({
 export function useBooksyGmailSync({
   calendarEntries,
   clientProfiles,
-  createLocalId,
+  sessionIdentity,
   employees,
   enabled = true,
   getCalendarServiceColor,
@@ -75,7 +75,12 @@ export function useBooksyGmailSync({
   setProcessedMessageIds,
 }) {
   const [connection, setConnection] = useState(null);
+  const decisionInFlight = useRef(false);
+  const activeSessionRef = useRef(sessionIdentity);
+  useLayoutEffect(() => {activeSessionRef.current = sessionIdentity;},[sessionIdentity]);
+  const [isApplying, setIsApplying] = useState(false);
   const [pendingEvents, setPendingEvents] = useState([]);
+  const [eventSession, setEventSession] = useState(null);
   const [parseErrors, setParseErrors] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -290,6 +295,8 @@ export function useBooksyGmailSync({
       return;
     }
 
+    if (!sessionIdentity) return;
+    const searchSession = sessionIdentity;
     setIsSyncing(true);
 
     try {
@@ -327,6 +334,8 @@ export function useBooksyGmailSync({
         skippedMessageIds: processedMessageIds,
       });
 
+      if (activeSessionRef.current !== searchSession) return;
+      setEventSession(searchSession);
       setPendingEvents(result.pendingEvents);
       setParseErrors(result.parseErrors);
 
@@ -403,104 +412,127 @@ export function useBooksyGmailSync({
     pushNotification,
     refreshDashboard,
     services,
+    sessionIdentity,
     setImportDocuments,
     setProcessedMessageIds,
     useServerSync,
   ]);
 
   const applyDecision = useCallback(
-    async (event, action, linkedCalendarEntryId = null) => {
-      const formattedEvent = formatEventForApply(event, services);
-      const result = applyBooksySyncDecision(formattedEvent, {
-        action,
-        calendarEntries,
-        clientProfiles,
-        createLocalId,
-        getCalendarServiceColor,
-        linkedCalendarEntryId:
-          linkedCalendarEntryId ?? formattedEvent.linked_calendar_entry_id,
-      });
-
-      if (result.applied || action === "ignore") {
-        setCalendarEntries(result.nextCalendarEntries);
-        setClientProfiles(result.nextClients);
-      }
-
-      const messageId =
-        event.gmail_message_id ?? event.sync_raw_messages?.gmail_message_id;
-
-      if (messageId && setProcessedMessageIds) {
-        setProcessedMessageIds((current) =>
-          [...new Set([...current, messageId])],
-        );
-      }
-
-      if (useServerSync && !String(event.id).startsWith("local-")) {
-        try {
-          await logBooksyGmailDecision({
-            eventId: event.id,
-            action,
-            linkedCalendarEntryId:
-              linkedCalendarEntryId ?? formattedEvent.linked_calendar_entry_id,
-            details: result.log,
-          });
-        } catch (error) {
-          pushNotification({
-            title: "Booksy Gmail",
-            message:
-              error instanceof Error ? error.message : "Не удалось сохранить решение",
-            persist: false,
-          });
+    async (event, action, linkedCalendarEntryId = null, reviewedVersion = null, commissionType = "") => {
+      if (decisionInFlight.current || !enabled || !sessionIdentity || eventSession!==sessionIdentity) return;
+      const isCurrent = () => activeSessionRef.current === sessionIdentity;
+      let createdClient = false;
+      decisionInFlight.current = true;
+      setIsApplying(true);
+      try {
+        const formattedEvent = formatEventForApply(event, services);
+        const targetId = linkedCalendarEntryId ?? formattedEvent.linked_calendar_entry_id;
+        const reviewed = calendarEntries.find(item => String(item.id) === String(targetId));
+        const candidate = event.sync_match_candidates?.find(item => String(item.calendar_entry_id)===String(targetId));
+        const messageId = formattedEvent.gmail_message_id;
+        if (!messageId) throw new Error("У письма нет идентификатора. Повторите синхронизацию.");
+        if (processedMessageIds.includes(messageId)) {
+          setPendingEvents(current => current.filter(item => item.id !== event.id));
           return;
         }
+        const result = formattedEvent.kind==="reserved" && action!=="ignore" ?
+          await persistBooksyReserve(formattedEvent,{employees,isCurrent}) :
+          await persistBooksyDecision(formattedEvent,{
+          action, employees, getCalendarServiceColor, commissionType, linkedCalendarEntryId:targetId,
+          reviewedUpdatedAt:reviewedVersion ?? candidate?.reviewed_updated_at ?? reviewed?.updatedAt ?? null,
+          isCurrent,
+          onClientSaved:saved => {createdClient = true; setClientProfiles(current => current.some(item => String(item.id)===String(saved.id))
+            ? current : [saved,...current]);},
+        });
+        if (!isCurrent()) return;
+        if (result.entry && ["saved","replay"].includes(result.status)) {
+          const saved = result.entry;
+          setCalendarEntries(current => {
+            const previous = current.find(item => String(item.id)===String(saved.id));
+            if (!previous) return [...current,saved];
+            if (Date.parse(previous.updatedAt)>Date.parse(saved.updatedAt)) return current;
+            return current.map(item => String(item.id)===String(saved.id) ? saved : item);
+          });
+        }
+        // Only a successful guarded server write, existing confirmed match,
+        // or explicit ignore may retire the message. Failure stays retryable.
+        setProcessedMessageIds?.(current => [...new Set([...current,messageId])]);
+        setPendingEvents(current => current.filter(item => item.id !== event.id));
+        pushNotification({
+          title:"Booksy Gmail",
+          message:result.status==="ignored" ? "Событие проигнорировано" :
+            result.status==="link" ? "Совпадающая запись уже есть в графике" :
+            result.status==="replay" ? "Письмо уже обработано" : "Изменения сохранены в графике",
+          persist:false,
+        });
+      } catch(error) {
+        if (!isCurrent()) return;
+        const reason = (error?.message || "Не удалось сохранить решение. Повторите после проверки.") +
+          (createdClient ? " Карточка клиента сохранена отдельно; визит ещё требует проверки." : "");
+        setPendingEvents(current => current.map(item => item.id===event.id ? {...item,decision_error:reason} : item));
+        pushNotification({title:"Booksy Gmail: решение не завершено",message:reason,persist:false,tone:"urgent"});
+      } finally {
+        decisionInFlight.current = false;
+        setIsApplying(false);
       }
-
-      setPendingEvents((current) => current.filter((item) => item.id !== event.id));
-      pushNotification({
-        title: "Booksy Gmail",
-        message:
-          action === "ignore"
-            ? "Событие проигнорировано"
-            : "Изменения применены в графике",
-        persist: false,
-      });
     },
-    [
-      calendarEntries,
-      clientProfiles,
-      createLocalId,
-      getCalendarServiceColor,
-      pushNotification,
-      services,
-      setCalendarEntries,
-      setClientProfiles,
-      setProcessedMessageIds,
-      useServerSync,
-    ],
+    [calendarEntries, employees, enabled, eventSession, getCalendarServiceColor, processedMessageIds, pushNotification, services,sessionIdentity,
+      setCalendarEntries,setClientProfiles,setProcessedMessageIds],
   );
 
+  const importReserveRows = useCallback(async (rows=[]) => {
+    if (decisionInFlight.current || !sessionIdentity) return rows.map(row=>({...row,error:"Импорт сейчас недоступен."}));
+    decisionInFlight.current=true;
+    setIsApplying(true);
+    const isCurrent=()=>activeSessionRef.current===sessionIdentity;
+    const results=[];
+    try {
+      for (const row of rows) {
+        if (!isCurrent()) break;
+        try {
+          const result=await persistBooksyReserve(row,{employees,isCurrent});
+          if(!isCurrent()) break;
+          if(result.entry) setCalendarEntries(current=>current.some(item=>String(item.id)===String(result.entry.id))
+            ? current.map(item=>String(item.id)===String(result.entry.id)&&Date.parse(item.updatedAt)<=Date.parse(result.entry.updatedAt)?result.entry:item)
+            : [...current,result.entry]);
+          results.push({...row,result:result.status});
+        } catch(error) {
+          results.push({...row,error:error?.message||"Не удалось сохранить резерв."});
+        }
+      }
+      return results;
+    } finally {
+      decisionInFlight.current=false;
+      setIsApplying(false);
+    }
+  },[employees,sessionIdentity,setCalendarEntries]);
+
+  const currentEvents = useMemo(() => eventSession===sessionIdentity && sessionIdentity ? pendingEvents : [],[eventSession,sessionIdentity,pendingEvents]);
+  const currentErrors = eventSession===sessionIdentity && sessionIdentity ? parseErrors : [];
   const summary = useMemo(
     () => ({
-      newVisits: pendingEvents.filter((item) => item.review_kind === "new_visit").length,
-      duplicates: pendingEvents.filter(
+      newVisits: currentEvents.filter((item) => item.review_kind === "new_visit").length,
+      duplicates: currentEvents.filter(
         (item) => item.review_kind === "possible_duplicate",
       ).length,
-      updates: pendingEvents.filter((item) => item.review_kind === "visit_update").length,
-      cancellations: pendingEvents.filter((item) => item.review_kind === "visit_cancel")
+      updates: currentEvents.filter((item) => item.review_kind === "visit_update").length,
+      cancellations: currentEvents.filter((item) => item.review_kind === "visit_cancel")
         .length,
-      needsReview: pendingEvents.filter((item) => item.review_kind === "needs_review")
+      needsReview: currentEvents.filter((item) => item.review_kind === "needs_review")
         .length,
-      parseErrors: parseErrors.length,
+      parseErrors: currentErrors.length,
     }),
-    [parseErrors.length, pendingEvents],
+    [currentErrors.length, currentEvents],
   );
 
   return {
     connection: activeConnection,
-    pendingEvents,
-    parseErrors,
+    pendingEvents:currentEvents,
+    parseErrors:currentErrors,
     isLoading,
     isSyncing,
+    isApplying,
     loadError,
     summary,
     reviewKindLabel,
@@ -509,6 +541,7 @@ export function useBooksyGmailSync({
     syncNow,
     refreshDashboard,
     applyDecision,
+    importReserveRows,
     isConfigured: enabled && Boolean(gmailClientId?.trim() || useServerSync),
     isGmailConnected,
     isEnabled: enabled,

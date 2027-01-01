@@ -17,7 +17,8 @@ import {formatMoney} from "../../utils/formatters.jsx";
 import PageHeader from "../ui/PageHeader.jsx";
 import SearchControl from "../ui/SearchControl.jsx";
 import Button from "../ui/Button.jsx";
-import {AppIcon, EmptyState, IconButton} from "../ui/index.js";
+import {AppIcon, EmptyState, IconButton,Textarea} from "../ui/index.js";
+import {parseCalendarReserveRows} from "../../utils/booksySync/reserveImport.js";
 import "./ImportPage.css";
 
 const amountFilterOptions = [
@@ -191,6 +192,41 @@ function ImportDocumentFilters({
   );
 }
 
+// Calendar blocks may not generate Booksy emails. This fallback imports
+// exact, explicitly copied rows, never guesses based on absent online slots.
+function ReserveCalendarImport({onImport,isApplying}){
+  const [text,setText]=useState("");
+  const [rows,setRows]=useState(null);
+  const [results,setResults]=useState(null);
+  const good=(rows??[]).filter(row=>!row.error);
+  const prepare=()=>{
+    if(text.length>20_000){setRows([{line:1,error:"Слишком много данных. Вставьте до 100 строк."}]);return;}
+    const parsed=parseCalendarReserveRows(text);
+    setRows(parsed.length<=100?parsed:[{line:1,error:"Вставьте до 100 резервов за раз."}]);setResults(null);
+  };
+  const submit=async()=>{
+    if(!good.length||isApplying)return;
+    const outcome=await onImport(good);
+    setResults([...rows.filter(row=>row.error),...outcome].sort((a,b)=>a.line-b.line));
+  };
+  return <details className="crm-card border border-border rounded-card bg-surface p-3.5">
+    <summary className="text-sm text-text-main font-semibold cursor-pointer">Резервы времени из календаря Booksy</summary>
+    <div className="grid gap-3 mt-3">
+      <p className="text-xs text-text-muted m-0">Если резерв отсутствует в письмах, вставьте проверенные интервалы из календаря. Без клиентов, оплат и начислений. Формат: дата; мастер; начало; конец.</p>
+      <Textarea value={text} rows={4} disabled={isApplying} aria-label="Строки резервов"
+        placeholder="2027-01-02;Оксана;19:00;21:00" onChange={event=>{setText(event.target.value);setRows(null);setResults(null);}}/>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={!text.trim()||isApplying} onClick={prepare}>Проверить строки</Button>
+        {rows&&good.length>0&&<Button size="sm" variant="primary" disabled={isApplying} onClick={submit}>Внести резервы · {good.length}</Button>}
+      </div>
+      {(results??rows??[]).map(row=><div key={row.line} className="grid gap-1 border-t border-border-soft pt-2 text-sm">
+        <span className="text-text-main">{row.line}. {[row.appointment_date,row.staff_name,row.start_time&&row.end_time?`${row.start_time}–${row.end_time}`:null].filter(Boolean).join(" · ")}</span>
+        {row.error?<span className="crm-inline-error">{row.error}</span>:<span className="text-xs text-text-muted">{row.result==="saved"?"Сохранено":row.result?"Уже в графике":"Будет создан резерв"}</span>}
+      </div>)}
+    </div>
+  </details>;
+}
+
 function ImportPage({booksyGmailSync, calendarEntries, documents, onDeleteDocuments}) {
 
   const [filters, setFilters] = useState(DEFAULT_IMPORT_DOCUMENT_FILTERS);
@@ -264,6 +300,7 @@ function ImportPage({booksyGmailSync, calendarEntries, documents, onDeleteDocume
           isGmailConnected={booksyGmailSync.isGmailConnected}
           isLoading={booksyGmailSync.isLoading}
           isSyncing={booksyGmailSync.isSyncing}
+          isApplying={booksyGmailSync.isApplying}
           loadError={booksyGmailSync.loadError}
           parseErrors={booksyGmailSync.parseErrors}
           pendingEvents={booksyGmailSync.pendingEvents}
@@ -277,6 +314,8 @@ function ImportPage({booksyGmailSync, calendarEntries, documents, onDeleteDocume
           onSync={booksyGmailSync.syncNow}
         />
       )}
+
+      {booksyGmailSync?.importReserveRows && <ReserveCalendarImport onImport={booksyGmailSync.importReserveRows} isApplying={booksyGmailSync.isApplying}/>}
 
       {/* Summary Cards */}
       <div className="import-summary-grid grid grid-cols-2 md:grid-cols-4 gap-3">

@@ -46,3 +46,17 @@ describe("booking selection and historical edits",()=>{
     expect(result).toMatchObject({certificateUsageId:"42",certificateCode:"AB",payment:"Сертификат",paidAmount:""});
   });
 });
+it("stores only the registered primary and separate standby compensation",()=>{
+  const pair={id:10,name:"Masaż dla dwojga",isParallel:true,parallelParticipants:2,variants:[{duration:90,price:650}]};
+  const data={...base,serviceId:10,secondaryMaster:"__standby__",standbyCompensation:"125,50"};
+  const result=buildCalendarEntryFromForm(form(data),{...options,serviceCatalog:[pair]});
+  expect(result).toMatchObject({secondaryMaster:"",secondMasterMode:"standby",standbyCompensation:125.5,parallelParticipants:2,parallelEmployees:[{name:"Оксана"}]});
+  expect(result.parallelEmployees).toHaveLength(1);
+});
+it("restricted standby edit omits hidden compensation instead of clearing it",()=>{
+  const pair={id:10,name:"Masaż dla dwojga",isParallel:true,parallelParticipants:2,variants:[{duration:90,price:650}]};
+  const data={...base,serviceId:10,secondaryMaster:"__standby__"};
+  const result=buildCalendarEntryFromForm(form(data),{...options,serviceCatalog:[pair]});
+  expect(result.secondMasterMode).toBe("standby");
+  expect(result).not.toHaveProperty("standbyCompensation");
+});

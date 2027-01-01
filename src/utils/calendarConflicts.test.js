@@ -104,3 +104,11 @@ describe("getCalendarShiftWarning", () => {
     expect(warning).toContain("не работает");
   });
 });
+
+it("blocks exact reserved time, ignores revoked reserve, permits adjacent event",()=>{
+  const reserve={kind:"reserved",id:"r",date:"2027-01-02",master:"MAX",time:"19:00",duration:60,endTime:"21:00"};
+  const visit={kind:"visit",date:reserve.date,master:"Max",time:"20:15",duration:30};
+  expect(getCalendarConflicts(visit,[reserve])).toHaveLength(1);
+  expect(getCalendarConflicts({...visit,time:"21:00"},[reserve])).toHaveLength(0);
+  expect(getCalendarConflicts(visit,[{...reserve,status:"cancelled"}])).toHaveLength(0);
+});

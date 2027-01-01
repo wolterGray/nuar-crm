@@ -74,3 +74,12 @@ test('data integrity detects inconsistent site booking lifecycle links', () => {
   ]);
   assert.deepEqual(mismatches[2].reasons, ['missing_waitlist', 'missing_notification']);
 });
+
+test('successfully booked request with matching calendar does not create a false warning',()=>{
+  const row={requestId:'a',requestStatus:'applied',eventId:1,eventStatus:'resolved',waitlistId:2,waitlistStatus:'booked',
+    linkedCalendarEntryId:'42',waitlistCalendarEntryId:'42',calendarEntryExists:true};
+  assert.deepEqual(findSiteBookingLifecycleMismatches([row]),[]);
+  assert.deepEqual(findSiteBookingLifecycleMismatches([{...row,calendarEntryExists:false}])[0].reasons,['applied_request_missing_calendar_link']);
+  assert.deepEqual(findSiteBookingLifecycleMismatches([{...row,waitlistCalendarEntryId:'43'}])[0].reasons,['booked_waitlist_calendar_link_mismatch']);
+  assert.deepEqual(findSiteBookingLifecycleMismatches([{...row,requestStatus:'rejected'}])[0].reasons,['rejected_request_with_booked_waitlist']);
+});

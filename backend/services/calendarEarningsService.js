@@ -95,7 +95,7 @@ const workTerms = (entry) => {
   return JSON.stringify([
     entry.date, entry.time, getDuration(p), identity(p.clientId,p.client), identity(p.serviceId,p.service),
     identity(p.employeeId,p.master), identity(p.secondaryEmployeeId,p.secondaryMaster),
-    participants, Number(p.parallelParticipants || 1), Boolean(p.isParallel),
+    participants, Number(p.parallelParticipants || 1), Boolean(p.isParallel), p.secondMasterMode || "",
     Number(p.amount), Number(p.discount || 0),
   ]);
 };

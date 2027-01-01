@@ -1,6 +1,7 @@
 import {normalizeBooksyText} from "./booksyGmailParser.js";
 
-const normalizePhone = (value) => String(value ?? "").replace(/\D/g, "");
+import {normalizeClientPhone} from "../clientDuplicates.js";
+import {booksyClientIdentity, hasBooksyIdentity} from "./identity.js";
 
 const normalizeName = (value) => normalizeBooksyText(value);
 
@@ -11,17 +12,17 @@ const timeToMinutes = (time = "") => {
 
 const scoreField = (condition, weight) => (condition ? weight : 0);
 
-export const classifyReviewKind = (extracted, bestMatchScore = 0) => {
+export const classifyReviewKind = (extracted, bestMatchScore = 0, canRecommend = false) => {
   if (extracted.missing_fields?.length >= 3 || extracted.confidence_score < 40) {
     return "needs_review";
   }
 
   if (extracted.status === "cancelled") {
-    return bestMatchScore >= 60 ? "visit_cancel" : "needs_review";
+    return canRecommend ? "visit_cancel" : "needs_review";
   }
 
   if (extracted.status === "changed") {
-    return bestMatchScore >= 60 ? "visit_update" : "needs_review";
+    return canRecommend ? "visit_update" : "needs_review";
   }
 
   if (bestMatchScore >= 90) {
@@ -37,6 +38,8 @@ export const classifyReviewKind = (extracted, bestMatchScore = 0) => {
 
 export const reviewKindLabel = (kind) => {
   switch (kind) {
+    case "reserve_new":
+      return "Резерв времени";
     case "new_visit":
       return "Найден новый визит";
     case "possible_duplicate":
@@ -59,8 +62,9 @@ export const matchExtractedEventToCalendar = (
   calendarEntries = [],
   clients = [],
 ) => {
+  const identity = booksyClientIdentity(extracted, clients);
   const candidates = calendarEntries
-    .filter((entry) => entry.kind === "visit")
+    .filter((entry) => entry.kind === "visit" && entry.restricted !== true)
     .map((entry) => {
       let score = 0;
       const reasons = [];
@@ -80,17 +84,17 @@ export const matchExtractedEventToCalendar = (
       }
 
       score += scoreField(
-        normalizeName(entry.client) === normalizeName(extracted.client_name),
+        Boolean(normalizeName(extracted.client_name)) && normalizeName(entry.client) === normalizeName(extracted.client_name),
         18,
       );
-      if (normalizeName(entry.client) === normalizeName(extracted.client_name)) {
+      if (Boolean(normalizeName(extracted.client_name)) && normalizeName(entry.client) === normalizeName(extracted.client_name)) {
         reasons.push("client_name");
       }
 
-      const client = clients.find((item) => item.id === entry.clientId);
+      const client = clients.find((item) => String(item.id) === String(entry.clientId));
       if (
         extracted.client_phone &&
-        normalizePhone(client?.phone) === normalizePhone(extracted.client_phone)
+        normalizeClientPhone(extracted.client_phone) && normalizeClientPhone(client?.phone) === normalizeClientPhone(extracted.client_phone)
       ) {
         score += 14;
         reasons.push("phone");
@@ -105,18 +109,18 @@ export const matchExtractedEventToCalendar = (
       }
 
       score += scoreField(
-        normalizeName(entry.master) === normalizeName(extracted.staff_name),
+        Boolean(normalizeName(extracted.staff_name)) && normalizeName(entry.master) === normalizeName(extracted.staff_name),
         12,
       );
-      if (normalizeName(entry.master) === normalizeName(extracted.staff_name)) {
+      if (Boolean(normalizeName(extracted.staff_name)) && normalizeName(entry.master) === normalizeName(extracted.staff_name)) {
         reasons.push("master");
       }
 
       score += scoreField(
-        normalizeName(entry.service) === normalizeName(extracted.service_name),
+        Boolean(normalizeName(extracted.service_name)) && normalizeName(entry.service) === normalizeName(extracted.service_name),
         12,
       );
-      if (normalizeName(entry.service) === normalizeName(extracted.service_name)) {
+      if (Boolean(normalizeName(extracted.service_name)) && normalizeName(entry.service) === normalizeName(extracted.service_name)) {
         reasons.push("service");
       }
 
@@ -133,23 +137,27 @@ export const matchExtractedEventToCalendar = (
         match_score: Math.min(100, score),
         match_reason: reasons.join(", "),
         entry,
+        verifiedIdentity: hasBooksyIdentity(entry, identity),
       };
     })
     .filter((candidate) => candidate.match_score >= 40)
-    .sort((left, right) => right.match_score - left.match_score);
+    .sort((left, right) => Number(right.verifiedIdentity) - Number(left.verifiedIdentity) || right.match_score - left.match_score);
 
   const best = candidates[0] ?? null;
-
+  const eligible = candidates.filter(candidate => candidate.verifiedIdentity &&
+    candidate.entry.date === extracted.appointment_date &&
+    candidate.entry.time === extracted.start_time &&
+    !["completed", "cancelled", "no_show"].includes(candidate.entry.status) &&
+    !candidate.entry.visitId && candidate.entry.updatedAt);
+  // A moved appointment may have an entirely different destination time.
+  // Never pick a replacement guest or a different existing visit by score.
+  const recommendedMatch = extracted.status !== "changed" && eligible.length === 1 ? eligible[0] : null;
   return {
     bestMatch: best,
+    recommendedMatch,
     candidates: candidates.slice(0, 5),
-    reviewKind: classifyReviewKind(extracted, best?.match_score ?? 0),
-    autoApplyAllowed:
-      (extracted.confidence_score >= 90 && (best?.match_score ?? 0) < 60) ||
-      ((best?.match_score ?? 0) >= 90 &&
-        ["visit_update", "visit_cancel"].includes(
-          classifyReviewKind(extracted, best.match_score),
-        )),
+    reviewKind: classifyReviewKind(extracted, best?.match_score ?? 0, Boolean(recommendedMatch)),
+    autoApplyAllowed: false,
   };
 };
 
