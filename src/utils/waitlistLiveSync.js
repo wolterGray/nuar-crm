@@ -1,4 +1,4 @@
-import {isWaitlistEntryBookable} from "./waitlist.js";
+import {isWaitlistEntryBookable,parseWaitlistEntryDetails} from "./waitlist.js";
 
 const key=entry=>String(entry?.id??"");
 const version=entry=>Date.parse(entry?.updatedAt||"");
@@ -48,4 +48,29 @@ export function appendMissingWaitlistClients(current, fetched) {
     known.add(String(client.id));return true;
   });
   return missing.length?[...current,...missing]:current;
+}
+
+// A request may appear before the polling worker has hydrated its linked client.
+// Fetch only the authoritative ID, never create a second profile or guess by name.
+export async function resolveWaitlistBookingClient(entry,clients,fetchById) {
+  const existing=parseWaitlistEntryDetails(entry,clients).linkedClient;
+  if(existing?.id) return existing;
+  const id=String(entry?.clientId??"");
+  if(!/^[1-9]\d*$/.test(id)) return null;
+  const response=await fetchById(id);
+  return String(response?.data?.id??"")===id ? response.data : null;
+}
+
+// A request confirmed on another device must become a visit in this calendar.
+// Only hydrate transitions we observed; never reload historical data on every poll.
+export function newlyBookedCalendarEntryIds(previous,incoming) {
+  const pending=new Set(previous.filter(isWaitlistEntryBookable).map(key));
+  return [...new Set(incoming.filter(entry=>pending.has(key(entry))&&String(entry.status).toLowerCase()==="booked")
+    .map(entry=>String(entry.payload?.linkedCalendarEntryId??"" )).filter(id=>/^[1-9]\d*$/.test(id)))];
+}
+export function appendNewlyBookedCalendarEntries(current,remote,ids) {
+  const wanted=new Set(ids.map(String));
+  const known=new Set(current.map(key));
+  const added=remote.filter(entry=>wanted.has(key(entry))&&!known.has(key(entry)));
+  return added.length?[...current,...added]:current;
 }

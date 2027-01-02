@@ -96,7 +96,7 @@ import {
 } from "./utils/importDocuments.js";
 import {useBooksyGmailSync} from "./hooks/useBooksyGmailSync.js";
 import {useWaitlistHandlers} from "./hooks/useWaitlistHandlers.js";
-import {pendingRequestCount,reconcileWaitlistSnapshot} from "./utils/waitlistLiveSync.js";
+import {appendNewlyBookedCalendarEntries,pendingRequestCount,reconcileWaitlistSnapshot} from "./utils/waitlistLiveSync.js";
 import {isWaitlistEntryBookable} from "./utils/waitlist.js";
 import {useWaitlistLiveSync} from "./hooks/useWaitlistLiveSync.js";
 import {useDayCloseHandlers} from "./hooks/useDayCloseHandlers.js";
@@ -589,8 +589,20 @@ function App() {
     };
   }, [authSession, pushNotification, reportScheduleResource]);
 
+  const calendarEntriesForRequestsRef=useRef(calendarEntries);
+  useEffect(()=>{calendarEntriesForRequestsRef.current=calendarEntries;},[calendarEntries]);
+  const hydrateBookedRequestVisits=useCallback(async (ids,isCurrent)=>{
+    if(!canViewPage("calendar",authSession?.user))return true;
+    const known=new Set(calendarEntriesForRequestsRef.current.map(entry=>String(entry.id)));
+    const missing=ids.filter(id=>!known.has(String(id)));
+    if(!missing.length)return true;
+    const response=await fetchVisitState();
+    if(!isCurrent()||!Array.isArray(response?.data?.calendarEntries))return false;
+    setCalendarEntries(current=>appendNewlyBookedCalendarEntries(current,response.data.calendarEntries,missing));
+    return true;
+  },[authSession?.user]);
   const reportWaitlistReady = useCallback(() => reportScheduleResource("requests", true), [reportScheduleResource]);
-  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user)||canViewPage("requests",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user),onSnapshotReady:reportWaitlistReady});
+  const waitlistEntriesRef=useWaitlistLiveSync({user:authSession?.user,enabled:canViewPage("operations",authSession?.user)||canViewPage("requests",authSession?.user),activePage,entries:waitlistEntries,setEntries:setWaitlistEntries,clientProfiles,setClientProfiles,canReadLinkedClients:canViewPage("requests",authSession?.user)&&canViewPage("clients",authSession?.user),onSnapshotReady:reportWaitlistReady,onBookedEntries:hydrateBookedRequestVisits});
 
   useEffect(() => {
     if (!authSession || !(canViewPage("operations", authSession.user) || canViewPage("requests", authSession.user))) {
@@ -1387,6 +1399,7 @@ function App() {
     pushNotification,
     serviceCatalog,
     setWaitlistEntries,
+    setClientProfiles,
     waitlistEntries,
   });
   useEffect(() => {

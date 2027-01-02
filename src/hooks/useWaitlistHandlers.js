@@ -6,6 +6,8 @@ import {
   restoreWaitlistEntry,
   updateWaitlistEntry,
 } from "../api/waitlist.js";
+import {fetchClientById} from "../api/clients.js";
+import {appendMissingWaitlistClients,resolveWaitlistBookingClient} from "../utils/waitlistLiveSync.js";
 import {getTodayInput} from "../utils/dateHelpers.js";
 import {getClientMessageName} from "../utils/clientMessageName.js";
 import {resolveAutomatedMessageTemplate} from "../utils/messageTemplates.js";
@@ -36,6 +38,7 @@ export function useWaitlistHandlers({
   pushNotification,
   serviceCatalog = [],
   setWaitlistEntries,
+  setClientProfiles,
   waitlistEntries,
 }) {
   const [pendingFreedSlot, setPendingFreedSlot] = useState(null);
@@ -376,17 +379,28 @@ export function useWaitlistHandlers({
     [setWaitlistEntries],
   );
 
+  const bookingRequestRef = useRef(false);
   const bookWaitlistEntryFromPanel = useCallback(
-    (entry, slot = null, confirmWaitlistRequest = false) => {
+    async (entry, slot = null, confirmWaitlistRequest = false) => {
       const details = parseWaitlistEntryDetails(entry, clientProfiles);
       if (!isWaitlistEntryBookable(entry)) {
         pushNotification({title: "Заявка уже обработана", message: "Обновите очередь перед повторной записью.", persist: false});
         return false;
       }
-      if (!details.linkedClient?.id) {
+      if(bookingRequestRef.current) return false;
+      bookingRequestRef.current=true;
+      let linkedClient;
+      try {
+        linkedClient=await resolveWaitlistBookingClient(entry,clientProfiles,fetchClientById);
+      } catch {
+        pushNotification({title:"Не удалось загрузить клиента",message:"Проверьте соединение и повторите запись.",persist:false});
+        return false;
+      } finally {bookingRequestRef.current=false;}
+      if (!linkedClient?.id) {
         pushNotification({title: "Не найден профиль клиента", message: "Проверьте связь заявки с карточкой клиента перед записью.", persist: false});
         return false;
       }
+      setClientProfiles?.(current=>appendMissingWaitlistClients(current,[linkedClient]));
       const requestedServiceId = entry.payload?.serviceId ?? entry.serviceId;
       const preferredService = details.preferredService || slot?.service || "";
       const cleanServiceName = preferredService.toLowerCase().trim();
@@ -398,8 +412,8 @@ export function useWaitlistHandlers({
         amount: details.bookedPrice ?? "",
         bookingChannel: details.isSiteBooking ? "Сайт" : undefined,
         confirmWaitlistRequest,
-        client: details.linkedClient.name,
-        clientId: details.linkedClient.id,
+        client: linkedClient.name,
+        clientId: linkedClient.id,
         payment: "Не указано",
         date: slot?.date || entry.preferredDate || getTodayInput(),
         duration: details.durationMinutes,
@@ -414,12 +428,11 @@ export function useWaitlistHandlers({
       });
       return true;
     },
-    [clientProfiles, openCreateCalendarEntry, pushNotification, serviceCatalog],
+    [clientProfiles, openCreateCalendarEntry, pushNotification, serviceCatalog,setClientProfiles],
   );
 
-  const bookWaitlistClient = useCallback((entry, slot) => {
-    bookWaitlistEntryFromPanel(entry, slot);
-    closeWaitlistOffer();
+  const bookWaitlistClient = useCallback(async (entry, slot) => {
+    if(await bookWaitlistEntryFromPanel(entry, slot)) closeWaitlistOffer();
   }, [bookWaitlistEntryFromPanel, closeWaitlistOffer]);
 
   const messageWaitlistEntryFromPanel = useCallback(
