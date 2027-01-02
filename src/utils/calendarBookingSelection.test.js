@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {getBookingDurationOptions,chooseBookingDuration,bookingInitialMaster,bookingInitialPayment,getEligibleBookingMasters,findBookingService,storedBookingServiceValue,SAVED_BOOKING_SERVICE} from "./calendarBookingSelection.js";
+import {getLegacyPackageDuration,getBookingDurationOptions,chooseBookingDuration,bookingInitialMaster,bookingInitialPayment,getEligibleBookingMasters,findBookingService,storedBookingServiceValue,SAVED_BOOKING_SERVICE} from "./calendarBookingSelection.js";
 import {buildCalendarEntryFromForm} from "./calendarEntryForm.js";
 
 const staff=[{id:1,name:"Алекс"},{id:2,name:"Оксана"},{id:3,name:"Ирина"}];
@@ -59,4 +59,30 @@ it("restricted standby edit omits hidden compensation instead of clearing it",()
   const result=buildCalendarEntryFromForm(form(data),{...options,serviceCatalog:[pair]});
   expect(result.secondMasterMode).toBe("standby");
   expect(result).not.toHaveProperty("standbyCompensation");
+});
+
+describe("redeeming a previously sold 75-minute package",()=>{
+ const client={id:6,name:"Example client"};
+ const packageItem={id:41,clientId:6,client:client.name,packageName:"5 + 1 релакс 75мин",service:"Masaż relaksacyjny całego ciała (Master)",remainingVisits:1,totalVisits:6,status:"Активен",purchaseDate:"01.12.2026"};
+ const service={id:5,name:"Masaż relaksacyjny całego ciała",variants:[{duration:60,price:200},{duration:90,price:280},{duration:120,price:340}]};
+ const history=[{kind:"visit",status:"completed",clientId:6,packageUsageId:41,serviceId:5,duration:75}];
+ const input={service,packageItem,client,clients:[client],history,date:"2027-01-06"};
+ it("honours the purchased duration on a linked service despite the newer catalogue",()=>{
+   expect(getLegacyPackageDuration(input)).toBe(75);
+   expect(getBookingDurationOptions(service)).toEqual([60,90,120]);
+   expect(getLegacyPackageDuration({...input,history:[],packageItem:{...packageItem,service:service.name}})).toBe(75);
+ });
+ it("does not grant legacy duration to unrelated, expired/exhausted or conflicting packages",()=>{
+   expect(getLegacyPackageDuration({...input,packageItem:{...packageItem,clientId:7}})).toBeNull();
+   expect(getLegacyPackageDuration({...input,packageItem:{...packageItem,remainingVisits:0}})).toBeNull();
+   expect(getLegacyPackageDuration({...input,packageItem:{...packageItem,expiryDate:"31.12.2026"}})).toBeNull();
+   expect(getLegacyPackageDuration({...input,packageItem:{...packageItem,packageName:"5+1 75мин / 90мин"}})).toBeNull();
+   expect(getLegacyPackageDuration({...input,history:[],service:{...service,id:9,name:"Masaż sportowy"}})).toBeNull();
+   expect(getLegacyPackageDuration({...input,history:[{...history[0],packageUsageId:42}]})).toBeNull();
+   expect(getLegacyPackageDuration({...input,packageItem:null})).toBeNull();
+ });
+ it("serializes the exact 75 minutes with the real package and zero additional payment",()=>{
+   const result=buildCalendarEntryFromForm(form({...base,client:client.name,date:"2027-01-06",time:"10:00",duration:75,amount:"",payment:"Пакет",paidAmount:0,packageUsageId:41}),{...options,clientProfiles:[client],clientPackages:[packageItem],serviceCatalog:[service]});
+   expect(result).toMatchObject({clientId:6,serviceId:5,duration:75,time:"10:00",packageUsageId:41,packageSessionsUsed:1,payment:"Пакет",paidAmount:0});
+ });
 });
