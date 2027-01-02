@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import "./WaitlistPanel.css";
 import {useModalScrollLock} from "../hooks/useModalScrollLock.js";
 import {useBreakpoint} from "../hooks/useBreakpoint.js";
 import {
@@ -35,6 +36,9 @@ export default function WaitlistDetailDrawer({
   const [rejecting,setRejecting]=useState(false);
   const rejectInFlight=useRef(false);
   const [marking, setMarking] = useState(false);
+  const [booking,setBooking]=useState(false);
+  const [bookingError,setBookingError]=useState("");
+  const bookingInFlight=useRef(false);
 
   const details = useMemo(
     () => (entry ? parseWaitlistEntryDetails(entry, clientProfiles) : null),
@@ -73,9 +77,20 @@ export default function WaitlistDetailDrawer({
     }
   }, [details, cleanPhone, onMessage]);
 
-  const handleBookClick = useCallback(() => {
-    if (!entry || !details?.canBook) return;
-    if (onBook?.(entry) !== false) onClose?.();
+  const handleBookClick = useCallback(async () => {
+    if (!entry || !details?.canBook || !onBook || bookingInFlight.current) return;
+    bookingInFlight.current=true;
+    setBooking(true);
+    setBookingError("");
+    try {
+      if (await onBook(entry) !== false) onClose?.();
+      else setBookingError("Не удалось открыть запись. Проверьте данные заявки и попробуйте ещё раз.");
+    } catch {
+      setBookingError("Не удалось открыть запись. Проверьте соединение и попробуйте ещё раз.");
+    } finally {
+      bookingInFlight.current=false;
+      setBooking(false);
+    }
   }, [entry, details?.canBook, onBook, onClose]);
 
   const handleEditClick = useCallback(() => {
@@ -351,6 +366,7 @@ export default function WaitlistDetailDrawer({
 
         {/* Sticky Footer Actions */}
         <footer className="waitlist-drawer-footer">
+          {bookingError?<p role="alert" className="waitlist-booking-error">{bookingError}</p>:null}
           {details.isDeleted ? (
             <Button
               className="waitlist-footer-restore"
@@ -364,7 +380,7 @@ export default function WaitlistDetailDrawer({
             </Button>
           ) : details.canBook ? (
             <div className="waitlist-footer-buttons">
-              {fromCalendar&&onReject?<Button className="waitlist-footer-btn-secondary" leftIcon="ban" variant="secondary" disabled={rejectConfirm||rejecting} onClick={()=>setRejectConfirm(true)}>Отклонить</Button>:<Button
+              {fromCalendar&&onReject?<Button className="waitlist-footer-btn-secondary" leftIcon="ban" variant="secondary" disabled={rejectConfirm||rejecting||booking} onClick={()=>setRejectConfirm(true)}>Отклонить</Button>:<Button
                 className="waitlist-footer-btn-secondary"
                 leftIcon="message"
                 size="md"
@@ -379,10 +395,10 @@ export default function WaitlistDetailDrawer({
                 leftIcon="calendarPlus"
                 size="md"
                 variant="primary"
-                disabled={rejectConfirm||rejecting}
+                disabled={rejectConfirm||rejecting||booking}
                 onClick={handleBookClick}
               >
-                {getWaitlistUrgency(entry)?.rank === 0 ? "Подобрать время" : fromCalendar?"Подтвердить":"Записать"}
+                {booking?"Открываем запись…":getWaitlistUrgency(entry)?.rank === 0 ? "Подобрать время" : fromCalendar?"Подтвердить":"Записать"}
               </Button>
             </div>
           ) : <Button fullWidth size="md" variant="secondary" onClick={onClose}>Закрыть</Button>}

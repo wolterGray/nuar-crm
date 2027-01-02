@@ -1,9 +1,9 @@
 import {useEffect,useRef} from "react";
 import {fetchClientById} from "../api/clients.js";
 import {fetchWaitlist} from "../api/waitlist.js";
-import {appendMissingWaitlistClients,missingWaitlistClientIds,reconcileWaitlistSnapshot} from "../utils/waitlistLiveSync.js";
+import {appendMissingWaitlistClients,missingWaitlistClientIds,newlyBookedCalendarEntryIds,reconcileWaitlistSnapshot} from "../utils/waitlistLiveSync.js";
 
-export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,clientProfiles=[],setClientProfiles,canReadLinkedClients=false,onSnapshotReady}) {
+export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,clientProfiles=[],setClientProfiles,canReadLinkedClients=false,onSnapshotReady,onBookedEntries}) {
   const entriesRef=useRef(entries);
   const refreshRef=useRef(null);
   const clientsRef=useRef(clientProfiles);
@@ -14,6 +14,7 @@ export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,
     if(!enabled||!user?.id)return undefined;
     let active=true;
     let running=false;
+    const pendingBookedIds=new Set();
     const refresh=async()=>{
       if(!active||running||document.visibilityState==="hidden"||navigator.onLine===false)return;
       running=true;
@@ -21,6 +22,15 @@ export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,
       try{
         const response=await fetchWaitlist();
         if(active&&Array.isArray(response?.data)){
+          for(const id of newlyBookedCalendarEntryIds(atStart,response.data))pendingBookedIds.add(id);
+          if(onBookedEntries&&pendingBookedIds.size){
+            // Make the booked visit visible before removing the pending calendar card.
+            const ids=[...pendingBookedIds];
+            try {
+              if(await onBookedEntries(ids,()=>active))ids.forEach(id=>pendingBookedIds.delete(id));
+            }catch{/* Retry hydration on the next queue poll. */}
+          }
+          if(!active)return;
           setEntries(current=>reconcileWaitlistSnapshot(current,response.data,atStart));
           onSnapshotReady?.();
           if(canReadLinkedClients&&setClientProfiles){
@@ -55,7 +65,7 @@ export function useWaitlistLiveSync({user,enabled,activePage,entries,setEntries,
       navigator.serviceWorker?.removeEventListener("message",onPush);
       if(refreshRef.current===refresh)refreshRef.current=null;
     };
-  },[enabled,user,setEntries,canReadLinkedClients,setClientProfiles,onSnapshotReady]);
+  },[enabled,user,setEntries,canReadLinkedClients,setClientProfiles,onSnapshotReady,onBookedEntries]);
 
   useEffect(()=>{
     if(["requests","calendar","operations"].includes(activePage))void refreshRef.current?.();
