@@ -1,4 +1,4 @@
-import {bookingInitialMaster, bookingInitialPayment, chooseBookingDuration, getBookingDurationOptions, getEligibleBookingMasters, findBookingService, storedBookingServiceValue} from "../utils/calendarBookingSelection.js";
+import {bookingInitialMaster, bookingInitialPayment, chooseBookingDuration, getBookingDurationOptions, getLegacyPackageDuration, getEligibleBookingMasters, findBookingService, storedBookingServiceValue} from "../utils/calendarBookingSelection.js";
 import {getWaitlistUrgency} from "../utils/waitlist.js";
 import {BOOKING_CHANNELS, getBookingChannel, getSourceOptions} from "../utils/acquisitionSources.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
@@ -277,6 +277,7 @@ function CalendarEntryForm({
     time,
     endTime,
     payment,
+    packageUsageId,
     amount,
     commissionType,
     date,
@@ -300,6 +301,7 @@ function CalendarEntryForm({
       "time",
       "endTime",
       "payment",
+      "packageUsageId",
       "amount",
       "commissionType",
       "date",
@@ -326,12 +328,35 @@ function CalendarEntryForm({
       ? [...filtered,service] : filtered;
   }, [initialEntry,kind,master,selectedEmployee,service,services]);
   const eligibleMasters = useMemo(()=>getEligibleBookingMasters(employees,kind==="visit"?service:null),[employees,kind,service]);
+  const pickedProfile = findClientById(clients,pickedClientId);
+  const currentProfile = pickedProfile && normalizeClientName(pickedProfile.name)===normalizeClientName(client)
+    ? pickedProfile : findClientByName(clients,client);
+  const clientRef = currentProfile ?? client;
+  const selectedPackage = payment==="Пакет" ? clientPackages.find(item=>String(item.id)===String(packageUsageId)) : null;
+  const legacyPackageDuration = !waitlistBooking && kind==="visit" ? getLegacyPackageDuration({
+    service, packageItem:selectedPackage,client:currentProfile,clients,history:[...visits,...calendarEntries],date,
+  }) : null;
   const keepLegacyDuration = Boolean(initialEntry && initialEntry.kind==="visit" && String(initialEntry.serviceId)===String(serviceId) && initialEntry.master===master);
   const durationOptions = useMemo(()=>{
+    if(legacyPackageDuration && !initialEntry) return [legacyPackageDuration];
     const valid=getBookingDurationOptions(service);
-    return keepLegacyDuration&&Number(initialEntry.duration)>=15&&!valid.includes(Number(initialEntry.duration))
-      ? [...valid,Number(initialEntry.duration)].sort((a,b)=>a-b) : valid;
-  },[service,keepLegacyDuration,initialEntry]);
+    const allowed=[...valid];
+    if(legacyPackageDuration&&!allowed.includes(legacyPackageDuration))allowed.push(legacyPackageDuration);
+    if(keepLegacyDuration&&Number(initialEntry.duration)>=15&&!allowed.includes(Number(initialEntry.duration)))allowed.push(Number(initialEntry.duration));
+    return allowed.sort((a,b)=>a-b);
+  },[service,keepLegacyDuration,initialEntry,legacyPackageDuration]);
+  useEffect(()=>{
+    if(initialEntry || !legacyPackageDuration || Number(duration)===legacyPackageDuration) return;
+    setFormValue("duration",String(legacyPackageDuration));
+    setFormValue("endTime",toTime(toMinutes(time)+legacyPackageDuration));
+    // No current catalogue price exists for this prepaid session.
+    setFormValue("amount","");
+    setFormValue("discount","");
+    setFormValue("paidAmount","0");
+  },[initialEntry,legacyPackageDuration,duration,time,setFormValue]);
+  const quickBookingService = useMemo(()=>legacyPackageDuration&&service
+    ? {...service,variants:[...(service.variants??[]),{duration:legacyPackageDuration,price:null}]}
+    : service,[legacyPackageDuration,service]);
   const savedPair=Boolean(keepLegacyDuration&&Number(duration)===Number(initialEntry?.duration)&&(initialEntry?.secondaryMaster||initialEntry?.parallelEmployees?.length>1||Number(initialEntry?.parallelParticipants)>1));
   const isParallelVisit = kind === "visit" && (savedPair||isParallelService(service));
   const serviceVariant = useMemo(
@@ -365,7 +390,7 @@ function CalendarEntryForm({
   }, [eligibleMasters,initialEntry,isParallelVisit,master,secondaryMaster,setFormValue]);
 
   useEffect(() => {
-    if (kind !== "visit" || !visitPricing || pricingTouchedRef.current) {
+    if (kind !== "visit" || !visitPricing || pricingTouchedRef.current || (legacyPackageDuration && !initialEntry)) {
       return;
     }
 
@@ -386,7 +411,7 @@ function CalendarEntryForm({
 
     setFormValue("amount", nextAmount, {shouldValidate: false});
     setFormValue("discount", nextDiscount, {shouldValidate: false});
-  }, [amount, discount, kind, setFormValue, visitPricing]);
+  }, [amount, discount, kind, setFormValue, visitPricing, legacyPackageDuration, initialEntry]);
   const subtotalAmount = useMemo(() => {
     return String(amount??"").trim()!=="" ? Math.max(0,toVisitNumber(amount)) : visitPricing?.subtotal ?? 0;
   }, [amount, visitPricing]);
@@ -423,10 +448,7 @@ function CalendarEntryForm({
     return Math.max(0, autoFinalPrice - chargedAmount);
   }, [autoFinalPrice, chargedAmount, paidAmount]);
   const clientQuery = normalizeBookingClientQuery(client);
-  const pickedProfile = findClientById(clients,pickedClientId);
-  const currentProfile = pickedProfile && normalizeClientName(pickedProfile.name)===normalizeClientName(client)
-    ? pickedProfile : findClientByName(clients,client);
-  const clientRef = currentProfile ?? client;
+
   const clientMatches = useMemo(() => {
     if (!clientQuery) return [];
     return clients.filter((item) => matchesBookingClientLookup(item, clientQuery));
@@ -849,6 +871,7 @@ function CalendarEntryForm({
                     onClick={() => {
                       setFormValue("payment", "Пакет");
                       setFormValue("packageUsageId", clientInsights.activePackages[0].id);
+                      setFormValue("paidAmount", "0");
                     }}
                   >
                     Использовать
@@ -946,7 +969,7 @@ function CalendarEntryForm({
                 <option value="">{service?"Выберите длительность":"Сначала услуга"}</option>
                 {durationOptions.map((value) => (
                   <option key={value} value={value}>
-                    {value} мин
+                    {value} мин{value===legacyPackageDuration ? " · по пакету" : ""}
                   </option>
                 ))}
               </Select>
@@ -1066,7 +1089,7 @@ function CalendarEntryForm({
         {kind === "visit" && !initialEntry && !waitlistBooking && service && !service.historical && durationOptions.includes(Number(duration)) &&
           (canManageAllCalendar || (calendarEmployeeId != null && (!secondaryMaster||secondaryMaster==="__standby__"))) &&
           <QuickBookingSlots
-            service={service} duration={duration} date={date} time={time}
+            service={quickBookingService} duration={duration} date={date} time={time}
             master={master} secondaryMaster={secondaryMaster}
             employees={employees} calendarEntries={calendarEntries} waitlistEntries={waitlistEntries}
             services={services} appSettings={appSettings}
@@ -1382,7 +1405,7 @@ function CalendarEntryForm({
     <form className="calendar-entry-form fast-booking-form" noValidate onSubmit={submitForm}>
       <div className="calendar-mobile-fields">{formFields}</div>
       <div className="calendar-form-actions">
-        {kind==="visit"&&master&&service&&durationOptions.includes(Number(duration))&&(visitPricing||String(amount??"").trim()!=="")?(
+        {kind==="visit"&&master&&service&&durationOptions.includes(Number(duration))&&(isPackagePayment||visitPricing||String(amount??"").trim()!=="")?(
           <div className="calendar-mobile-total" aria-live="polite"><span>{isPackagePayment?"Оплата пакетом":initialEntry?.status==="completed"?"Сумма по визиту":"К оплате по записи"}</span><strong>{formatMoney(chargedAmount)}</strong></div>
         ):null}
         <Button
